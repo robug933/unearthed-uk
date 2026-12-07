@@ -100,7 +100,11 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
    Note the Account ID.
 
    For the site: in the `unearthed.org.uk` DNS, the apex points at GitHub Pages
-   (CNAME `unearthed-report.github.io`, proxied). SSL/TLS mode **Full**, and **Always Use HTTPS** on.
+   (CNAME `unearthed-report.github.io`, proxied). SSL/TLS mode **Full**, not Full (strict): behind
+   the proxy GitHub can't get a certificate for `unearthed.org.uk` and shows its `*.github.io` one,
+   which strict mode rejects (error 526). For the same reason GitHub's "Enforce HTTPS" can't be
+   ticked. Visitors still get a valid certificate from Cloudflare: turn **Always Use HTTPS** on and
+   send HSTS (step 7) so nobody is served over plain HTTP.
    Optional: a Cache Rule (hostname equals `unearthed.org.uk` → eligible for cache, edge TTL
    10 minutes) so pages are cached at Cloudflare too.
 

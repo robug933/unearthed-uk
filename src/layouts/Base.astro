@@ -26,7 +26,7 @@ const {
 
 const fullTitle = title === 'Unearthed' ? 'Unearthed: dangerous electricals sold online in the UK' : `${title} · Unearthed`;
 // Astro.url.pathname already includes the base path.
-const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://unearthed.example').href;
+const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://unearthed.org.uk').href;
 const ogImage = /^https?:/.test(image) ? image : absoluteUrl(image);
 
 const nav = [

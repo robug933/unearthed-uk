@@ -45,7 +45,7 @@ You bought metal lamps on Amazon UK (T1004, T1013, and a Luxvista wooden lamp wi
 | Images | Normalised JPEGs in the repo; Astro/sharp builds responsive WebP versions | Fits GitHub Pages limits (see the image budget below). |
 | Photo viewer | PhotoSwipe | Good mobile zoom for evidence photos. |
 | Tests | Vitest (validation, metrics, URL parsers); Playwright smoke tests | |
-| Hosting | GitHub Pages via `actions/deploy-pages`. The base path comes from an env var, so it works at `org.github.io/unearthed` and on a custom domain. | |
+| Hosting | GitHub Pages via `actions/deploy-pages`, on **unearthed.org.uk** behind Cloudflare (proxy and cache); the API Worker on **api.unearthed.org.uk** (see worker/README.md). The base path still comes from an env var, so a build also works under a sub-path such as `org.github.io/unearthed`. | |
 | Node / package manager | Node 24 LTS, npm (simplest for contributors) | |
 
 ---

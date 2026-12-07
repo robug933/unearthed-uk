@@ -64,5 +64,10 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "workerd@1.20261203.1": true
+  },
+  "overrides": {
+    "linkinator": {
+      "glob": "^14.0.8"
+    }
   }
 }

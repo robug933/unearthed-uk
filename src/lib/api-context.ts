@@ -11,7 +11,7 @@ export async function makeApiContext(model: Model, site: URL | undefined): Promi
   await Promise.all(
     refs.map(async (ref) => {
       const served = await servePhoto(ref);
-      photos.set(ref.path, new URL(served.large.src, site ?? 'https://unearthed.example').href);
+      photos.set(ref.path, new URL(served.large.src, site ?? 'https://unearthed.org.uk').href);
     }),
   );
   return {

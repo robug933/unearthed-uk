@@ -9,13 +9,13 @@ import pruneUnreferencedImages from './integrations/prune-unreferenced-images.mj
 /**
  * Environment:
  *   BASE_PATH    where the site is served, e.g. "/unearthed" for org.github.io/unearthed (default "/")
- *   SITE_URL     the public origin, e.g. "https://org.github.io" (used for canonical links, RSS, sitemap)
+ *   SITE_URL     the public origin (default "https://unearthed.org.uk"; used for canonical links, RSS, sitemap)
  *   DATA_DIR     data directory (default "data"; tests build from tests/fixtures/valid)
  *   SHOW_DRAFTS  "1" to publish drafts and unreviewed reports (always on in `astro dev`)
  *   PHOTO_CACHE  where full-size photos are downloaded (default ".photos")
  */
 const base = process.env.BASE_PATH || '/';
-const site = process.env.SITE_URL || 'https://unearthed.example';
+const site = process.env.SITE_URL || 'https://unearthed.org.uk';
 const dataDir = path.resolve(process.env.DATA_DIR || 'data');
 // Full-size photos downloaded from R2 by `npm run photos:fetch` (see scripts/lib/photo-store.ts).
 const photoCache = path.resolve(process.env.PHOTO_CACHE || '.photos');
