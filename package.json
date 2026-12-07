@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "astro dev",
+    "prebuild": "tsx scripts/fetch-photos.ts",
     "build": "astro build && pagefind --site dist",
     "stop": "tsx scripts/stop.ts",
     "preview": "astro preview",
@@ -18,6 +19,7 @@
     "new:report": "tsx scripts/new-report.ts",
     "add:photos": "tsx scripts/add-photos.ts",
     "images:normalise": "tsx scripts/normalise-images.ts",
+    "photos:fetch": "tsx scripts/fetch-photos.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

@@ -2,6 +2,7 @@
  * Everything `npm run validate` checks. Kept separate from the CLI so tests can call it.
  */
 import { TODO_ACCOUNT, TODO_DESCRIPTION } from './scaffold.ts';
+import { PREVIEW, cachedPhoto, sha256Hex } from './photo-store.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type Metadata } from 'sharp';
@@ -315,11 +316,25 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
   }
 
   // 5. Photos: metadata, size, dimensions ------------------------------------------------------
+  // Files in photos/ are full photos, or previews when the entry has a sha256 (the full photo is in
+  // R2; checked here too when it's in the local cache).
   if (checkPhotos) {
     for (const r of parsed.reports) {
+      const f = file('reports', r.id);
       const dir = path.join(path.dirname(r.filePath!), 'photos');
+      const hashed = new Map(r.data.photos.filter((p) => p.sha256).map((p) => [p.file, p.sha256!]));
       for (const name of listReportPhotos(r.filePath!)) {
-        issues.push(...(await checkPhoto(path.join(dir, name))));
+        issues.push(...(await checkPhoto(path.join(dir, name), hashed.has(name) ? { preview: true } : {})));
+      }
+      for (const [name, sha] of hashed) {
+        const full = cachedPhoto(sha);
+        if (!fs.existsSync(full)) {
+          add('notice', f, `photos: the full-size ${name} isn't downloaded, so only its preview was checked (npm run photos:fetch)`);
+          continue;
+        }
+        const buf = fs.readFileSync(full);
+        if (sha256Hex(buf) !== sha) add('error', f, `photos: the downloaded full-size ${name} doesn't match its sha256`);
+        else issues.push(...(await checkPhoto(full)).map((i) => ({ ...i, file: f, message: `${name} (full size) ${i.message}` })));
       }
     }
   }
@@ -338,7 +353,7 @@ function levelRank(l: Level) {
   return l === 'error' ? 0 : l === 'warning' ? 1 : 2;
 }
 
-export async function checkPhoto(filePath: string): Promise<Issue[]> {
+export async function checkPhoto(filePath: string, opts: { preview?: boolean } = {}): Promise<Issue[]> {
   const issues: Issue[] = [];
   const f = displayPath(filePath);
   const fix = `Run: npm run images:normalise -- "${displayPath(path.dirname(filePath))}"`;
@@ -360,6 +375,9 @@ export async function checkPhoto(filePath: string): Promise<Issue[]> {
     return issues;
   }
   const edge = Math.max(meta.width ?? 0, meta.height ?? 0);
+  if (opts.preview && edge > PREVIEW.maxEdge * 1.25) {
+    issues.push({ level: 'warning', file: f, message: `is a preview (the full photo is stored by its sha256) but is ${meta.width}×${meta.height}px; previews should be at most ${PREVIEW.maxEdge}px` });
+  }
   if (edge > PHOTO_LIMITS.maxEdge) {
     issues.push({ level: 'error', file: f, message: `is ${meta.width}×${meta.height}px; the longest side must be at most ${PHOTO_LIMITS.maxEdge}px. ${fix}` });
   }

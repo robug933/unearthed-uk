@@ -1,9 +1,11 @@
 /**
  * The one place that knows where evidence photos live and how they are served.
- * To move photos to a CDN or bucket later (e.g. Cloudflare R2), change this file only.
  *
- * Today: photos are in the repo under data/reports/…/photos/ and Astro (sharp) builds two WebP
- * versions of each: a thumbnail and a large view for the zoomable gallery.
+ * Each photo has a file in git under data/reports/…/photos/: the full photo, or, when the entry has
+ * a `sha256`, a small preview whose full-size original is in Cloudflare R2 and downloaded into the
+ * photo cache before the build (scripts/lib/photo-store.ts). Astro (sharp) builds two WebP versions:
+ * a thumbnail and a large view for the zoomable gallery. If the full-size photo isn't available,
+ * the large view falls back to the preview.
  */
 import { getImage } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
@@ -14,6 +16,13 @@ const files = import.meta.glob<ImageMetadata>('@data/reports/*/*/photos/*.{jpg,j
   eager: true,
   import: 'default',
 });
+
+const full = import.meta.glob<ImageMetadata>('@photocache/*.jpg', { eager: true, import: 'default' });
+const bySha = new Map<string, ImageMetadata>();
+for (const [key, meta] of Object.entries(full)) {
+  const m = /([a-f0-9]{64})\.jpg$/.exec(key);
+  if (m) bySha.set(m[1]!, meta);
+}
 
 const byPath = new Map<string, ImageMetadata>();
 for (const [key, meta] of Object.entries(files)) {
@@ -47,6 +56,7 @@ async function variant(meta: ImageMetadata, width: number) {
 export async function servePhoto(photo: PhotoRef): Promise<ServedPhoto> {
   const meta = byPath.get(photo.path);
   if (!meta) throw new Error(`Photo not found: ${photo.path} (run npm run validate)`);
-  const [thumb, large] = await Promise.all([variant(meta, SIZES.thumb), variant(meta, SIZES.large)]);
+  const original = (photo.sha256 && bySha.get(photo.sha256)) || meta;
+  const [thumb, large] = await Promise.all([variant(original, SIZES.thumb), variant(original, SIZES.large)]);
   return { thumb, large, alt: photo.caption, placeholder: isPlaceholder(photo) };
 }

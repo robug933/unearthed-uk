@@ -1,5 +1,5 @@
 /**
- * npm run validate [-- --data <dir>] [--strict]
+ * npm run validate [-- --data <dir>] [--strict] [--offline]
  *
  * Checks every data file: schema, IDs, references, photo privacy and size, and publishing rules.
  * Exits 1 on any error (or any warning with --strict).
@@ -8,12 +8,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { resolveDataDir } from '../src/lib/fs-data.ts';
 import { validateData, type Issue } from './lib/validate-data.ts';
+import { fetchAllPhotos } from './fetch-photos.ts';
 
 const { values } = parseArgs({
   options: {
     data: { type: 'string' },
     strict: { type: 'boolean', default: false },
     'no-photos': { type: 'boolean', default: false },
+    offline: { type: 'boolean', default: false },
   },
 });
 
@@ -26,6 +28,7 @@ const LABEL: Record<Issue['level'], string> = {
   notice: paint(36, 'ℹ notice '),
 };
 
+if (!values['no-photos'] && !values.offline) await fetchAllPhotos(dataDir, true);
 const result = await validateData(dataDir, { checkPhotos: !values['no-photos'] });
 
 let lastFile = '';

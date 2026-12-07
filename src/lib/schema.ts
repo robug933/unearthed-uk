@@ -191,9 +191,12 @@ export const productSchema = z.strictObject({
 // ---------------------------------------------------------------------------------------------
 // data/reports/<YYYY>/<YYYY-MM-DD-xxxx>/report.md (front matter; the body is the account)
 export const photoSchema = z.strictObject({
+  /** In photos/: the full photo, or (when `sha256` is set) a small preview of it. */
   file: photoFile,
   caption: text,
   kind: z.enum(PHOTO_KINDS).default('other'),
+  /** SHA-256 of the full-size photo, stored outside git (Cloudflare R2) under that name. */
+  sha256: z.string().regex(/^[a-f0-9]{64}$/, 'must be a 64-character lower-case SHA-256 hex digest').optional(),
 });
 
 export const findingSchema = z.strictObject({

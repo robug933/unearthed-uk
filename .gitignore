@@ -20,3 +20,6 @@ Thumbs.db
 worker/.dev.vars
 .wrangler/
 worker/.wrangler/
+
+# Full-size evidence photos downloaded from R2 (npm run photos:fetch)
+/.photos/
