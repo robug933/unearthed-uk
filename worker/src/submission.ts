@@ -14,6 +14,8 @@ export const LIMITS = {
   photos: 12,
   /** Matches the validator's PHOTO_LIMITS.maxBytes. The browser shrinks photos well below this. */
   photoBytes: 1_000_000,
+  /** The small copy kept in git (640px). */
+  previewBytes: 250_000,
 };
 
 const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\n\r]*$/, 'must be one line');
@@ -125,6 +127,8 @@ export interface Plan {
   files: { path: string; content: string }[];
   /** Photo file paths, in the order the photos were sent. */
   photoPaths: string[];
+  /** Captions, in the same order. */
+  photoCaptions: string[];
   title: string;
   lookup: ListingLookup;
 }
@@ -132,7 +136,15 @@ export interface Plan {
 export async function planSubmission(
   input: Submission,
   user: Session,
-  ctx: { data: WorkerData; repo: RepoReader; dataPath: string; today: string; suffix: string },
+  ctx: {
+    data: WorkerData;
+    repo: RepoReader;
+    dataPath: string;
+    today: string;
+    suffix: string;
+    /** SHA-256 of each full-size photo, stored outside git; the files in git are then previews. */
+    photoHashes?: string[];
+  },
 ): Promise<Plan> {
   const hazardIds = new Set(ctx.data.hazards.map((h) => h.id));
   for (const f of input.findings) {
@@ -155,7 +167,12 @@ export async function planSubmission(
       ...(input.priceGbp !== undefined && { priceGbp: input.priceGbp }),
       markings: input.markings,
       findings: input.findings.map((f) => ({ hazard: f.hazard, description: f.description, photos: f.photos.map((i) => photoNames[i]!) })),
-      photos: input.photos.map((p, i) => ({ file: photoNames[i]!, caption: p.caption, kind: p.kind })),
+      photos: input.photos.map((p, i) => ({
+        file: photoNames[i]!,
+        caption: p.caption,
+        kind: p.kind,
+        ...(ctx.photoHashes?.[i] && { sha256: ctx.photoHashes[i] }),
+      })),
       actions: input.actions.map((a) => ({ ...a, ...(a.quote ? { quote: a.quote } : {}) })),
       account: input.account,
       submittedBy: input.credit === 'github' ? `@${user.login}` : 'anonymous',
@@ -202,13 +219,20 @@ export async function planSubmission(
     reportId,
     files: files.map((f) => ({ path: `${ctx.dataPath}/${f.path}`, content: f.content })),
     photoPaths: photoNames.map((n) => `${ctx.dataPath}/${reportDir}/photos/${n}`),
+    photoCaptions: input.photos.map((p) => p.caption),
     title,
     lookup,
   };
 }
 
-export function pullRequestBody(plan: Plan, user: Session, siteUrl: string): string {
+export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, photoUrls: string[] = []): string {
   const { lookup } = plan;
+  const md = (t: string) => t.replace(/[[\]()<>*_`|\\]/g, (c) => `\\${c}`);
+  const gallery = photoUrls.length
+    ? `\n### Photos\nFull size (the files in this pull request are small previews; the full images are stored by their SHA-256):\n\n${photoUrls
+        .map((u, i) => `${i + 1}. [${md(plan.photoCaptions[i] ?? `Photo ${i + 1}`)}](${u})`)
+        .join('\n')}\n`
+    : '';
   return `New evidence submitted through the website by @${user.login}.
 
 - **Listing:** ${lookup.marketplaceName} ${lookup.listingId} — ${lookup.canonicalUrl}
@@ -216,7 +240,7 @@ export function pullRequestBody(plan: Plan, user: Session, siteUrl: string): str
 - **Report:** \`${plan.reportId}\` (verification: pending)
 
 The photos were re-encoded in the submitter's browser and their metadata stripped again by the submission service.
-
+${gallery}
 ### Maintainer checklist
 - [ ] Photos show what the findings say, and nothing private (names, addresses, order numbers, faces, house interiors)
 - [ ] Findings are facts, not opinions; the account follows the [evidence standard](${siteUrl})

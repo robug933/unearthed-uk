@@ -8,7 +8,22 @@ import { expect, test, type Page } from '@playwright/test';
 const API = 'https://submit.test';
 const PHOTO = 'tests/fixtures/valid/reports/2026/2026-11-02-test2/photos/01-plug-face.jpg';
 
-async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}, opts: { open?: boolean; submitError?: boolean } = {}) {
+const SUBMISSION = {
+  id: '2026-12-07-ab12',
+  title: 'Retro lamp sold as T1004',
+  listing: 'amazon-uk/B0WEBLAMP1',
+  submittedBy: 'anonymous',
+  createdAt: '2026-12-07T10:00:00Z',
+  updatedAt: '2026-12-07T10:00:00Z',
+};
+const OPENED = { ...SUBMISSION, state: 'open', pr: { number: 9, url: 'https://github.com/example/unearthed/pull/9' } };
+
+async function stubApi(
+  page: Page,
+  onSubmit: (body: Buffer) => void = () => {},
+  opts: { open?: boolean; submitError?: boolean; alreadySubmitted?: boolean } = {},
+) {
+  let submitted = false;
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -19,13 +34,32 @@ async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}, 
         headers,
         body: JSON.stringify(
           opts.open === false
-            ? { open: false, reason: 'github-limit', message: 'GitHub is limiting how many submissions we can send right now.', fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' }
+            ? { open: false, reason: 'busy', message: 'Online submission is very busy right now.', fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' }
             : { open: true, fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' },
         ),
+      });
+    if (path === '/api/submissions/2026-12-07-ab12') return route.fulfill({ headers, body: JSON.stringify({ submission: OPENED }) });
+    if (path === '/api/submissions')
+      return route.fulfill({
+        headers,
+        body: JSON.stringify({
+          submissions: [
+            { ...SUBMISSION, id: '2026-12-07-zz99', state: 'queued', submittedBy: '@someone' },
+            { ...OPENED, state: 'open' },
+          ],
+        }),
       });
     const signedIn = req.headers()['authorization'] === 'Bearer good-token';
     if (!signedIn) return route.fulfill({ status: 401, headers, body: JSON.stringify({ error: { code: 'signed-out', message: 'Please sign in.' } }) });
     if (path === '/api/me') return route.fulfill({ headers, body: JSON.stringify({ login: 'octo', name: 'Octo' }) });
+    if (path === '/api/me/submissions')
+      return route.fulfill({
+        headers,
+        body: JSON.stringify({
+          submissions: submitted ? [OPENED] : [],
+          pullRequests: [{ number: 3, url: 'https://github.com/example/unearthed/pull/3', title: 'Fix a typo', state: 'merged', createdAt: '2026-12-01T00:00:00Z' }],
+        }),
+      });
     if (path === '/api/lookup')
       return route.fulfill({
         headers,
@@ -45,6 +79,7 @@ async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}, 
             modelNumber: 'RL-100',
           },
           seller: { businessName: 'LAMP SHOP TRADING LTD', businessAddress: '1 Example Road, Hong Kong', vatNumber: 'GB123456789' },
+          ...(opts.alreadySubmitted && { yourSubmission: OPENED }),
         }),
       });
     if (path === '/api/submit') {
@@ -53,9 +88,14 @@ async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}, 
         return route.fulfill({
           status: 503,
           headers,
-          body: JSON.stringify({ error: { code: 'github-limit', message: 'GitHub is limiting how many submissions we can send right now. Nothing was sent.', fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' } }),
+          body: JSON.stringify({ error: { code: 'busy', message: 'Online submission is very busy right now. Nothing was sent.', fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' } }),
         });
-      return route.fulfill({ headers, body: JSON.stringify({ reportId: '2026-12-07-ab12', pullRequest: 'https://github.com/example/unearthed/pull/9' }) });
+      submitted = true;
+      return route.fulfill({
+        status: 202,
+        headers,
+        body: JSON.stringify({ reportId: SUBMISSION.id, submission: { ...SUBMISSION, state: 'queued' }, statusUrl: 'https://example.org/submissions/#2026-12-07-ab12' }),
+      });
     }
     return route.fulfill({ status: 404, headers, body: '{}' });
   });
@@ -121,7 +161,17 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
   await page.getByLabel('What you bought, what you found, and what happened next').fill('I bought it and opened the plug.');
   await page.getByRole('button', { name: 'Submit evidence' }).click();
 
-  await expect(page.getByRole('link', { name: 'view your pull request on GitHub' })).toHaveAttribute('href', 'https://github.com/example/unearthed/pull/9');
+  // The form is replaced by a thank-you panel that follows the submission until its pull request opens.
+  await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible();
+  await expect(page.locator('#submit-form')).toBeHidden();
+  await expect(page.getByText('2026-12-07-ab12').first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View your pull request on GitHub' })).toHaveAttribute('href', 'https://github.com/example/unearthed/pull/9');
+  await expect(page.getByRole('link', { name: 'Pull request #9 on GitHub' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Fix a typo' })).toBeVisible();
+  await page.getByRole('button', { name: 'Submit more evidence' }).click();
+  await expect(page.getByLabel('Listing link')).toHaveValue('');
+  await expect(page.getByLabel('Listing link')).toBeFocused();
+
   const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
   expect(json).toMatchObject({
     listingUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
@@ -144,6 +194,7 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
     confirmPublic: true,
   });
   expect(sent).toContain('filename="photo-1.jpg"');
+  expect(sent).toContain('name="previews"; filename="photo-1-preview.jpg"');
   expect(sent).not.toContain('Exif');
 });
 
@@ -165,7 +216,7 @@ test('the signed-in form has no detectable accessibility violations', async ({ p
 test('when GitHub is busy, says so up front and links to the GitHub form', async ({ page }) => {
   await stubApi(page, () => {}, { open: false });
   await page.goto('guides/submit/online/#session=good-token');
-  await expect(page.getByText(/GitHub is limiting how many submissions/)).toBeVisible();
+  await expect(page.getByText(/very busy right now/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Use the GitHub form instead' })).toHaveAttribute('href', /issues\/new\?template=submit-evidence\.yml/);
 });
 
@@ -193,4 +244,22 @@ test('if a submission fails, offers the GitHub form and copies the answers', asy
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain('Listing: https://www.amazon.co.uk/dp/B0WEBLAMP1');
   expect(copied).toContain('What I saw: The earth pin is plastic.');
+});
+
+test('warns when you already have a submission in progress for the listing', async ({ page }) => {
+  await stubApi(page, () => {}, { alreadySubmitted: true });
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByText(/You already sent evidence for this listing/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'its pull request' })).toHaveAttribute('href', 'https://github.com/example/unearthed/pull/9');
+});
+
+test('lists submissions in progress, highlighting one linked by reference', async ({ page }) => {
+  await stubApi(page);
+  await page.goto('submissions/#2026-12-07-ab12');
+  await expect(page.getByRole('heading', { name: 'Not yet on GitHub (1)' })).toBeVisible();
+  await expect(page.getByText('by @someone')).toBeVisible();
+  await expect(page.locator('[id="2026-12-07-ab12"]')).toHaveClass(/ring-2/);
+  await expect(page.getByRole('link', { name: 'Pull request #9 on GitHub' })).toBeVisible();
 });

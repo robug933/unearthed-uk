@@ -28,7 +28,7 @@ const options = {
   <div class="prose">
     <Callout tone="warning" title="Submissions are public">
       <p>
-        Your submission becomes a public pull request on GitHub straight away, under your GitHub username. Hide names, addresses, order numbers and faces in
+        Your submission becomes a public pull request on GitHub within a few minutes, under your GitHub username. Hide names, addresses, order numbers and faces in
         photos and screenshots before you add them. Location data is removed from photos automatically. See <a href={paths.about('privacy')}>privacy</a>.
       </p>
     </Callout>
@@ -79,6 +79,7 @@ const options = {
               </div>
             </div>
             <p class="form-status mt-3" role="status" data-slot="lookup-status" hidden />
+            <div class="form-status mt-3" role="status" data-slot="already" data-tone="error" hidden />
 
             <div data-slot="new-listing" hidden>
               <p class="mt-4">This listing isn’t on Unearthed yet. Check these details against the page.</p>
@@ -288,6 +289,23 @@ const options = {
             </div>
           </fieldset>
         </form>
+
+        <section class="form-section" data-slot="done" tabindex="-1" aria-labelledby="h-done" hidden>
+          <h2 id="h-done">Thank you</h2>
+          <p class="mt-2">
+            Your evidence is saved, reference <strong data-slot="done-id" />. We open a pull request on GitHub for it, usually within a minute or two. You can
+            leave this page: it’s listed under “Your submissions” below and on <a href={paths.submissions()}>submissions in progress</a>.
+          </p>
+          <p class="form-status mt-3" role="status" aria-live="polite" data-slot="done-status" data-tone="info" />
+          <p class="mt-4">
+            <button type="button" class="btn btn-primary" data-action="submit-another">Submit more evidence</button>
+          </p>
+        </section>
+
+        <section class="form-section" aria-labelledby="h-mine" data-when="signed-in" hidden>
+          <h2 id="h-mine">Your submissions</h2>
+          <div class="mt-2" data-slot="mine">Loading…</div>
+        </section>
       </div>
     )
   }

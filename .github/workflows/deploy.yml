@@ -96,6 +96,21 @@ jobs:
       - run: npm ci
       - name: Test the Worker and the code it shares
         run: npx vitest run tests/unit/worker.test.ts tests/unit/listing-page.test.ts tests/unit/scaffold.test.ts tests/unit/marketplaces.test.ts
+      # Queues and the bucket must exist before deploying a Worker bound to them. These fail
+      # clearly if the API token lacks "Workers R2 Storage: Edit" or "Queues: Edit".
+      - name: Create the photo bucket and submission queues if missing
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          ensure() {
+            if out=$("$@" 2>&1); then echo "Created: ${*: -1}"
+            elif echo "$out" | grep -qiE 'already (exists|taken)|already have'; then echo "Exists: ${*: -1}"
+            else echo "$out"; exit 1; fi
+          }
+          ensure npx wrangler r2 bucket create unearthed-photos
+          ensure npx wrangler queues create unearthed-submissions
+          ensure npx wrangler queues create unearthed-submissions-failed
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -116,6 +131,7 @@ jobs:
           npm run worker:data
           npx wrangler deploy --config worker/wrangler.jsonc --secrets-file "$secrets" \
             --var "SUBMIT_PAGE:$SITE_URL/guides/submit/online/" \
+            --var "API_URL:$API_URL" \
             --var "GITHUB_REPO:$GITHUB_REPOSITORY" \
             --var "GITHUB_BASE_BRANCH:$BASE_BRANCH" \
             --var "GITHUB_APP_ID:$APP_ID" \

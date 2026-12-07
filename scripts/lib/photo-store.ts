@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
+import { isMap, isSeq, parseDocument } from 'yaml';
 
 export const PREVIEW = { maxEdge: 640, quality: 72 };
 export const SHA256_RE = /^[a-f0-9]{64}$/;
@@ -64,4 +65,26 @@ export async function fetchPhotos(hashes: Iterable<string>, opts: { log?: (s: st
     }
   }
   return result;
+}
+
+/**
+ * Record a photo's hash in a report.md's front matter (`photos: - file: … sha256: …`), keeping
+ * comments and layout. Returns the text unchanged if the photo isn't listed.
+ */
+export function setPhotoHash(reportText: string, file: string, sha256: string): string {
+  const m = reportText.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!m) throw new Error("report.md doesn't start with front matter");
+  const doc = parseDocument(m[1]!);
+  const photos = doc.get('photos');
+  if (!isSeq(photos)) return reportText;
+  let changed = false;
+  for (const item of photos.items) {
+    if (isMap(item) && item.get('file') === file) {
+      item.set('sha256', sha256);
+      changed = true;
+    }
+  }
+  if (!changed) return reportText;
+  const front = doc.toString({ lineWidth: 100, flowCollectionPadding: false });
+  return `---\n${front}---\n${m[2]!.startsWith('\n') ? '' : '\n'}${m[2]}`;
 }

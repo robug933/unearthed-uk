@@ -114,9 +114,22 @@ export interface PullRequestInput {
   labels?: string[];
 }
 
-/** One commit on a new branch, then a pull request. Returns the PR's web URL. */
+/** An existing pull request from this branch (open or not). */
+async function findPullRequest(token: string, repo: string, branch: string): Promise<{ url: string; number: number } | null> {
+  const owner = repo.split('/')[0]!;
+  const prs = await gh<{ html_url: string; number: number }[]>(token, 'GET', `/repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}`);
+  return prs[0] ? { url: prs[0].html_url, number: prs[0].number } : null;
+}
+
+/**
+ * One commit on a new branch, then a pull request. Safe to repeat after a partial failure: if the
+ * branch already has a pull request it is returned; if only the branch exists it is reset to the
+ * new commit.
+ */
 export async function openPullRequest(token: string, p: PullRequestInput): Promise<{ url: string; number: number }> {
   const r = `/repos/${p.repo}`;
+  const existing = await findPullRequest(token, p.repo, p.branch);
+  if (existing) return existing;
   const baseRef = await gh<{ object: { sha: string } }>(token, 'GET', `${r}/git/ref/heads/${encodeURIComponent(p.base)}`);
   const baseCommit = await gh<{ tree: { sha: string } }>(token, 'GET', `${r}/git/commits/${baseRef.object.sha}`);
   const tree = [];
@@ -134,8 +147,39 @@ export async function openPullRequest(token: string, p: PullRequestInput): Promi
     parents: [baseRef.object.sha],
     author: { ...p.author, date: new Date().toISOString() },
   });
-  await gh(token, 'POST', `${r}/git/refs`, { ref: `refs/heads/${p.branch}`, sha: commit.sha });
-  const pr = await gh<{ html_url: string; number: number }>(token, 'POST', `${r}/pulls`, { title: p.title, head: p.branch, base: p.base, body: p.body });
+  try {
+    await gh(token, 'POST', `${r}/git/refs`, { ref: `refs/heads/${p.branch}`, sha: commit.sha });
+  } catch (e) {
+    if (!(e instanceof GitHubError && e.status === 422)) throw e;
+    // Left over from an earlier attempt that failed before the pull request was opened.
+    await gh(token, 'PATCH', `${r}/git/refs/heads/${p.branch}`, { sha: commit.sha, force: true });
+  }
+  let pr: { url: string; number: number };
+  try {
+    const made = await gh<{ html_url: string; number: number }>(token, 'POST', `${r}/pulls`, { title: p.title, head: p.branch, base: p.base, body: p.body });
+    pr = { url: made.html_url, number: made.number };
+  } catch (e) {
+    const again = e instanceof GitHubError && e.status === 422 ? await findPullRequest(token, p.repo, p.branch) : null;
+    if (!again) throw e;
+    return again;
+  }
   if (p.labels?.length) await gh(token, 'POST', `${r}/issues/${pr.number}/labels`, { labels: p.labels }).catch(() => undefined);
-  return { url: pr.html_url, number: pr.number };
+  return pr;
+}
+
+/** Pull requests in the repository opened by this GitHub user (newest first). */
+export async function pullRequestsBy(token: string, repo: string, login: string): Promise<{ number: number; url: string; title: string; state: 'open' | 'merged' | 'closed'; createdAt: string }[]> {
+  const q = encodeURIComponent(`repo:${repo} is:pr author:${login}`);
+  const res = await gh<{ items: { number: number; html_url: string; title: string; state: string; created_at: string; pull_request?: { merged_at: string | null } }[] }>(
+    token,
+    'GET',
+    `/search/issues?q=${q}&sort=created&order=desc&per_page=30`,
+  );
+  return res.items.map((i) => ({
+    number: i.number,
+    url: i.html_url,
+    title: i.title,
+    state: i.pull_request?.merged_at ? 'merged' : i.state === 'closed' ? 'closed' : 'open',
+    createdAt: i.created_at,
+  }));
 }

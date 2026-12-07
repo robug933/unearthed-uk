@@ -16,6 +16,7 @@
   "vars": {
     // Overridden at deploy time with --var. These defaults are for `npm run worker:dev`.
     "SUBMIT_PAGE": "http://localhost:4321/guides/submit/online/",
+    "API_URL": "http://localhost:8787",
     "GITHUB_REPO": "OWNER/REPO",
     "GITHUB_BASE_BRANCH": "main",
     "DATA_PATH": "data",
@@ -26,5 +27,28 @@
   },
   // Counters for the per-account daily limit and the hourly cap. No ID: wrangler creates the
   // namespace on the first deploy and reuses it after that.
-  "kv_namespaces": [{ "binding": "RATE_LIMIT" }]
+  "kv_namespaces": [
+    { "binding": "RATE_LIMIT" },
+    // Where each web submission is up to (see src/tracking.ts).
+    { "binding": "TRACKING" }
+  ],
+  // Full-size photos by SHA-256, the previews that go into git, and queued submissions.
+  // Created on deploy if missing.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "unearthed-photos" }],
+  // Submissions are queued; the consumer opens the pull requests one at a time and retries
+  // (with backoff, see src/jobs.ts) while GitHub is unavailable. The deploy workflow creates the queues.
+  "queues": {
+    "producers": [{ "binding": "SUBMISSIONS", "queue": "unearthed-submissions" }],
+    "consumers": [
+      {
+        "queue": "unearthed-submissions",
+        "max_batch_size": 1,
+        "max_concurrency": 1,
+        "max_retries": 10,
+        "dead_letter_queue": "unearthed-submissions-failed"
+      }
+    ]
+  },
+  // Hourly: notice merged or closed submission pull requests.
+  "triggers": { "crons": ["17 * * * *"] }
 }

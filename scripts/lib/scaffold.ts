@@ -144,7 +144,7 @@ export function scaffold(input: ScaffoldInput): { files: ScaffoldFile[]; reportI
     submitted: input.today,
     submitted_by: r.submittedBy || 'anonymous',
     verification: 'pending',
-    photos: (r.photos ?? []).map((p) => ({ file: p.file, caption: p.caption, kind: p.kind })),
+    photos: (r.photos ?? []).map((p) => ({ file: p.file, caption: p.caption, kind: p.kind, ...(p.sha256 && { sha256: p.sha256 }) })),
     findings: r.findings.map((f) => ({
       hazard: f.hazard,
       description: f.description?.trim() || TODO_DESCRIPTION,

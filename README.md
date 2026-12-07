@@ -29,6 +29,8 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 |---|---|
 | `npm run new:report` | Paste a listing URL; it reads the listing page, takes your photos from `inbox/` (cleaning them), and writes a report that passes validation |
 | `npm run add:photos [-- <report-id>]` | Add photos from `inbox/` to an existing report: caption them, link them to its problems, clean and copy them in |
+| `npm run photos:fetch` | Download full-size photos (kept in Cloudflare R2 by SHA-256; git has 640px previews) into `.photos/`. Runs before `build` and `validate` |
+| `npm run photos:sync [-- --dry-run]` | Move full-size photos in git to R2 and leave previews (CI does this after merge) |
 | `npm run images:normalise -- <folder>` | Rotate, resize to ≤2000px and strip all metadata (including GPS) from photos |
 | `npm run validate` | Check every data file: schema, references, IDs, duplicates, photo privacy and size |
 | `npm run build` | Build the static site into `dist/` and index it for search |

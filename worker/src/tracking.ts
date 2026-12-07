@@ -1,0 +1,176 @@
+/**
+ * Where each web submission is up to, in KV:
+ *
+ *   sub:<id>                 the record (value and metadata)
+ *   active:<id>              while it isn't finished (queued, waiting, failed, or an open pull request): the site-wide list
+ *   user:<githubId>:<id>     the submitter's own list
+ *   open:<githubId>:<listing>  → id, so one person can't send the same listing twice while it's in progress
+ *
+ * Records are copied into each key's metadata so lists need no extra reads. KV lists can lag by up
+ * to a minute, which is fine for these pages.
+ */
+import type { Env, KVLike } from './env.ts';
+import { gh } from './github.ts';
+
+export type State =
+  /** Saved and queued; the pull request hasn't been opened yet. */
+  | 'queued'
+  /** GitHub refused or failed; we'll try again. */
+  | 'waiting'
+  /** We gave up; a maintainer needs to look. */
+  | 'failed'
+  | 'open'
+  | 'merged'
+  | 'closed';
+
+export const ACTIVE: readonly State[] = ['queued', 'waiting', 'failed', 'open'];
+const IN_PROGRESS: readonly State[] = ['queued', 'waiting', 'open'];
+
+export interface SubmissionRecord {
+  id: string;
+  state: State;
+  /** Product name, as shown in the pull request title. */
+  title: string;
+  /** `marketplace/listingId` */
+  listing: string;
+  userId: number;
+  login: string;
+  /** False when the contributor chose not to be credited: their login isn't shown publicly. */
+  credited: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** When the pull request's state was last read from GitHub. */
+  checkedAt?: string;
+  pr?: { number: number; url: string };
+  /** Why it's waiting or failed. */
+  message?: string;
+}
+
+/** What anyone may see. */
+export interface PublicRecord {
+  id: string;
+  state: State;
+  title: string;
+  listing: string;
+  submittedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  pr?: { number: number; url: string };
+  message?: string;
+}
+
+export const toPublic = (r: SubmissionRecord): PublicRecord => ({
+  id: r.id,
+  state: r.state,
+  title: r.title,
+  listing: r.listing,
+  submittedBy: r.credited ? `@${r.login}` : 'anonymous',
+  createdAt: r.createdAt,
+  updatedAt: r.updatedAt,
+  ...(r.pr && { pr: r.pr }),
+  ...(r.message && { message: r.message }),
+});
+
+const DAY = 86_400;
+const KEEP_FINISHED = 365 * DAY;
+/** Failed submissions drop off the site-wide list after this. */
+const KEEP_FAILED_ACTIVE = 30 * DAY;
+
+/** KV metadata is capped at 1024 bytes. */
+function compact(r: SubmissionRecord): SubmissionRecord {
+  return { ...r, title: r.title.slice(0, 120), ...(r.message && { message: r.message.slice(0, 200) }) };
+}
+
+export async function saveRecord(kv: KVLike, rec: SubmissionRecord): Promise<void> {
+  const r = compact(rec);
+  const value = JSON.stringify(r);
+  const finished = !ACTIVE.includes(r.state);
+  const ttl = finished ? { expirationTtl: KEEP_FINISHED } : {};
+  const writes: Promise<unknown>[] = [
+    kv.put(`sub:${r.id}`, value, { ...ttl, metadata: r }),
+    kv.put(`user:${r.userId}:${r.id}`, '', { ...ttl, metadata: r }),
+  ];
+  if (finished) writes.push(kv.delete?.(`active:${r.id}`) ?? Promise.resolve());
+  else writes.push(kv.put(`active:${r.id}`, '', { ...(r.state === 'failed' && { expirationTtl: KEEP_FAILED_ACTIVE }), metadata: r }));
+  const openKey = `open:${r.userId}:${r.listing}`;
+  if (IN_PROGRESS.includes(r.state)) writes.push(kv.put(openKey, r.id));
+  else writes.push((async () => ((await kv.get(openKey)) === r.id ? kv.delete?.(openKey) : undefined))());
+  await Promise.all(writes);
+}
+
+export async function getRecord(kv: KVLike, id: string): Promise<SubmissionRecord | null> {
+  const v = await kv.get(`sub:${id}`);
+  return v ? (JSON.parse(v) as SubmissionRecord) : null;
+}
+
+export async function updateRecord(kv: KVLike, id: string, patch: Partial<SubmissionRecord>, now = new Date()): Promise<SubmissionRecord | null> {
+  const rec = await getRecord(kv, id);
+  if (!rec) return null;
+  const next = { ...rec, ...patch, updatedAt: now.toISOString() };
+  await saveRecord(kv, next);
+  return next;
+}
+
+export async function listRecords(kv: KVLike, prefix: string, max = 200): Promise<SubmissionRecord[]> {
+  if (!kv.list) return [];
+  const out: SubmissionRecord[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await kv.list<SubmissionRecord>({ prefix, cursor, limit: 1000 });
+    for (const k of page.keys) if (k.metadata) out.push(k.metadata);
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor && out.length < max);
+  return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, max);
+}
+
+export const activeRecords = (kv: KVLike) => listRecords(kv, 'active:');
+export const userRecords = (kv: KVLike, userId: number) => listRecords(kv, `user:${userId}:`, 100);
+
+/** The person's in-progress submission for this listing, if any (refreshed from GitHub if it has a pull request). */
+export async function inProgressFor(env: Env, token: () => Promise<string>, userId: number, listing: string): Promise<SubmissionRecord | null> {
+  const id = await env.TRACKING.get(`open:${userId}:${listing}`);
+  if (!id) return null;
+  let rec = await getRecord(env.TRACKING, id);
+  if (!rec) return null;
+  if (rec.state === 'open') rec = await refreshPullRequest(env, token, rec, 0);
+  return IN_PROGRESS.includes(rec.state) ? rec : null;
+}
+
+/**
+ * For a record with an open pull request, read whether it has since been merged or closed.
+ * Skipped if it was checked within `maxAgeMs`.
+ */
+export async function refreshPullRequest(
+  env: Env,
+  token: () => Promise<string>,
+  rec: SubmissionRecord,
+  maxAgeMs = 15 * 60_000,
+  now = new Date(),
+): Promise<SubmissionRecord> {
+  if (rec.state !== 'open' || !rec.pr) return rec;
+  if (rec.checkedAt && now.getTime() - Date.parse(rec.checkedAt) < maxAgeMs) return rec;
+  try {
+    const pr = await gh<{ state: string; merged_at: string | null }>(await token(), 'GET', `/repos/${env.GITHUB_REPO}/pulls/${rec.pr.number}`);
+    const state: State = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
+    const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
+    await saveRecord(env.TRACKING, next);
+    if (state !== 'open') {
+      // Tidy up the branch the App made (GitHub may already have deleted it on merge).
+      await gh(await token(), 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`).catch(() => undefined);
+    }
+    return next;
+  } catch {
+    return rec; // GitHub unavailable: show what we last knew
+  }
+}
+
+/** Refresh up to `limit` of these records, oldest-checked first. */
+export async function refreshSome(env: Env, token: () => Promise<string>, recs: SubmissionRecord[], limit: number, maxAgeMs?: number): Promise<SubmissionRecord[]> {
+  const stale = recs
+    .filter((r) => r.state === 'open')
+    .sort((a, b) => (a.checkedAt ?? '').localeCompare(b.checkedAt ?? ''))
+    .slice(0, limit);
+  const fresh = new Map<string, SubmissionRecord>();
+  for (const r of stale) fresh.set(r.id, await refreshPullRequest(env, token, r, maxAgeMs));
+  return recs.map((r) => fresh.get(r.id) ?? r);
+}

@@ -1,12 +1,19 @@
 /**
- * Unearthed submission service (Cloudflare Worker).
+ * Unearthed API (Cloudflare Worker) on api.unearthed.org.uk.
  *
- *   GET  /auth/login     → GitHub sign-in (the site's "Sign in with GitHub" button links here)
- *   GET  /auth/callback  → back from GitHub; redirects to the site with a session token in the URL fragment
- *   GET  /api/me         → who is signed in
- *   POST /api/lookup     → { url } → marketplace, listing ID, whether it's recorded, and details from the page
- *   GET  /api/status     → { open, reason?, message?, fallbackUrl }: can we take submissions right now?
- *   POST /api/submit     → multipart: `data` (JSON) + `photos` (JPEG files, in order) → opens a pull request
+ *   GET  /auth/login               → GitHub sign-in (the site's "Sign in with GitHub" button links here)
+ *   GET  /auth/callback            → back from GitHub; redirects to the site with a session token in the URL fragment
+ *   GET  /api/me                   → who is signed in
+ *   GET  /api/me/submissions       → the signed-in person's web submissions and pull requests
+ *   POST /api/lookup               → { url } → marketplace, listing ID, whether it's recorded, details from the page
+ *   GET  /api/status               → { open, reason?, message?, fallbackUrl }: can we take submissions right now?
+ *   POST /api/submit               → multipart: `data` (JSON), `photos` and `previews` (JPEGs, in order) → 202, queued
+ *   GET  /api/submissions          → every submission still in progress (queued, waiting, failed, open pull request)
+ *   GET  /api/submissions/<id>     → one submission's progress
+ *   GET  /photos/<sha256>.jpg      → a full-size evidence photo
+ *
+ * Queue consumer: opens the pull request for each submission (see jobs.ts).
+ * Cron: refreshes the state of open submission pull requests.
  *
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
  * opened by the GitHub App, with the commit authored as the user so they're credited.
@@ -14,13 +21,16 @@
 import { fetchListingDetails, fetchSellerDetails } from '../../scripts/lib/listing-page.ts';
 import { randomSuffix } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
+import { parseListingUrl } from '../../src/lib/marketplaces.ts';
 import data from './generated/data.json' with { type: 'json' };
-import { siteOrigin, type Env } from './env.ts';
-import { MESSAGES, capacity, fallbackUrl, isRateLimit, recordSubmission, underAccountLimit } from './capacity.ts';
-import { GitHubError, installationToken, openPullRequest, readFile } from './github.ts';
+import { siteOrigin, type Env, type SubmissionMessage } from './env.ts';
+import { MESSAGES, capacity, fallbackUrl, recordSubmission, underAccountLimit } from './capacity.ts';
+import { GitHubError, installationToken, pullRequestsBy, readFile } from './github.ts';
+import { acceptSubmission, photoKey, processSubmission } from './jobs.ts';
 import { stripJpegMetadata } from './jpeg.ts';
-import { LIMITS, SubmissionError, lookupListing, planSubmission, pullRequestBody, submissionSchema } from './submission.ts';
+import { LIMITS, SubmissionError, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, type Session } from './tokens.ts';
+import { activeRecords, getRecord, inProgressFor, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
 
 const DATA = data as WorkerData;
 const SESSION_TTL = 2 * 60 * 60;
@@ -56,10 +66,12 @@ async function session(req: Request, env: Env): Promise<Session | null> {
 
 const repoOf = (env: Env) => ({ repo: env.GITHUB_REPO, base: env.GITHUB_BASE_BRANCH || 'main', dataPath: env.DATA_PATH || 'data' });
 
-async function repoReader(env: Env) {
-  const token = await installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_REPO);
+const appToken = (env: Env) => () => installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_REPO);
+
+async function repoReader(env: Env): Promise<RepoReader> {
+  const token = await appToken(env)();
   const { repo, base } = repoOf(env);
-  return { token, reader: { read: (p: string) => readFile(token, repo, base, p) } };
+  return { read: (p: string) => readFile(token, repo, base, p) };
 }
 
 // --- Routes ---------------------------------------------------------------------------------------
@@ -112,26 +124,64 @@ const me: Handler = async (req, env) => {
   return s ? json({ login: s.login, name: s.name }) : fail(401, 'signed-out', 'Please sign in with GitHub.');
 };
 
+const SIGNED_OUT = () => fail(401, 'signed-out', 'Please sign in with GitHub.');
+const listingKey = (url: string) => {
+  const r = parseListingUrl(url, DATA.marketplaces);
+  return r.ok ? `${r.marketplace}/${r.id}` : null;
+};
+const statusUrl = (env: Env, id: string) => `${new URL(env.SUBMIT_PAGE).origin}/submissions/#${id}`;
+const alreadySubmitted = (rec: SubmissionRecord) =>
+  json(
+    {
+      error: {
+        code: 'already-submitted',
+        message: `${MESSAGES['already-submitted']} ${rec.pr ? 'Add anything new to its pull request instead.' : 'It’s queued; you can add to its pull request once it opens.'}`,
+        submission: toPublic(rec),
+      },
+    },
+    409,
+  );
+
 const lookup: Handler = async (req, env) => {
-  if (!(await session(req, env))) return fail(401, 'signed-out', 'Please sign in with GitHub.');
+  const user = await session(req, env);
+  if (!user) return SIGNED_OUT();
   const body = (await req.json().catch(() => ({}))) as { url?: unknown };
   if (typeof body.url !== 'string' || body.url.length > 2000) return fail(400, 'invalid', 'Send { "url": "…" }.');
-  const { reader } = await repoReader(env);
+  // GitHub only tells us whether the listing is already recorded; carry on without it if it's down.
+  const reader: RepoReader = await repoReader(env).catch(() => ({ read: async () => null }));
   const found = await lookupListing(body.url, DATA, reader, repoOf(env).dataPath);
+  const mine = await inProgressFor(env, appToken(env), user.id, `${found.marketplace}/${found.listingId}`).catch(() => null);
   const page = found.existing ? undefined : await fetchListingDetails(found.canonicalUrl, found.marketplace, 8000);
   const details = page?.ok ? page.details : undefined;
   const seller = details?.sellerId ? await fetchSellerDetails(found.marketplace, details.sellerId, 8000) : undefined;
-  return json({ ...found, details, seller, detailsError: page && !page.ok ? page.message : undefined });
+  return json({
+    ...found,
+    details,
+    seller,
+    detailsError: page && !page.ok ? page.message : undefined,
+    ...(mine && { yourSubmission: toPublic(mine) }),
+  });
 };
 
-const status: Handler = async (_req, env) => {
-  const { repo } = repoOf(env);
-  return json(await capacity(env, () => installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, repo)), 200, { 'Cache-Control': 'no-store' });
-};
+const status: Handler = async (_req, env) => json(await capacity(env), 200, { 'Cache-Control': 'no-store' });
+
+/** Read and check a list of JPEG files, stripping their metadata. */
+async function readJpegs(files: File[], label: string, maxBytes: number): Promise<Uint8Array[] | Response> {
+  const out: Uint8Array[] = [];
+  for (const [i, f] of files.entries()) {
+    if (f.size > maxBytes) return fail(413, 'too-large', `${label} ${i + 1} is over ${Math.round(maxBytes / 1000)} KB.`);
+    try {
+      out.push(stripJpegMetadata(new Uint8Array(await f.arrayBuffer())));
+    } catch (e) {
+      return fail(400, 'invalid', `${label} ${i + 1}: ${(e as Error).message}.`);
+    }
+  }
+  return out;
+}
 
 const submit: Handler = async (req, env) => {
   const user = await session(req, env);
-  if (!user) return fail(401, 'signed-out', 'Please sign in with GitHub.');
+  if (!user) return SIGNED_OUT();
   const form = await req.formData().catch(() => null);
   const raw = form?.get('data');
   if (!form || typeof raw !== 'string') return fail(400, 'invalid', 'Expected a form with a "data" field.');
@@ -147,72 +197,155 @@ const submit: Handler = async (req, env) => {
     return fail(400, 'invalid', `${i.path.join('.') || 'form'}: ${i.message}`);
   }
   const input = parsed.data;
+  const listing = listingKey(input.listingUrl);
+  if (!listing) return fail(400, 'unknown-listing', 'That isn’t a listing link we recognise.');
 
-  const files = form.getAll('photos').filter((f): f is File => typeof f !== 'string');
-  if (files.length !== input.photos.length) return fail(400, 'invalid', `Expected ${input.photos.length} photo(s), got ${files.length}.`);
-  const photos: Uint8Array[] = [];
-  for (const [i, f] of files.entries()) {
-    if (f.size > LIMITS.photoBytes) return fail(413, 'too-large', `Photo ${i + 1} is over ${LIMITS.photoBytes / 1_000_000} MB.`);
-    try {
-      photos.push(stripJpegMetadata(new Uint8Array(await f.arrayBuffer())));
-    } catch (e) {
-      return fail(400, 'invalid', `Photo ${i + 1}: ${(e as Error).message}.`);
-    }
-  }
+  const files = (name: string) => form.getAll(name).filter((f): f is File => typeof f !== 'string');
+  const photos = files('photos');
+  const previews = files('previews');
+  if (photos.length !== input.photos.length) return fail(400, 'invalid', `Expected ${input.photos.length} photo(s), got ${photos.length}.`);
+  if (previews.length !== photos.length) return fail(400, 'invalid', `Expected a preview for each photo (${photos.length}), got ${previews.length}.`);
+  const full = await readJpegs(photos, 'Photo', LIMITS.photoBytes);
+  if (full instanceof Response) return full;
+  const small = await readJpegs(previews, 'Preview', LIMITS.previewBytes);
+  if (small instanceof Response) return small;
 
   const fallback = fallbackUrl(env);
+  const mine = await inProgressFor(env, appToken(env), user.id, listing);
+  if (mine) return alreadySubmitted(mine);
   if (!(await underAccountLimit(env, user))) return fail(429, 'account-limit', `${MESSAGES['account-limit']} You can still send this one through GitHub’s form.`, fallback);
-  const { token, reader } = await repoReader(env);
-  const cap = await capacity(env, async () => token);
+  const cap = await capacity(env);
   if (!cap.open) return fail(503, cap.reason!, `${cap.message} Nothing was sent. You can send it through GitHub’s form instead.`, fallback);
 
-  const { repo, base, dataPath } = repoOf(env);
   const today = new Date().toISOString().slice(0, 10);
-  const plan = await planSubmission(input, user, { data: DATA, repo: reader, dataPath, today, suffix: randomSuffix() });
-  const pr = await openPullRequest(token, {
-    repo,
-    base,
-    branch: `submission/${plan.reportId}`,
-    files: [...plan.files, ...plan.photoPaths.map((path, i) => ({ path, content: photos[i]! }))],
-    message: `Add report ${plan.reportId}: ${plan.title}\n\nSubmitted through the website.`,
-    author: { name: user.name, email: `${user.id}+${user.login}@users.noreply.github.com` },
-    title: `Report: ${plan.title}`,
-    // SUBMIT_PAGE is …/guides/submit/online/
-    body: pullRequestBody(plan, user, new URL('../../evidence-standard/', env.SUBMIT_PAGE).href),
-    labels: ['submission'],
-  });
+  let suffix = randomSuffix();
+  while (await getRecord(env.TRACKING, `${today}-${suffix}`)) suffix = randomSuffix();
+  const id = `${today}-${suffix}`;
+  const title = input.product?.name ?? listing;
+  const rec = await acceptSubmission(env, { id, today, suffix, input, user, title, listing, full, previews: small });
   await recordSubmission(env, user).catch(() => undefined);
-  return json({ reportId: plan.reportId, pullRequest: pr.url });
+  return json({ reportId: id, submission: toPublic(rec), statusUrl: statusUrl(env, id) }, 202);
+};
+
+const NO_STORE = { 'Cache-Control': 'no-store' };
+
+const submissionsList: Handler = async (_req, env) => {
+  const recs = await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 10);
+  return json({ submissions: recs.filter((r) => r.state !== 'merged' && r.state !== 'closed').map(toPublic) }, 200, NO_STORE);
+};
+
+const oneSubmission = async (env: Env, id: string) => {
+  const rec = await getRecord(env.TRACKING, id);
+  if (!rec) return fail(404, 'not-found', 'No submission with that reference. It can take a minute to appear.');
+  const [fresh] = await refreshSome(env, appToken(env), [rec], 1, 60_000);
+  return json({ submission: toPublic(fresh!) }, 200, NO_STORE);
+};
+
+const mySubmissions: Handler = async (req, env) => {
+  const user = await session(req, env);
+  if (!user) return SIGNED_OUT();
+  const recs = await refreshSome(env, appToken(env), await userRecords(env.TRACKING, user.id), 10);
+  const viaWeb = new Set(recs.flatMap((r) => (r.pr ? [r.pr.number] : [])));
+  // Pull requests they opened themselves on GitHub (not through this form).
+  const others = await appToken(env)()
+    .then((t) => pullRequestsBy(t, env.GITHUB_REPO, user.login))
+    .catch(() => []);
+  return json(
+    {
+      submissions: recs.map(toPublic),
+      pullRequests: others.filter((p) => !viaWeb.has(p.number)),
+    },
+    200,
+    NO_STORE,
+  );
+};
+
+const photo = async (req: Request, env: Env, sha: string): Promise<Response> => {
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+  const hit = await cache?.match(req);
+  if (hit) return hit;
+  const obj = await env.PHOTOS.get(photoKey(sha));
+  if (!obj) return new Response('Not found.\n', { status: 404, headers: { 'Cache-Control': 'public, max-age=300' } });
+  const res = new Response(obj.body, {
+    headers: {
+      'Content-Type': 'image/jpeg',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      ETag: obj.httpEtag,
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
+  await cache?.put(req, res.clone());
+  return res;
 };
 
 const routes: Record<string, Handler> = {
   'GET /auth/login': login,
   'GET /auth/callback': callback,
   'GET /api/me': me,
+  'GET /api/me/submissions': mySubmissions,
   'GET /api/status': status,
+  'GET /api/submissions': submissionsList,
   'POST /api/lookup': lookup,
   'POST /api/submit': submit,
 };
+
+const PHOTO_PATH = /^\/photos\/([a-f0-9]{64})\.jpg$/;
+const SUBMISSION_PATH = /^\/api\/submissions\/(\d{4}-\d{2}-\d{2}-[a-z0-9]{4})$/;
+
+async function route(req: Request, env: Env, url: URL): Promise<Response> {
+  const handler = routes[`${req.method} ${url.pathname}`];
+  if (handler) return handler(req, env, url);
+  if (req.method === 'GET') {
+    const p = url.pathname.match(PHOTO_PATH);
+    if (p) return photo(req, env, p[1]!);
+    const s = url.pathname.match(SUBMISSION_PATH);
+    if (s) return oneSubmission(env, s[1]!);
+  }
+  return url.pathname === '/' ? new Response('Unearthed API.\n') : fail(404, 'not-found', 'Not found.');
+}
+
+interface QueueMessage<T> {
+  body: T;
+  attempts: number;
+  ack(): void;
+  retry(opts?: { delaySeconds?: number }): void;
+}
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     const isApi = url.pathname.startsWith('/api/');
     if (req.method === 'OPTIONS' && isApi) return cors(env, new Response(null, { status: 204 }));
-    const handler = routes[`${req.method} ${url.pathname}`];
     let res: Response;
     try {
-      res = handler ? await handler(req, env, url) : url.pathname === '/' ? new Response('Unearthed submission service.\n') : fail(404, 'not-found', 'Not found.');
+      res = await route(req, env, url);
     } catch (e) {
       if (e instanceof SubmissionError) res = fail(400, e.code, e.message);
       else {
         console.error(e);
         const gh = e instanceof GitHubError ? ` (GitHub ${e.status})` : '';
-        res = isRateLimit(e)
-          ? fail(503, 'github-limit', `${MESSAGES['github-limit']} Nothing was sent. You can send it through GitHub’s form instead.`, fallbackUrl(env))
-          : fail(502, 'server', `Something went wrong on our side${gh}. Nothing was submitted. Try again later, or send it through GitHub’s form.`, fallbackUrl(env));
+        res = fail(502, 'server', `Something went wrong on our side${gh}. Nothing was submitted. Try again later, or send it through GitHub’s form.`, fallbackUrl(env));
       }
     }
     return isApi ? cors(env, res) : res;
+  },
+
+  async queue(batch: { messages: readonly QueueMessage<SubmissionMessage>[] }, env: Env): Promise<void> {
+    for (const msg of batch.messages) {
+      const out = await processSubmission(env, {
+        id: msg.body.id,
+        attempt: msg.attempts,
+        data: DATA,
+        token: appToken(env),
+        reader: () => repoReader(env),
+      });
+      if (out.done) msg.ack();
+      else msg.retry({ delaySeconds: out.retryInSeconds });
+    }
+  },
+
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    // Notice merged or closed submission pull requests, so they leave the in-progress lists.
+    await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 50, 0);
   },
 };

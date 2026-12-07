@@ -28,6 +28,7 @@ export const paths = {
   report: (productSlug: string, reportId: string) => url(`products/${productSlug}/#report-${reportId}`),
   guide: (name: string) => url(`guides/${name}/`),
   about: (name = '') => url(name ? `about/${name}/` : 'about/'),
+  submissions: () => url('submissions/'),
   search: (q?: string) => url(q ? `search/?q=${encodeURIComponent(q)}` : 'search/'),
   api: (name: string) => url(`api/v1/${name}.json`),
 };

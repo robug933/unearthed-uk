@@ -1,14 +1,21 @@
 /**
  * The online submission form (/guides/submit/online/). Talks to the submission Worker:
  * sign-in comes back as `#session=…`, kept in sessionStorage and sent as a Bearer token.
- * Photos are re-encoded through a canvas here, which shrinks them and drops EXIF/GPS.
+ * Photos are re-encoded through a canvas here, which shrinks them and drops EXIF/GPS. Each is sent
+ * twice: the full image (kept in Cloudflare R2) and a 640px preview (kept in git).
+ * Submissions are queued: after sending, the form is replaced by a "thank you" panel that follows
+ * the submission until its pull request opens.
  */
 import { guessCategory, guessModelCodes, shortTitle } from '../../scripts/lib/listing-page';
+import { isPending, list as listOf, pullRequestItem, STATE_LABEL, STATE_TONE, submissionItem, type OwnPullRequest, type PublicSubmission } from './submissions';
 
 const SESSION_KEY = 'unearthed-session';
 const MAX_PHOTOS = 12;
 const MAX_EDGE = 2000;
 const MAX_BYTES = 950_000;
+/** Matches PREVIEW in scripts/lib/photo-store.ts. */
+const PREVIEW_EDGE = 640;
+const PREVIEW_QUALITY = 0.72;
 
 interface Options {
   kinds: { value: string; label: string }[];
@@ -17,6 +24,7 @@ interface Options {
 interface Photo {
   id: number;
   blob: Blob;
+  preview: Blob;
   url: string;
   el: HTMLLIElement;
 }
@@ -37,6 +45,8 @@ interface Lookup {
   };
   seller?: { businessName?: string; businessAddress?: string; businessType?: string; vatNumber?: string; tradeRegisterNumber?: string };
   detailsError?: string;
+  /** This person already has a submission in progress for the listing. */
+  yourSubmission?: PublicSubmission;
 }
 
 const $ = <T extends Element = HTMLElement>(root: ParentNode, sel: string) => root.querySelector<T & Element>(sel) as T | null;
@@ -53,21 +63,28 @@ async function toBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob>
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('could not encode'))), 'image/jpeg', quality));
 }
 
-/** Upright, at most 2000px, JPEG under ~1 MB, no metadata. */
-async function compress(file: File): Promise<Blob> {
+function draw(bitmap: ImageBitmap, scale: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/** Upright, at most 2000px, JPEG under ~1 MB, no metadata; plus a 640px preview. */
+async function compress(file: File): Promise<{ full: Blob; preview: Blob }> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  let scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  const longest = Math.max(bitmap.width, bitmap.height);
+  const preview = await toBlob(draw(bitmap, Math.min(1, PREVIEW_EDGE / longest)), PREVIEW_QUALITY);
+  let scale = Math.min(1, MAX_EDGE / longest);
   for (;;) {
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const canvas = draw(bitmap, scale);
     for (const q of [0.82, 0.72, 0.62]) {
       const blob = await toBlob(canvas, q);
-      if (blob.size <= MAX_BYTES) return blob;
+      if (blob.size <= MAX_BYTES) return { full: blob, preview };
     }
     scale *= 0.8;
   }
@@ -155,6 +172,7 @@ export function startSubmitForm() {
     }
     const data = r.body as unknown as Lookup;
     looked = { url, data };
+    showYourSubmission(data.yourSubmission);
     if (data.existing) {
       newListing.hidden = true;
       status(lookupStatus, `${data.marketplaceName} ${data.listingId} is already on Unearthed as “${data.existing.productName ?? data.existing.product}”. Your report will be added to it.`, 'ok');
@@ -191,6 +209,17 @@ export function startSubmitForm() {
       );
     }
     return data;
+  }
+  function showYourSubmission(s: PublicSubmission | undefined) {
+    const box = slot(form, 'already');
+    box.hidden = !s;
+    if (!s) return;
+    const link = s.pr ? `<a href="${encodeURI(s.pr.url)}">its pull request</a>` : 'its pull request once it opens';
+    box.innerHTML = '';
+    const p = document.createElement('p');
+    p.innerHTML = `You already sent evidence for this listing (reference <strong></strong>). To add more photos or details, comment on ${link} instead of sending it again.`;
+    p.querySelector('strong')!.textContent = s.id;
+    box.append(p);
   }
   $(form, '[data-action="lookup"]')!.addEventListener('click', () => void lookup());
   urlInput.addEventListener('change', () => void lookup());
@@ -229,7 +258,7 @@ export function startSubmitForm() {
     }
   }
 
-  function addPhotoRow(blob: Blob, name: string) {
+  function addPhotoRow({ full: blob, preview }: { full: Blob; preview: Blob }, name: string) {
     const id = nextId++;
     const el = document.createElement('li');
     el.className = 'card grid gap-4 p-4 sm:grid-cols-[10rem_1fr]';
@@ -254,7 +283,7 @@ export function startSubmitForm() {
       photos.splice(photos.findIndex((p) => p.id === id), 1);
     });
     photoList.append(el);
-    photos.push({ id, blob, url, el });
+    photos.push({ id, blob, preview, url, el });
   }
 
   photoInput.addEventListener('change', async () => {
@@ -430,29 +459,98 @@ export function startSubmitForm() {
       };
       const body = new FormData();
       body.set('data', JSON.stringify(data));
-      photos.forEach((p, i) => body.append('photos', new File([p.blob], `photo-${i + 1}.jpg`, { type: 'image/jpeg' })));
+      photos.forEach((p, i) => {
+        body.append('photos', new File([p.blob], `photo-${i + 1}.jpg`, { type: 'image/jpeg' }));
+        body.append('previews', new File([p.preview], `photo-${i + 1}-preview.jpg`, { type: 'image/jpeg' }));
+      });
 
       status(submitStatus, 'Sending… this can take a minute with lots of photos.');
       const r = await call('/api/submit', { method: 'POST', body });
       if (!r.ok) {
         const err = r.body.error as { code?: string; message?: string; fallbackUrl?: string } | undefined;
         if (err?.code === 'needs-listing-details') newListing.hidden = false;
+        if (err?.code === 'already-submitted') showYourSubmission((err as { submission?: PublicSubmission }).submission);
         if (err?.fallbackUrl) showFallback(err.fallbackUrl);
         return status(submitStatus, err?.message ?? `Something went wrong (${r.status}).`, 'error');
       }
-      const pr = String(r.body.pullRequest);
-      status(
-        submitStatus,
-        `Thank you. Your evidence is in: <a href="${encodeURI(pr)}">view your pull request on GitHub</a>. A maintainer will check it, and may ask you questions there.`,
-        'ok',
-        true,
-      );
-      form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, select, textarea, button').forEach((el) => (el.disabled = true));
+      showDone(r.body.submission as PublicSubmission);
     } catch {
       showFallback(fallbackDefault);
       status(submitStatus, 'Couldn’t reach the submission service. Nothing was sent. Try again, or use GitHub’s form.', 'error');
     } finally {
-      if (!form.querySelector('[data-tone="ok"]:not([hidden])')) button.disabled = false;
+      button.disabled = false;
     }
   });
+
+  // --- After sending: thank you, and follow it until the pull request opens -----------------------
+  const done = slot(app, 'done');
+  let polling: ReturnType<typeof setTimeout> | undefined;
+  function renderDone(s: PublicSubmission) {
+    slot(done, 'done-id').textContent = s.id;
+    const st = slot(done, 'done-status');
+    st.dataset.tone = STATE_TONE[s.state];
+    st.replaceChildren(STATE_LABEL[s.state] + '.');
+    if (s.pr) {
+      const a = Object.assign(document.createElement('a'), { href: s.pr.url, textContent: 'View your pull request on GitHub' });
+      st.append(' ', a, '. A maintainer will check it there and may ask you questions.');
+    }
+  }
+  function showDone(s: PublicSubmission) {
+    form.reset();
+    for (const p of photos.splice(0)) {
+      URL.revokeObjectURL(p.url);
+      p.el.remove();
+    }
+    actionList.replaceChildren();
+    looked = null;
+    form.hidden = true;
+    done.hidden = false;
+    renderDone(s);
+    done.focus();
+    const started = Date.now();
+    const poll = async () => {
+      const r = await fetch(`${api}/api/submissions/${encodeURIComponent(s.id)}`).catch(() => null);
+      const latest = r?.ok ? ((await r.json()) as { submission: PublicSubmission }).submission : s;
+      renderDone(latest);
+      if (isPending(latest.state) && Date.now() - started < 10 * 60_000) polling = setTimeout(poll, 5000);
+      else void loadMine();
+    };
+    polling = setTimeout(poll, 3000);
+    void loadMine();
+  }
+  $(done, '[data-action="submit-another"]')!.addEventListener('click', () => {
+    clearTimeout(polling);
+    done.hidden = true;
+    form.hidden = false;
+    for (const name of ['submit-status', 'lookup-status', 'already', 'fallback']) slot(form, name).hidden = true;
+    form.querySelectorAll<HTMLElement>('[data-hazard] .field').forEach((f) => (f.hidden = true));
+    newListing.hidden = true;
+    urlInput.focus();
+    window.scrollTo({ top: form.offsetTop - 16 });
+  });
+
+  // --- Your submissions ---------------------------------------------------------------------------
+  const box = slot(app, 'mine');
+  async function loadMine() {
+    if (!token) return;
+    const r = await call('/api/me/submissions').catch(() => null);
+    if (!r?.ok) {
+      box.textContent = 'Couldn’t load your submissions just now.';
+      return;
+    }
+    const subs = (r.body.submissions ?? []) as PublicSubmission[];
+    const prs = (r.body.pullRequests ?? []) as OwnPullRequest[];
+    if (!subs.length && !prs.length) {
+      box.textContent = 'Nothing yet. What you send through this form will be listed here.';
+      return;
+    }
+    const parts: Node[] = [];
+    if (subs.length) parts.push(listOf(subs.map((s) => submissionItem(s))));
+    if (prs.length) {
+      const h = Object.assign(document.createElement('h3'), { className: 'mt-6', textContent: 'Pull requests you opened on GitHub' });
+      parts.push(h, listOf(prs.map(pullRequestItem)));
+    }
+    box.replaceChildren(...parts);
+  }
+  if (token) void loadMine();
 }

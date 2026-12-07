@@ -1,0 +1,64 @@
+# After a merge, move any full-size photos in git to Cloudflare R2 and leave 640px previews.
+#
+# Web submissions already arrive this way. Photos added with `npm run new:report` or a hand-made
+# pull request arrive full size; this replaces each with a preview, records its sha256 in the
+# report.md and commits the change to the default branch (scripts/sync-photos.ts). The commit is
+# made with the submission App's token so the deploy workflow runs on it.
+#
+# Needs: CLOUDFLARE_API_TOKEN with "Workers R2 Storage: Edit"; repository variable
+# CLOUDFLARE_ACCOUNT_ID; the App variables used by the deploy workflow.
+name: Move photos to R2
+
+on:
+  push:
+    branches: [main]
+    paths: ['data/reports/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: photos
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: submission-worker
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.SUBMIT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app.outputs.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Move full-size photos to R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PHOTOS_URL: ${{ vars.API_URL || 'https://api.unearthed.org.uk' }}/photos
+        run: npm run photos:sync
+      - name: Commit the previews
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if git diff --quiet; then echo "Nothing to commit."; exit 0; fi
+          npm run validate -- --offline
+          bot_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git commit -am "Move full-size photos to R2, keep previews in git" -m "Done by .github/workflows/photos.yml (scripts/sync-photos.ts)."
+          git push

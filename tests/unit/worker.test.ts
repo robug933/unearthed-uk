@@ -115,6 +115,32 @@ describe('web submission', () => {
     }
   });
 
+  it('records photo hashes, and a preview in git passes the validator without the full image', async () => {
+    const sha = 'a'.repeat(64);
+    const plan = await planSubmission(submissionSchema.parse(base), user, { data, repo: fixtureRepo(FIXTURE), dataPath: 'data', today: '2026-12-07', suffix: 'web2', photoHashes: [sha] });
+    const report = plan.files.find((f) => f.path.endsWith('report.md'))!.content;
+    expect(report).toContain(`sha256: ${sha}`);
+    const dir = fixtureWithOverlay();
+    const prev = process.env.PHOTO_CACHE;
+    process.env.PHOTO_CACHE = path.join(dir, '.no-cache');
+    try {
+      for (const f of plan.files) {
+        const target = path.join(dir, f.path.replace(/^data\//, ''));
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, f.content);
+      }
+      const photo = path.join(dir, plan.photoPaths[0]!.replace(/^data\//, ''));
+      fs.mkdirSync(path.dirname(photo), { recursive: true });
+      fs.writeFileSync(photo, await sharp({ create: { width: 640, height: 480, channels: 3, background: '#888' } }).jpeg().toBuffer());
+      const r = await validateData(dir, { checkPhotos: true });
+      expect(r.issues.filter((i) => i.level === 'error' || i.level === 'warning')).toEqual([]);
+    } finally {
+      if (prev === undefined) delete process.env.PHOTO_CACHE;
+      else process.env.PHOTO_CACHE = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('adds only a report when the listing is already recorded', async () => {
     const listingFile = fs.readdirSync(path.join(FIXTURE, 'listings/amazon-uk'))[0]!;
     const asin = listingFile.replace(/\.yaml$/, '');
@@ -160,25 +186,65 @@ describe('worker HTTP handler', () => {
     resetCapacityCache();
   });
 
-  it('opens a pull request authored as the signed-in user', async () => {
+  /** In-memory KV, R2 and queue, and a fake GitHub that records calls. */
+  async function harness(opts: { dailyLimit?: string; github?: 'ok' | 'down' } = {}) {
     const { default: worker } = await import('../../worker/src/index.ts');
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const kv = (store = new Map<string, { value: string; metadata?: unknown }>()) => ({
+      store,
+      get: async (k: string) => store.get(k)?.value ?? null,
+      put: async (k: string, value: string, o: { metadata?: unknown } = {}) => void store.set(k, { value, metadata: o.metadata }),
+      delete: async (k: string) => void store.delete(k),
+      list: async ({ prefix }: { prefix: string }) => ({
+        keys: [...store].filter(([k]) => k.startsWith(prefix)).map(([name, v]) => ({ name, metadata: v.metadata })),
+        list_complete: true,
+      }),
+    });
+    const r2store = new Map<string, Uint8Array>();
+    const toBytes = (v: ArrayBuffer | Uint8Array | string) => (typeof v === 'string' ? new TextEncoder().encode(v) : new Uint8Array(v));
+    const r2 = {
+      store: r2store,
+      put: async (k: string, v: ArrayBuffer | Uint8Array | string) => void r2store.set(k, toBytes(v)),
+      head: async (k: string) => (r2store.has(k) ? {} : null),
+      delete: async (k: string | string[]) => void [k].flat().forEach((x) => r2store.delete(x)),
+      get: async (k: string) => {
+        const b = r2store.get(k);
+        if (!b) return null;
+        return {
+          body: new Blob([b as Uint8Array<ArrayBuffer>]).stream(),
+          size: b.length,
+          httpEtag: '"e"',
+          arrayBuffer: async () => b.slice().buffer,
+          text: async () => new TextDecoder().decode(b),
+        };
+      },
+    };
+    const queued: { id: string }[] = [];
     const env = {
       SUBMIT_PAGE: 'https://example.org/unearthed/guides/submit/online/',
+      API_URL: 'https://api.example.org',
       GITHUB_REPO: 'unearthed-uk/unearthed',
       GITHUB_APP_ID: '1',
       GITHUB_CLIENT_ID: 'cid',
       GITHUB_CLIENT_SECRET: 'cs',
       GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs1', format: 'pem' }).toString(),
       SESSION_SECRET: 'sss',
+      DAILY_LIMIT: opts.dailyLimit ?? '5',
+      RATE_LIMIT: kv(),
+      TRACKING: kv(),
+      PHOTOS: r2,
+      SUBMISSIONS: { send: async (m: { id: string }) => void queued.push(m) },
     };
+    const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false };
     const calls: { method: string; path: string; body?: Record<string, unknown> }[] = [];
     vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
       const u = new URL(input);
       const method = init.method ?? 'GET';
       const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
-      calls.push({ method, path: u.pathname, ...(body && { body }) });
+      calls.push({ method, path: u.pathname + u.search, ...(body && { body }) });
       const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+      if (u.hostname !== 'api.github.com') return new Response('blocked', { status: 503 }); // listing pages
+      if (gh.mode === 'down') return ok({ message: 'Service unavailable' }, 503);
       if (u.pathname.endsWith('/installation')) return ok({ id: 7 });
       if (u.pathname.endsWith('/access_tokens')) return ok({ token: 'inst', expires_at: new Date(Date.now() + 3600_000).toISOString() });
       if (u.pathname.includes('/contents/')) return ok({ message: 'Not Found' }, 404);
@@ -188,48 +254,173 @@ describe('worker HTTP handler', () => {
       if (u.pathname.endsWith('/git/trees')) return ok({ sha: 'tree1' });
       if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
       if (u.pathname.endsWith('/git/refs')) return ok({});
+      if (u.pathname.endsWith('/pulls') && method === 'GET') return ok([]);
       if (u.pathname.endsWith('/pulls')) return ok({ html_url: 'https://github.com/unearthed-uk/unearthed/pull/9', number: 9 });
+      if (u.pathname.endsWith('/pulls/9')) return ok({ state: gh.prState, merged_at: gh.merged ? '2026-12-08T00:00:00Z' : null });
       if (u.pathname.endsWith('/labels')) return ok([]);
-      if (u.pathname === '/rate_limit') return ok({ resources: { core: { remaining: 4000 } } });
+      if (u.pathname === '/search/issues') return ok({ items: [{ number: 3, html_url: 'https://github.com/x/y/pull/3', title: 'Fix a typo', state: 'open', created_at: '2026-12-01T00:00:00Z', pull_request: { merged_at: null } }, { number: 9, html_url: 'https://github.com/unearthed-uk/unearthed/pull/9', title: 'dup', state: 'open', created_at: '2026-12-07T00:00:00Z', pull_request: { merged_at: null } }] });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
     });
 
     const jpeg = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#000' } }).jpeg().withExif({ IFD0: { Make: 'PhoneCo' } }).toBuffer();
-    const form = new FormData();
-    form.set(
-      'data',
-      JSON.stringify({
-        listingUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
-        listing: { title: 'Web Lamp', soldBy: 'marketplace', fulfilledBy: 'marketplace' },
-        product: { name: 'Web lamp', category: 'lamp', summary: 'A lamp.' },
-        findings: [{ hazard: 'no-earth-connection', description: 'No earth.', photos: [0] }],
-        photos: [{ caption: 'The plug.', kind: 'plug' }],
-        account: 'I bought it and opened the plug.',
-        credit: 'github',
-        confirmPublic: true,
-      }),
-    );
-    form.append('photos', new File([jpeg], 'p.jpg', { type: 'image/jpeg' }));
-    const token = await sign(user, 'sss', 600);
+    const preview = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#000' } }).jpeg().toBuffer();
+    const form = (listingId = 'B0WEBLAMP1') => {
+      const f = new FormData();
+      f.set(
+        'data',
+        JSON.stringify({
+          listingUrl: `https://www.amazon.co.uk/dp/${listingId}`,
+          listing: { title: 'Web Lamp', soldBy: 'marketplace', fulfilledBy: 'marketplace' },
+          product: { name: 'Web lamp', category: 'lamp', summary: 'A lamp.' },
+          findings: [{ hazard: 'no-earth-connection', description: 'No earth.', photos: [0] }],
+          photos: [{ caption: 'The plug.', kind: 'plug' }],
+          account: 'I bought it and opened the plug.',
+          credit: 'github',
+          confirmPublic: true,
+        }),
+      );
+      f.append('photos', new File([jpeg], 'p.jpg', { type: 'image/jpeg' }));
+      f.append('previews', new File([preview], 'p-small.jpg', { type: 'image/jpeg' }));
+      return f;
+    };
+    const auth = { Authorization: `Bearer ${await sign(user, 'sss', 600)}` };
+    const call = async (method: string, path: string, body?: FormData, headers: Record<string, string> = auth) => {
+      const res = await worker.fetch(new Request(`https://w.example${path}`, { method, body, headers }), env as never);
+      return { res, status: res.status, body: (res.headers.get('Content-Type')?.includes('json') ? await res.json() : null) as any };
+    };
+    /** Run the queue consumer on everything queued; returns retry delays. */
+    const drain = async (attempts = 1) => {
+      const retries: number[] = [];
+      for (const m of queued.splice(0)) {
+        await worker.queue(
+          { messages: [{ body: m, attempts, ack: () => undefined, retry: (o?: { delaySeconds?: number }) => void (retries.push(o?.delaySeconds ?? 0), queued.push(m)) }] },
+          env as never,
+        );
+      }
+      return retries;
+    };
+    return { worker, env, gh, calls, form, call, drain, queued, r2store, jpeg };
+  }
 
-    const signedOut = await worker.fetch(new Request('https://w.example/api/submit', { method: 'POST', body: form }), env);
-    expect(signedOut.status).toBe(401);
-    expect(signedOut.headers.get('Access-Control-Allow-Origin')).toBe('https://example.org');
+  it('queues a submission, stores the photos by hash, then opens a pull request authored as the user', async () => {
+    const h = await harness();
+    expect((await h.call('POST', '/api/submit', h.form(), {})).status).toBe(401);
 
-    const res = await worker.fetch(new Request('https://w.example/api/submit', { method: 'POST', body: form, headers: { Authorization: `Bearer ${token}` } }), env);
-    const out = (await res.json()) as { pullRequest: string; reportId: string };
-    expect(res.status, JSON.stringify(out)).toBe(200);
-    expect(out.pullRequest).toBe('https://github.com/unearthed-uk/unearthed/pull/9');
+    const sent = await h.call('POST', '/api/submit', h.form());
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    expect(sent.res.headers.get('Access-Control-Allow-Origin')).toBe('https://example.org');
+    const id = sent.body.reportId as string;
+    expect(sent.body.submission).toMatchObject({ id, state: 'queued', submittedBy: '@octo', listing: 'amazon-uk/B0WEBLAMP1' });
+    expect(sent.body.statusUrl).toBe(`https://example.org/submissions/#${id}`);
+    expect(h.queued).toEqual([{ id }]);
+    // Nothing touched GitHub yet
+    expect(h.calls.filter((c) => c.path.includes('/git/'))).toEqual([]);
 
-    const commit = calls.find((c) => c.path.endsWith('/git/commits') && c.method === 'POST')!;
+    const fullKey = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!;
+    const sha = fullKey.slice('photos/'.length, -'.jpg'.length);
+    expect(sha).toMatch(/^[a-f0-9]{64}$/);
+    expect(Buffer.from(h.r2store.get(fullKey)!).includes('PhoneCo')).toBe(false);
+    expect(h.r2store.has(`previews/${sha}.jpg`)).toBe(true);
+    const served = await h.call('GET', `/photos/${sha}.jpg`);
+    expect(served.status).toBe(200);
+    expect(served.res.headers.get('Cache-Control')).toContain('immutable');
+
+    expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('queued');
+    expect((await h.call('GET', '/api/submissions', undefined, {})).body.submissions.map((s: { id: string }) => s.id)).toEqual([id]);
+
+    expect(await h.drain()).toEqual([]);
+    const commit = h.calls.find((c) => c.path.endsWith('/git/commits') && c.method === 'POST')!;
     expect(commit.body!.author).toMatchObject({ name: 'Octo Cat', email: '42+octo@users.noreply.github.com' });
-    const blob = calls.find((c) => c.path.endsWith('/git/blobs'))!;
-    expect(Buffer.from(String(blob.body!.content), 'base64').includes('PhoneCo')).toBe(false);
-    const tree = calls.find((c) => c.path.endsWith('/git/trees'))!.body!.tree as { path: string }[];
-    expect(tree.map((t) => t.path)).toContain(`data/reports/${out.reportId.slice(0, 4)}/${out.reportId}/photos/01-plug-the-plug.jpg`);
-    const pr = calls.find((c) => c.path.endsWith('/pulls'))!;
-    expect(pr.body).toMatchObject({ head: `submission/${out.reportId}`, base: 'main', title: 'Report: Web lamp' });
+    const tree = h.calls.find((c) => c.path.endsWith('/git/trees'))!.body!.tree as { path: string; content?: string }[];
+    expect(tree.map((t) => t.path)).toContain(`data/reports/${id.slice(0, 4)}/${id}/photos/01-plug-the-plug.jpg`);
+    expect(tree.find((t) => t.path.endsWith('report.md'))!.content).toContain(`sha256: ${sha}`);
+    const pr = h.calls.find((c) => c.path.endsWith('/pulls') && c.method === 'POST')!;
+    expect(pr.body).toMatchObject({ head: `submission/${id}`, base: 'main', title: 'Report: Web lamp' });
+    expect(String(pr.body!.body)).toContain(`https://api.example.org/photos/${sha}.jpg`);
     expect(String(pr.body!.body)).toContain('https://example.org/unearthed/guides/evidence-standard/');
+    expect(h.r2store.has(`submissions/${id}.json`)).toBe(false);
+
+    const status = await h.call('GET', `/api/submissions/${id}`, undefined, {});
+    expect(status.body.submission).toMatchObject({ state: 'open', pr: { number: 9, url: 'https://github.com/unearthed-uk/unearthed/pull/9' } });
+
+    // Their own list: web submissions plus pull requests they opened on GitHub, without duplicates.
+    const mine = await h.call('GET', '/api/me/submissions');
+    expect(mine.body.submissions.map((s: { id: string }) => s.id)).toEqual([id]);
+    expect(mine.body.pullRequests.map((p: { number: number }) => p.number)).toEqual([3]);
+
+    // Merged: it leaves the in-progress list.
+    h.gh.merged = true;
+    h.gh.prState = 'closed';
+    await h.worker.scheduled({}, h.env as never);
+    expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('merged');
+    expect((await h.call('GET', '/api/submissions', undefined, {})).body.submissions).toEqual([]);
+    expect(h.calls.some((c) => c.method === 'DELETE' && c.path.endsWith(`/git/refs/heads/submission/${id}`))).toBe(true);
+  });
+
+  it('won’t take the same listing twice from one person while the first is in progress', async () => {
+    const h = await harness();
+    const first = await h.call('POST', '/api/submit', h.form());
+    expect(first.status).toBe(202);
+    const again = await h.call('POST', '/api/submit', h.form());
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatchObject({ code: 'already-submitted', submission: { id: first.body.reportId } });
+    // The lookup warns before they fill in the form.
+    const look = await h.worker.fetch(
+      new Request('https://w.example/api/lookup', { method: 'POST', body: JSON.stringify({ url: 'https://www.amazon.co.uk/dp/B0WEBLAMP1' }), headers: { ...(await (async () => ({ Authorization: `Bearer ${await sign(user, 'sss', 600)}` }))()) } }),
+      h.env as never,
+    );
+    expect(((await look.json()) as { yourSubmission?: { id: string } }).yourSubmission?.id).toBe(first.body.reportId);
+    // A different listing is fine.
+    expect((await h.call('POST', '/api/submit', h.form('B0OTHERLMP'))).status).toBe(202);
+
+    // Once the pull request is closed they can try again.
+    await h.drain();
+    h.gh.prState = 'closed';
+    expect((await h.call('POST', '/api/submit', h.form())).status).toBe(202);
+  });
+
+  it('keeps submissions when GitHub is down, and retries with backoff', async () => {
+    const h = await harness({ github: 'down' });
+    const sent = await h.call('POST', '/api/submit', h.form());
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    expect(await h.drain(1)).toEqual([60]);
+    expect((await h.call('GET', `/api/submissions/${sent.body.reportId}`, undefined, {})).body.submission.state).toBe('waiting');
+    expect(await h.drain(2)).toEqual([120]);
+    h.gh.mode = 'ok';
+    expect(await h.drain(3)).toEqual([]);
+    expect((await h.call('GET', `/api/submissions/${sent.body.reportId}`, undefined, {})).body.submission.state).toBe('open');
+  });
+
+  it('gives up after the last attempt and shows it as failed', async () => {
+    const h = await harness({ github: 'down' });
+    const sent = await h.call('POST', '/api/submit', h.form());
+    expect(await h.drain(8)).toEqual([]);
+    const s = (await h.call('GET', '/api/submissions', undefined, {})).body.submissions[0];
+    expect(s).toMatchObject({ id: sent.body.reportId, state: 'failed' });
+    // Failed doesn't block trying again.
+    expect((await h.call('POST', '/api/submit', h.form())).status).toBe(202);
+  });
+
+  it('enforces the daily limit and the hourly cap, pointing to the GitHub form', async () => {
+    const h = await harness({ dailyLimit: '1' });
+    expect((await h.call('GET', '/api/status', undefined, {})).body).toMatchObject({ open: true, fallbackUrl: 'https://github.com/unearthed-uk/unearthed/issues/new?template=submit-evidence.yml' });
+    expect((await h.call('POST', '/api/submit', h.form())).status).toBe(202);
+    const second = await h.call('POST', '/api/submit', h.form('B0OTHERLMP'));
+    expect(second.status).toBe(429);
+    expect(second.body.error).toMatchObject({ code: 'account-limit', fallbackUrl: expect.stringContaining('submit-evidence.yml') });
+
+    await h.env.RATE_LIMIT.put(`global:${new Date().toISOString().slice(0, 13)}`, '20');
+    resetCapacityCache();
+    expect((await h.call('GET', '/api/status', undefined, {})).body).toMatchObject({ open: false, reason: 'busy' });
+  });
+
+  it('requires a preview for every photo', async () => {
+    const h = await harness();
+    const f = h.form();
+    f.delete('previews');
+    const res = await h.call('POST', '/api/submit', f);
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toMatch(/preview/);
   });
 
   it('sends GitHub sign-in a state it can check on the way back', async () => {
@@ -246,85 +437,4 @@ describe('worker HTTP handler', () => {
     expect(forged.headers.get('Location')).toMatch(/^https:\/\/example\.org\/guides\/submit\/online\/#error=/);
   });
 
-  it('reports capacity, enforces the daily limit, and points to the GitHub form when GitHub limits us', async () => {
-    const { default: worker } = await import('../../worker/src/index.ts');
-    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const store = new Map<string, string>();
-    const env = {
-      SUBMIT_PAGE: 'https://example.org/guides/submit/online/',
-      GITHUB_REPO: 'unearthed-uk/unearthed',
-      GITHUB_APP_ID: '1',
-      GITHUB_CLIENT_ID: 'cid',
-      GITHUB_CLIENT_SECRET: 'cs',
-      GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
-      SESSION_SECRET: 'sss',
-      DAILY_LIMIT: '1',
-      RATE_LIMIT: { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => void store.set(k, v) },
-    };
-    let remaining = 4000;
-    let prResponse: 'ok' | 'secondary-limit' = 'ok';
-    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
-      const u = new URL(input);
-      const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
-      if (u.pathname.endsWith('/installation')) return ok({ id: 7 });
-      if (u.pathname.endsWith('/access_tokens')) return ok({ token: 'inst', expires_at: new Date(Date.now() + 3600_000).toISOString() });
-      if (u.pathname === '/rate_limit') return ok({ resources: { core: { remaining } } });
-      if (u.pathname.includes('/contents/')) return ok({}, 404);
-      if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'base' } });
-      if (u.pathname.endsWith('/git/commits/base')) return ok({ tree: { sha: 't0' } });
-      if (u.pathname.endsWith('/git/blobs')) return ok({ sha: 'b1' });
-      if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
-      if (u.pathname.endsWith('/git/commits') && init.method === 'POST') return ok({ sha: 'c1' });
-      if (u.pathname.endsWith('/git/refs'))
-        return prResponse === 'ok' ? ok({}) : ok({ message: 'You have exceeded a secondary rate limit.' }, 403);
-      if (u.pathname.endsWith('/pulls')) return ok({ html_url: 'https://github.com/x/y/pull/1', number: 1 });
-      if (u.pathname.endsWith('/labels')) return ok([]);
-      return ok({ message: `unexpected ${u.pathname}` }, 500);
-    });
-    const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } }).jpeg().toBuffer();
-    const form = () => {
-      const f = new FormData();
-      f.set('data', JSON.stringify({
-        listingUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
-        listing: { title: 'Web Lamp', soldBy: 'marketplace', fulfilledBy: 'marketplace' },
-        product: { name: 'Web lamp', category: 'lamp', summary: 'A lamp.' },
-        findings: [{ hazard: 'no-earth-connection', description: 'No earth.', photos: [0] }],
-        photos: [{ caption: 'The plug.', kind: 'plug' }],
-        account: 'I bought it.',
-        confirmPublic: true,
-      }));
-      f.append('photos', new File([jpeg], 'p.jpg', { type: 'image/jpeg' }));
-      return f;
-    };
-    const auth = { Authorization: `Bearer ${await sign(user, 'sss', 600)}` };
-    const submit = async () => {
-      const res = await worker.fetch(new Request('https://w.example/api/submit', { method: 'POST', body: form(), headers: auth }), env);
-      return { status: res.status, body: (await res.json()) as { error?: { code: string; fallbackUrl?: string } } };
-    };
-    const statusNow = async () => {
-      resetCapacityCache();
-      return (await (await worker.fetch(new Request('https://w.example/api/status'), env)).json()) as { open: boolean; reason?: string; fallbackUrl: string };
-    };
-
-    expect(await statusNow()).toMatchObject({ open: true, fallbackUrl: 'https://github.com/unearthed-uk/unearthed/issues/new?template=submit-evidence.yml' });
-    remaining = 10;
-    expect(await statusNow()).toMatchObject({ open: false, reason: 'github-limit' });
-    remaining = 4000;
-    resetCapacityCache();
-
-    prResponse = 'secondary-limit';
-    const limited = await submit();
-    expect(limited.status).toBe(503);
-    expect(limited.body.error).toMatchObject({ code: 'github-limit', fallbackUrl: expect.stringContaining('submit-evidence.yml') });
-
-    prResponse = 'ok';
-    expect((await submit()).status).toBe(200);
-    expect([...store.keys()].some((k) => k.startsWith('global:'))).toBe(true);
-    const second = await submit();
-    expect(second.status).toBe(429);
-    expect(second.body.error).toMatchObject({ code: 'account-limit', fallbackUrl: expect.stringContaining('submit-evidence.yml') });
-
-    store.set(`global:${new Date().toISOString().slice(0, 13)}`, '20');
-    expect(await statusNow()).toMatchObject({ open: false, reason: 'busy' });
-  });
 });

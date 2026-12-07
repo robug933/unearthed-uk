@@ -5,8 +5,16 @@ submissions. The site itself is static, served by GitHub Pages on **https://unea
 (proxied and cached by Cloudflare). Both deploy from [deploy.yml](../.github/workflows/deploy.yml).
 
 **Submit evidence online** (`/guides/submit/online/`): people sign in with GitHub, fill in one form,
-and the Worker opens a pull request with the same files `npm run new:report` writes. The pull
-request's CI checks it like any other.
+and the Worker saves it and queues it. A queue consumer then opens a pull request with the same
+files `npm run new:report` writes. The pull request's CI checks it like any other.
+
+```
+browser ──POST /api/submit──▶ Worker ──▶ R2: photos/<sha256>.jpg, previews/<sha256>.jpg, submissions/<id>.json
+                                     ──▶ KV TRACKING: queued        ──▶ Queue: { id }
+Queue consumer ──▶ GitHub: branch submission/<id>, commit (previews + sha256), pull request
+               ──▶ KV TRACKING: open (#123)      (retries with backoff while GitHub is unavailable)
+Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes the branch
+```
 
 - **Sign-in:** GitHub's OAuth flow through a GitHub App. The user's token is used once to read
   who they are, then thrown away. The site holds a 2-hour signed session token (sessionStorage,
@@ -14,17 +22,34 @@ request's CI checks it like any other.
 - **Pull requests:** opened by the App (installation token) on a `submission/<report-id>` branch.
   The commit is authored as the user (`<id>+<login>@users.noreply.github.com`), so it counts as
   their contribution. Nobody needs a fork.
-- **Photos:** shrunk and re-encoded to JPEG in the browser (which drops EXIF/GPS). The Worker
-  strips metadata segments again, and rejects anything that isn't a JPEG or is over 1 MB.
+- **Photos:** shrunk and re-encoded to JPEG in the browser (which drops EXIF/GPS), at up to
+  2000px plus a 640px preview. The Worker strips metadata segments again, and rejects anything
+  that isn't a JPEG or is over 1 MB. Full images go to R2 named by their SHA-256 and are served at
+  `GET /photos/<sha256>.jpg`; git gets the preview, and the report records the hash
+  (see `scripts/lib/photo-store.ts`). Photos added outside the website (`new:report`, hand-made
+  pull requests) are moved the same way after merge by
+  [photos.yml](../.github/workflows/photos.yml) (`npm run photos:sync`).
+- **Queue:** `unearthed-submissions`, one message at a time. GitHub errors are retried after 1, 2,
+  4 … minutes (at most an hour) for 8 attempts, then the submission is marked failed for a
+  maintainer to look at. Opening the pull request is safe to repeat (an existing branch or pull
+  request is reused).
+- **Tracking:** `GET /api/submissions` lists everything in progress (queued, waiting, failed, open
+  pull request) for the site's [/submissions/](https://unearthed.org.uk/submissions/) page;
+  `GET /api/submissions/<id>` follows one; `GET /api/me/submissions` lists the signed-in person's
+  submissions plus pull requests they opened on GitHub. Uncredited submissions show as
+  "anonymous". One person can't send the same listing again while their first is queued or its
+  pull request is open; the lookup warns them before they fill in the form.
 - **Listing lookup:** like `new:report`, it reads the listing page for the title, seller and
   price. Marketplaces often block it; the form then asks for the details.
 - **Limits:** 12 photos per submission; 5 submissions per GitHub account per day (`DAILY_LIMIT`);
-  20 an hour overall (`HOURLY_LIMIT`), to stay clear of GitHub's content-creation limits. The page
-  asks `GET /api/status` before people start, and points them to the GitHub issue form (with a
-  "Copy my answers" button) when GitHub is limiting or failing.
+  20 an hour overall (`HOURLY_LIMIT`). GitHub being down or limiting us only delays the pull
+  request. The page asks `GET /api/status` before people start, and points them to the GitHub
+  issue form (with a "Copy my answers" button) when a limit is reached.
 
-Code: [src/index.ts](src/index.ts) (routes), [src/submission.ts](src/submission.ts) (form → files),
-[src/github.ts](src/github.ts) (App auth, git data API). It reuses `src/lib/schema.ts`,
+Code: [src/index.ts](src/index.ts) (routes, queue consumer, cron), [src/submission.ts](src/submission.ts)
+(form → files), [src/jobs.ts](src/jobs.ts) (accepting and processing queued submissions),
+[src/tracking.ts](src/tracking.ts) (submission states in KV), [src/github.ts](src/github.ts) (App
+auth, git data API). It reuses `src/lib/schema.ts`,
 `src/lib/marketplaces.ts`, `scripts/lib/scaffold.ts` and `scripts/lib/listing-page.ts`. Marketplace
 rules and hazards are bundled from `data/` as `src/generated/data.json` (`npm run worker:data`;
 a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
@@ -34,7 +59,7 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
 
 1. **Cloudflare**: the account with the `unearthed.org.uk` zone, on the Workers Paid plan. Create an
    API token (My Profile → API Tokens) from the **Edit Cloudflare Workers** template, then add:
-   *Account → Workers R2 Storage: Edit*, *Account → Queues: Edit* (for what's coming next) and
+   *Account → Workers R2 Storage: Edit*, *Account → Queues: Edit* and
    *Zone → DNS: Edit* for `unearthed.org.uk` (so the deploy can create `api.unearthed.org.uk`).
    Note the Account ID.
 
@@ -63,13 +88,15 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
    | Secret | `SUBMIT_APP_PRIVATE_KEY` | the whole `.pem` file |
    | Secret | `SUBMIT_SESSION_SECRET` | `openssl rand -base64 48` |
 
-4. A **`submission`** label in the repository.
+4. A **`submission`** label in the repository, and Settings → General → **Automatically delete
+   head branches** on.
 
 5. **GitHub Pages**: Settings → Pages → Source: GitHub Actions; custom domain `unearthed.org.uk`.
 
 6. **Actions → Deploy → Run workflow.** It validates the data, builds and publishes the site, and
    deploys the Worker. The first Worker deploy creates `api.unearthed.org.uk` (DNS record and
-   certificate) and the KV namespace for the limits. After that, every push to `main` deploys both;
+   certificate), the KV namespaces, the R2 bucket `unearthed-photos` and the queues
+   `unearthed-submissions` (and `-failed`). After that, every push to `main` deploys both;
    the daily run refreshes only the site.
 
 ## Running it locally

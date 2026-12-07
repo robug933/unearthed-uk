@@ -1,0 +1,147 @@
+/**
+ * Queued web submissions.
+ *
+ * `acceptSubmission` (in the request): stores the photos in R2 by SHA-256, saves the job, records
+ * it as queued and puts its ID on the queue. Nothing here needs GitHub, so submissions still work
+ * when GitHub is down or limiting us.
+ *
+ * `processSubmission` (the queue consumer): reads the job, builds the files and opens the pull
+ * request, with the previews in git and the full photos linked from R2. Safe to repeat.
+ */
+import { sha256Hex } from './base64.ts';
+import { apiOrigin, type Env } from './env.ts';
+import { openPullRequest } from './github.ts';
+import { planSubmission, pullRequestBody, SubmissionError, type RepoReader, type Submission } from './submission.ts';
+import type { Session } from './tokens.ts';
+import { getRecord, saveRecord, updateRecord, type SubmissionRecord } from './tracking.ts';
+import type { WorkerData } from '../../scripts/lib/worker-data.ts';
+
+export interface Job {
+  id: string;
+  today: string;
+  suffix: string;
+  input: Submission;
+  user: Session;
+  /** SHA-256 of each full photo, in order; previews are at previews/<sha>.jpg. */
+  photos: string[];
+  createdAt: string;
+}
+
+export const photoKey = (sha: string) => `photos/${sha}.jpg`;
+export const previewKey = (sha: string) => `previews/${sha}.jpg`;
+const jobKey = (id: string) => `submissions/${id}.json`;
+
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+
+/** Give up and mark the submission failed after this many attempts. */
+export const MAX_ATTEMPTS = 8;
+/** Wait before retry n (1-based): 1, 2, 4 … minutes, at most an hour. */
+export const retryDelay = (attempt: number) => Math.min(60 * 2 ** (attempt - 1), 3600);
+
+export async function acceptSubmission(
+  env: Env,
+  p: { id: string; today: string; suffix: string; input: Submission; user: Session; title: string; listing: string; full: Uint8Array[]; previews: Uint8Array[] },
+  now = new Date(),
+): Promise<SubmissionRecord> {
+  const hashes = await Promise.all(p.full.map((b) => sha256Hex(b)));
+  await Promise.all(
+    hashes.flatMap((sha, i) => [
+      putOnce(env, photoKey(sha), p.full[i]!, { contentType: 'image/jpeg', cacheControl: IMMUTABLE }),
+      putOnce(env, previewKey(sha), p.previews[i]!, { contentType: 'image/jpeg' }),
+    ]),
+  );
+  const job: Job = { id: p.id, today: p.today, suffix: p.suffix, input: p.input, user: p.user, photos: hashes, createdAt: now.toISOString() };
+  await env.PHOTOS.put(jobKey(p.id), JSON.stringify(job), { httpMetadata: { contentType: 'application/json' } });
+  const rec: SubmissionRecord = {
+    id: p.id,
+    state: 'queued',
+    title: p.title,
+    listing: p.listing,
+    userId: p.user.id,
+    login: p.user.login,
+    credited: p.input.credit === 'github',
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  };
+  await saveRecord(env.TRACKING, rec);
+  await env.SUBMISSIONS.send({ id: p.id });
+  return rec;
+}
+
+async function putOnce(env: Env, key: string, body: Uint8Array, http: { contentType: string; cacheControl?: string }) {
+  if (await env.PHOTOS.head(key)) return;
+  await env.PHOTOS.put(key, body, { httpMetadata: http });
+}
+
+export type Outcome = { done: true } | { done: false; retryInSeconds: number };
+
+/**
+ * Open the pull request for a queued submission. Returns whether the message is finished with;
+ * errors that might be temporary are retried, up to MAX_ATTEMPTS.
+ */
+export async function processSubmission(
+  env: Env,
+  ctx: { id: string; attempt: number; data: WorkerData; token: () => Promise<string>; reader: () => Promise<RepoReader> },
+): Promise<Outcome> {
+  const rec = await getRecord(env.TRACKING, ctx.id);
+  if (rec && rec.state !== 'queued' && rec.state !== 'waiting') return { done: true }; // already handled
+  const obj = await env.PHOTOS.get(jobKey(ctx.id));
+  if (!obj) {
+    await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message: 'The saved submission is missing.' });
+    return { done: true };
+  }
+  const job = JSON.parse(await obj.text()) as Job;
+  try {
+    const token = await ctx.token();
+    const dataPath = env.DATA_PATH || 'data';
+    const plan = await planSubmission(job.input, job.user, {
+      data: ctx.data,
+      repo: await ctx.reader(),
+      dataPath,
+      today: job.today,
+      suffix: job.suffix,
+      photoHashes: job.photos,
+    });
+    const previews = await Promise.all(
+      job.photos.map(async (sha) => {
+        const p = await env.PHOTOS.get(previewKey(sha));
+        if (!p) throw new SubmissionError('invalid', `the preview of photo ${sha.slice(0, 8)} is missing`);
+        return new Uint8Array(await p.arrayBuffer());
+      }),
+    );
+    const { user } = job;
+    const pr = await openPullRequest(token, {
+      repo: env.GITHUB_REPO,
+      base: env.GITHUB_BASE_BRANCH || 'main',
+      branch: `submission/${plan.reportId}`,
+      files: [...plan.files, ...plan.photoPaths.map((path, i) => ({ path, content: previews[i]! }))],
+      message: `Add report ${plan.reportId}: ${plan.title}\n\nSubmitted through the website.`,
+      author: { name: user.name, email: `${user.id}+${user.login}@users.noreply.github.com` },
+      title: `Report: ${plan.title}`,
+      // SUBMIT_PAGE is …/guides/submit/online/
+      body: pullRequestBody(
+        plan,
+        user,
+        new URL('../../evidence-standard/', env.SUBMIT_PAGE).href,
+        job.photos.map((sha) => `${apiOrigin(env)}/${photoKey(sha)}`),
+      ),
+      labels: ['submission'],
+    });
+    await updateRecord(env.TRACKING, ctx.id, { state: 'open', pr, title: plan.title, message: undefined, checkedAt: new Date().toISOString() });
+    // The job holds the contributor's GitHub identity; the pull request is now the record.
+    await env.PHOTOS.delete(jobKey(ctx.id)).catch(() => undefined);
+    return { done: true };
+  } catch (e) {
+    if (e instanceof SubmissionError) {
+      await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message: e.message });
+      return { done: true };
+    }
+    console.error(`submission ${ctx.id}, attempt ${ctx.attempt}:`, e);
+    if (ctx.attempt >= MAX_ATTEMPTS) {
+      await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message: 'We couldn’t open the pull request on GitHub. A maintainer will look at it.' });
+      return { done: true };
+    }
+    await updateRecord(env.TRACKING, ctx.id, { state: 'waiting', message: 'GitHub didn’t accept it yet; we’ll try again shortly.' });
+    return { done: false, retryInSeconds: retryDelay(ctx.attempt) };
+  }
+}

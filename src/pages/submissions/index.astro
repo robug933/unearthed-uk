@@ -1,0 +1,46 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import { paths, repoLink } from '../../lib/links';
+import { SITE } from '../../lib/site';
+
+const api = SITE.submitApi;
+const openPrs = repoLink('pulls?q=is%3Apr+is%3Aopen+label%3Asubmission');
+---
+
+<Base title="Submissions in progress" description="Evidence sent to Unearthed that hasn’t been checked and published yet.">
+  <PageHeader
+    eyebrow="Contribute"
+    title="Submissions in progress"
+    lede="Evidence people have sent that a maintainer hasn’t checked yet. Nothing here is published until it has been checked."
+  />
+  <div class="prose">
+    <p>
+      Submissions sent through the <a href={paths.guide('submit/online')}>online form</a> are queued, then opened as pull requests on GitHub, where a
+      maintainer checks them.{openPrs && (
+        <>
+          {' '}
+          You can also see <a href={openPrs}>every open submission pull request on GitHub</a>.
+        </>
+      )}
+    </p>
+  </div>
+  {
+    api ? (
+      <div id="submissions-app" class="max-w-[68ch] mt-6" data-api={api}>
+        <div data-slot="list" aria-live="polite">
+          Loading…
+        </div>
+      </div>
+    ) : (
+      <div class="prose mt-6">
+        <p>Online submission isn’t switched on, so there’s nothing queued here.</p>
+      </div>
+    )
+  }
+</Base>
+
+<script>
+  import { startSubmissionsPage } from '../../scripts/submissions';
+  void startSubmissionsPage();
+</script>
