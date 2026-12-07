@@ -32,7 +32,7 @@ import { runListingChecks } from './checks.ts';
 import { acceptSubmission, photoKey, processSubmission } from './jobs.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
-import { sign, verify, type Session } from './tokens.ts';
+import { sign, verify, verifySession, type Session } from './tokens.ts';
 import { activeRecords, getRecord, inProgressFor, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
 
 const DATA = data as WorkerData;
@@ -64,7 +64,7 @@ function redirectToSite(env: Env, fragment: Record<string, string>, extraHeaders
 
 async function session(req: Request, env: Env): Promise<Session | null> {
   const m = req.headers.get('Authorization')?.match(/^Bearer (.+)$/);
-  return m ? verify<Session>(m[1]!, env.SESSION_SECRET) : null;
+  return m ? verifySession(m[1]!, env.SESSION_SECRET) : null;
 }
 
 const repoOf = (env: Env) => ({ repo: env.GITHUB_REPO, base: env.GITHUB_BASE_BRANCH || 'main', dataPath: env.DATA_PATH || 'data' });
@@ -81,7 +81,7 @@ async function repoReader(env: Env): Promise<RepoReader> {
 
 const login: Handler = async (_req, env, url) => {
   const nonce = crypto.randomUUID();
-  const state = await sign({ nonce }, env.SESSION_SECRET, 600);
+  const state = await sign('oauth-state', { nonce }, env.SESSION_SECRET, 600);
   const gh = new URL('https://github.com/login/oauth/authorize');
   gh.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
   gh.searchParams.set('redirect_uri', `${url.origin}/auth/callback`);
@@ -100,7 +100,7 @@ const login: Handler = async (_req, env, url) => {
 const callback: Handler = async (req, env, url) => {
   const clearCookie = { 'Set-Cookie': `${STATE_COOKIE}=; Path=/auth; Max-Age=0; HttpOnly; Secure; SameSite=Lax` };
   const cookieNonce = req.headers.get('Cookie')?.match(new RegExp(`(?:^|;\\s*)${STATE_COOKIE}=([^;]+)`))?.[1];
-  const state = await verify<{ nonce: string }>(url.searchParams.get('state') ?? '', env.SESSION_SECRET);
+  const state = await verify('oauth-state', url.searchParams.get('state') ?? '', env.SESSION_SECRET);
   if (!state || !cookieNonce || state.nonce !== cookieNonce) return redirectToSite(env, { error: 'Sign-in expired. Please try again.' }, clearCookie);
   const code = url.searchParams.get('code');
   if (!code) return redirectToSite(env, { error: 'GitHub sign-in was cancelled.' }, clearCookie);
@@ -118,7 +118,7 @@ const callback: Handler = async (req, env, url) => {
   });
   if (!userRes.ok) return redirectToSite(env, { error: 'Could not read your GitHub profile.' }, clearCookie);
   const user = (await userRes.json()) as { id: number; login: string; name?: string | null };
-  const token = await sign({ id: user.id, login: user.login, name: user.name || user.login } satisfies Session, env.SESSION_SECRET, SESSION_TTL);
+  const token = await sign('session', { id: user.id, login: user.login, name: user.name || user.login } satisfies Session, env.SESSION_SECRET, SESSION_TTL);
   return redirectToSite(env, { session: token }, clearCookie);
 };
 
