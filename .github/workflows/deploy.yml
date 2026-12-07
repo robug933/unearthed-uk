@@ -128,10 +128,19 @@ jobs:
       url: ${{ env.SITE_URL }}
     steps:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-      # Cloudflare caches the site in front of Pages; clear it so the new version shows at once.
+
+  # Cloudflare caches the site in front of Pages; clear it so the new version shows at once. A
+  # separate job so the Cloudflare token lives only in the submission-worker environment (main only).
+  purge-cache:
+    needs: pages
+    if: vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: submission-worker
+    steps:
       # Needs the token's Zone → Cache Purge permission. A failure here doesn't fail the deploy.
       - name: Clear Cloudflare's cache
-        if: vars.CLOUDFLARE_ACCOUNT_ID != ''
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

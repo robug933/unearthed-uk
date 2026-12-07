@@ -27,6 +27,10 @@ jobs:
     if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/verify')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The App key is an environment secret, available only to jobs on main (comment events always
+    # run on the default branch).
+    environment:
+      name: submission-worker
     steps:
       - name: Check the commenter can write to the repository
         id: auth

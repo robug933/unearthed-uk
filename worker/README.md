@@ -92,18 +92,33 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
    - Installed on this repository only. Note the App ID and Client ID; generate a client secret
      and a private key.
 
-3. **Repository settings** → Secrets and variables → Actions:
+3. **Repository settings** → Secrets and variables → Actions, and Environments:
 
-   | Kind | Name | Value |
-   |---|---|---|
-   | Variable | `CLOUDFLARE_ACCOUNT_ID` | the account ID (this switches deploys on) |
-   | Variable | `SUBMIT_APP_ID` | the App ID |
-   | Variable | `SUBMIT_APP_CLIENT_ID` | the Client ID |
-   | Variable | `SITE_URL`, `API_URL` | optional; default `https://unearthed.org.uk` and `https://api.unearthed.org.uk` |
-   | Secret | `CLOUDFLARE_API_TOKEN` | the Cloudflare API token |
-   | Secret | `SUBMIT_APP_CLIENT_SECRET` | the client secret |
-   | Secret | `SUBMIT_APP_PRIVATE_KEY` | the whole `.pem` file |
-   | Secret | `SUBMIT_SESSION_SECRET` | `openssl rand -base64 48` |
+   Repository **variables** (not secret):
+
+   | Name | Value |
+   |---|---|
+   | `CLOUDFLARE_ACCOUNT_ID` | the account ID (this switches deploys on) |
+   | `SUBMIT_APP_ID` | the App ID |
+   | `SUBMIT_APP_CLIENT_ID` | the Client ID |
+   | `SITE_URL`, `API_URL` | optional; default `https://unearthed.org.uk` and `https://api.unearthed.org.uk` |
+
+   **Secrets go in the `submission-worker` environment, never the repository.** Repository secrets
+   can be read by a workflow pushed to any branch; environment secrets only by jobs that name the
+   environment and run on an allowed branch. Settings → Environments → `submission-worker`:
+   deployment branches **`main` only**, and untick "Allow administrators to bypass configured
+   protection rules". Then add:
+
+   | Secret | Value |
+   |---|---|
+   | `CLOUDFLARE_API_TOKEN` | the Cloudflare API token |
+   | `SUBMIT_APP_CLIENT_SECRET` | the client secret |
+   | `SUBMIT_APP_PRIVATE_KEY` | the whole `.pem` file |
+   | `SUBMIT_SESSION_SECRET` | random; set it without seeing it: `openssl rand -base64 48 \| gh secret set SUBMIT_SESSION_SECRET -e submission-worker` |
+
+   Jobs that use them (deploy `worker` and `purge-cache`, photos `sync`, verify) declare
+   `environment: submission-worker`. To rotate a secret, set the new value and run the Deploy
+   workflow so the Worker gets it; changing the session secret signs everyone out once.
 
 4. A **`submission`** label in the repository, and Settings → General → **Automatically delete
    head branches** on.
