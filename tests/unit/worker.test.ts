@@ -10,7 +10,7 @@ import { validateData } from '../../scripts/lib/validate-data.ts';
 import { appJwt, pemToPkcs8 } from '../../worker/src/github.ts';
 import { stripJpegMetadata } from '../../worker/src/jpeg.ts';
 import { planSubmission, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
-import { sign, verify } from '../../worker/src/tokens.ts';
+import { sign, verify, verifySession } from '../../worker/src/tokens.ts';
 import { resetCapacityCache } from '../../worker/src/capacity.ts';
 import { fixtureWithOverlay } from './helpers.ts';
 
@@ -31,12 +31,36 @@ describe('worker data', () => {
 
 describe('signed tokens', () => {
   it('round-trips, and rejects tampering and expiry', async () => {
-    const t = await sign({ ...user }, 'secret', 60, 1_000_000);
-    expect(await verify(t, 'secret', 1_000_000)).toMatchObject(user);
-    expect(await verify(t, 'other', 1_000_000)).toBeNull();
-    expect(await verify(t.replace(/^./, 'x'), 'secret', 1_000_000)).toBeNull();
-    expect(await verify(t, 'secret', 1_000_000 + 61_000)).toBeNull();
-    expect(await verify('garbage', 'secret')).toBeNull();
+    const t = await sign('session', { ...user }, 'secret', 60, 1_000_000);
+    expect(await verify('session', t, 'secret', 1_000_000)).toMatchObject(user);
+    expect(await verify('session', t, 'other', 1_000_000)).toBeNull();
+    expect(await verify('session', t.replace(/^./, 'x'), 'secret', 1_000_000)).toBeNull();
+    expect(await verify('session', t, 'secret', 1_000_000 + 61_000)).toBeNull();
+    expect(await verify('session', 'garbage', 'secret')).toBeNull();
+    expect(await verify('session', `${t}.extra`, 'secret', 1_000_000)).toBeNull();
+  });
+
+  it('only accepts the kind of token it was asked for', async () => {
+    const state = await sign('oauth-state', { nonce: 'n' }, 'secret', 60);
+    const session = await sign('session', { ...user }, 'secret', 60);
+    expect(await verify('session', state, 'secret')).toBeNull();
+    expect(await verifySession(state, 'secret')).toBeNull();
+    expect(await verify('oauth-state', session, 'secret')).toBeNull();
+    // A payload can't smuggle in its own kind.
+    expect(await verify('session', await sign('oauth-state', { typ: 'session' }, 'secret', 60), 'secret')).toBeNull();
+  });
+
+  it('only accepts sessions with a real GitHub identity', async () => {
+    const s = (payload: Record<string, unknown>) => sign('session', payload, 'secret', 60).then((t) => verifySession(t, 'secret'));
+    expect(await s({ ...user })).toMatchObject({ id: user.id, login: user.login });
+    expect(await s({ id: 7, login: 'someone' })).toEqual({ id: 7, login: 'someone', name: 'someone' });
+    expect(await s({})).toBeNull();
+    expect(await s({ login: user.login })).toBeNull();
+    expect(await s({ id: '7', login: 'someone' })).toBeNull();
+    expect(await s({ id: 0, login: 'someone' })).toBeNull();
+    expect(await s({ id: 7 })).toBeNull();
+    expect(await s({ id: 7, login: '' })).toBeNull();
+    expect(await s({ id: 7, login: '@someone' })).toBeNull();
   });
 });
 
@@ -289,7 +313,7 @@ describe('worker HTTP handler', () => {
       f.append('previews', new File([preview], 'p-small.jpg', { type: 'image/jpeg' }));
       return f;
     };
-    const auth = { Authorization: `Bearer ${await sign(user, 'sss', 600)}` };
+    const auth = { Authorization: `Bearer ${await sign('session', user, 'sss', 600)}` };
     const call = async (method: string, path: string, body?: FormData, headers: Record<string, string> = auth) => {
       const res = await worker.fetch(new Request(`https://w.example${path}`, { method, body, headers }), env as never);
       return { res, status: res.status, body: (res.headers.get('Content-Type')?.includes('json') ? await res.json() : null) as any };
@@ -372,7 +396,7 @@ describe('worker HTTP handler', () => {
     expect(again.body.error).toMatchObject({ code: 'already-submitted', submission: { id: first.body.reportId } });
     // The lookup warns before they fill in the form.
     const look = await h.worker.fetch(
-      new Request('https://w.example/api/lookup', { method: 'POST', body: JSON.stringify({ url: 'https://www.amazon.co.uk/dp/B0WEBLAMP1' }), headers: { ...(await (async () => ({ Authorization: `Bearer ${await sign(user, 'sss', 600)}` }))()) } }),
+      new Request('https://w.example/api/lookup', { method: 'POST', body: JSON.stringify({ url: 'https://www.amazon.co.uk/dp/B0WEBLAMP1' }), headers: { ...(await (async () => ({ Authorization: `Bearer ${await sign('session', user, 'sss', 600)}` }))()) } }),
       h.env as never,
     );
     expect(((await look.json()) as { yourSubmission?: { id: string } }).yourSubmission?.id).toBe(first.body.reportId);
@@ -478,6 +502,13 @@ describe('worker HTTP handler', () => {
 
     const forged = await worker.fetch(new Request(`https://w.example/auth/callback?code=x&state=${loc.searchParams.get('state')}`), env);
     expect(forged.headers.get('Location')).toMatch(/^https:\/\/example\.org\/guides\/submit\/online\/#error=/);
+
+    // The state is handed to anyone, so it must not work as a session.
+    const headers = { Authorization: `Bearer ${loc.searchParams.get('state')}` };
+    for (const [method, path] of [['GET', '/api/me'], ['GET', '/api/me/submissions'], ['POST', '/api/lookup'], ['POST', '/api/submit']] as const) {
+      const asSession = await worker.fetch(new Request(`https://w.example${path}`, { method, headers, body: method === 'POST' ? '{}' : undefined }), env);
+      expect(asSession.status, path).toBe(401);
+    }
   });
 
 });
