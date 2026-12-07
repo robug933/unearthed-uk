@@ -183,3 +183,39 @@ export async function pullRequestsBy(token: string, repo: string, login: string)
     createdAt: i.created_at,
   }));
 }
+
+/** Every file path under `prefix` on a branch (one call for the whole tree). */
+export async function listFiles(token: string, repo: string, ref: string, prefix: string): Promise<string[]> {
+  const t = await gh<{ tree: { path: string; type: string }[]; truncated: boolean }>(token, 'GET', `/repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
+  return t.tree.filter((e) => e.type === 'blob' && e.path.startsWith(prefix)).map((e) => e.path);
+}
+
+/**
+ * One commit straight onto a branch. `files` were read at commit `readAt`; any of them changed on
+ * the branch since then are left out rather than overwritten. Fails if the branch moves during the
+ * call; the caller can simply try again later. Returns the commit and the paths left out.
+ */
+export async function commitToBranch(
+  token: string,
+  p: { repo: string; branch: string; readAt: string; files: { path: string; content: string }[]; message: (files: { path: string }[]) => string },
+): Promise<{ sha: string | null; skipped: string[] }> {
+  const r = `/repos/${p.repo}`;
+  const head = await gh<{ object: { sha: string } }>(token, 'GET', `${r}/git/ref/heads/${encodeURIComponent(p.branch)}`);
+  let files = p.files;
+  let skipped: string[] = [];
+  if (head.object.sha !== p.readAt) {
+    const cmp = await gh<{ files?: { filename: string }[] }>(token, 'GET', `${r}/compare/${p.readAt}...${head.object.sha}`);
+    const touched = new Set((cmp.files ?? []).map((f) => f.filename));
+    skipped = files.filter((f) => touched.has(f.path)).map((f) => f.path);
+    files = files.filter((f) => !touched.has(f.path));
+  }
+  if (!files.length) return { sha: null, skipped };
+  const base = await gh<{ tree: { sha: string } }>(token, 'GET', `${r}/git/commits/${head.object.sha}`);
+  const tree = await gh<{ sha: string }>(token, 'POST', `${r}/git/trees`, {
+    base_tree: base.tree.sha,
+    tree: files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })),
+  });
+  const commit = await gh<{ sha: string }>(token, 'POST', `${r}/git/commits`, { message: p.message(files), tree: tree.sha, parents: [head.object.sha] });
+  await gh(token, 'PATCH', `${r}/git/refs/heads/${p.branch}`, { sha: commit.sha, force: false });
+  return { sha: commit.sha, skipped };
+}

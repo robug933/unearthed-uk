@@ -13,7 +13,8 @@
  *   GET  /photos/<sha256>.jpg      → a full-size evidence photo
  *
  * Queue consumer: opens the pull request for each submission (see jobs.ts).
- * Cron: refreshes the state of open submission pull requests.
+ * Cron: hourly, refreshes the state of open submission pull requests; daily, checks every recorded
+ * listing and commits what changed (see checks.ts).
  *
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
  * opened by the GitHub App, with the commit authored as the user so they're credited.
@@ -26,6 +27,7 @@ import data from './generated/data.json' with { type: 'json' };
 import { siteOrigin, type Env, type SubmissionMessage } from './env.ts';
 import { MESSAGES, capacity, fallbackUrl, recordSubmission, underAccountLimit } from './capacity.ts';
 import { GitHubError, installationToken, pullRequestsBy, readFile } from './github.ts';
+import { runListingChecks } from './checks.ts';
 import { acceptSubmission, photoKey, processSubmission } from './jobs.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
@@ -289,6 +291,9 @@ const routes: Record<string, Handler> = {
   'POST /api/submit': submit,
 };
 
+/** Must match the daily entry in wrangler.jsonc's triggers. */
+export const LISTING_CHECKS_CRON = '40 5 * * *';
+
 const PHOTO_PATH = /^\/photos\/([a-f0-9]{64})\.jpg$/;
 const SUBMISSION_PATH = /^\/api\/submissions\/(\d{4}-\d{2}-\d{2}-[a-z0-9]{4})$/;
 
@@ -344,8 +349,18 @@ export default {
     }
   },
 
-  async scheduled(_event: unknown, env: Env): Promise<void> {
-    // Notice merged or closed submission pull requests, so they leave the in-progress lists.
+  async scheduled(event: { cron: string }, env: Env): Promise<void> {
+    // Hourly: notice merged or closed submission pull requests, so they leave the in-progress lists.
     await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 50, 0);
+    if (event.cron === LISTING_CHECKS_CRON) {
+      const today = new Date().toISOString().slice(0, 10);
+      const run = await runListingChecks(env, await appToken(env)(), { today });
+      const count = (o: string) => run.results.filter((r) => r.outcome === o).length;
+      console.log(
+        `listing checks ${today}: ${count('recorded')} recorded, ${count('unchanged')} unchanged, ${count('skipped')} skipped` +
+          (run.commit ? `, commit ${run.commit}` : '') +
+          (run.skipped.length ? `; left out (edited meanwhile): ${run.skipped.join(', ')}` : ''),
+      );
+    }
   },
 };

@@ -351,7 +351,7 @@ describe('worker HTTP handler', () => {
     // Merged: it leaves the in-progress list.
     h.gh.merged = true;
     h.gh.prState = 'closed';
-    await h.worker.scheduled({}, h.env as never);
+    await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
     expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('merged');
     expect((await h.call('GET', '/api/submissions', undefined, {})).body.submissions).toEqual([]);
     expect(h.calls.some((c) => c.method === 'DELETE' && c.path.endsWith(`/git/refs/heads/submission/${id}`))).toBe(true);
@@ -437,4 +437,75 @@ describe('worker HTTP handler', () => {
     expect(forged.headers.get('Location')).toMatch(/^https:\/\/example\.org\/guides\/submit\/online\/#error=/);
   });
 
+});
+
+describe('daily listing checks', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('records changes in one commit and leaves out listings edited meanwhile', async () => {
+    const { runListingChecks } = await import('../../worker/src/checks.ts');
+    const listing = (id: string, last: string) =>
+      `product: lamp\nurl: https://www.amazon.co.uk/dp/${id}\nchecks:\n  - date: ${last}\n    status: live\n    price_gbp: 10\n`;
+    const files: Record<string, string> = {
+      'data/listings/amazon-uk/B0AAAAAAA1.yaml': listing('B0AAAAAAA1', '2026-12-09'), // price changes
+      'data/listings/amazon-uk/B0AAAAAAA2.yaml': listing('B0AAAAAAA2', '2026-12-09'), // unchanged, not a week yet
+      'data/listings/amazon-uk/B0AAAAAAA3.yaml': listing('B0AAAAAAA3', '2026-12-01'), // removed, but edited meanwhile
+      'data/listings/amazon-uk/B0AAAAAAA4.yaml': listing('B0AAAAAAA4', '2026-12-01'), // captcha
+    };
+    const pages: Record<string, { status: number; html: string }> = {
+      B0AAAAAAA1: { status: 200, html: '<span id="productTitle">Lamp</span><span class="a-price"><span class="a-offscreen">£12.50</span></span>' },
+      B0AAAAAAA2: { status: 200, html: '<span id="productTitle">Lamp</span><span class="a-price"><span class="a-offscreen">£10.00</span></span>' },
+      B0AAAAAAA3: { status: 404, html: '' },
+      B0AAAAAAA4: { status: 503, html: '<form action="/errors/validateCaptcha">' },
+    };
+    const calls: { method: string; path: string; body?: Record<string, unknown> }[] = [];
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const u = new URL(input);
+      const method = init.method ?? 'GET';
+      const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method, path: u.pathname, ...(body && { body }) });
+      const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+      if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: calls.filter((c) => c.path.endsWith('/git/ref/heads/main')).length === 1 ? 'start' : 'moved' } });
+      if (u.pathname.includes('/git/trees/start')) return ok({ truncated: false, tree: [...Object.keys(files), 'data/listings/README.md'].map((path) => ({ path, type: 'blob' })) });
+      if (u.pathname.includes('/contents/')) {
+        const p = decodeURIComponent(u.pathname.split('/contents/')[1]!);
+        return files[p] ? ok({ content: Buffer.from(files[p]).toString('base64'), encoding: 'base64' }) : ok({}, 404);
+      }
+      if (u.pathname.endsWith('/compare/start...moved')) return ok({ files: [{ filename: 'data/listings/amazon-uk/B0AAAAAAA3.yaml' }] });
+      if (u.pathname.endsWith('/git/commits/moved')) return ok({ tree: { sha: 't0' } });
+      if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
+      if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
+      if (u.pathname.endsWith('/git/refs/heads/main')) return ok({});
+      return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
+    });
+    const env = { GITHUB_REPO: 'unearthed-uk/unearthed' } as never;
+    const run = await runListingChecks(env, 'tok', {
+      today: '2026-12-10',
+      deps: {
+        fetchPage: async (url) => ({ ok: true, ...pages[url.split('/dp/')[1]!]! }),
+        archive: async () => 'https://web.archive.org/web/20261210000000/x',
+      },
+    });
+    expect(Object.fromEntries(run.results.map((r) => [r.id, r.outcome]))).toEqual({
+      'amazon-uk/B0AAAAAAA1': 'recorded',
+      'amazon-uk/B0AAAAAAA2': 'unchanged',
+      'amazon-uk/B0AAAAAAA3': 'recorded',
+      'amazon-uk/B0AAAAAAA4': 'skipped',
+    });
+    expect(run.commit).toBe('c1');
+    expect(run.skipped).toEqual(['data/listings/amazon-uk/B0AAAAAAA3.yaml']);
+    const tree = calls.find((c) => c.path.endsWith('/git/trees') && c.method === 'POST')!.body!.tree as { path: string; content: string }[];
+    expect(tree.map((t) => t.path)).toEqual(['data/listings/amazon-uk/B0AAAAAAA1.yaml']);
+    expect(parseYaml(tree[0]!.content).checks.at(-1)).toEqual({
+      date: '2026-12-10',
+      status: 'live',
+      price_gbp: 12.5,
+      archive_url: 'https://web.archive.org/web/20261210000000/x',
+      by: 'unearthed-checker',
+    });
+    const message = String(calls.find((c) => c.path.endsWith('/git/commits') && c.method === 'POST')!.body!.message);
+    expect(message).toContain('amazon-uk/B0AAAAAAA1: live £12.50 (changed), archived');
+    expect(message).not.toContain('B0AAAAAAA3');
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ sha: 'c1', force: false });
+  });
 });

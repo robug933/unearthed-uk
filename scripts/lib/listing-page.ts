@@ -191,17 +191,33 @@ const SELLER_PAGES: Record<string, (id: string) => string> = {
   'amazon-uk': (id) => `https://www.amazon.co.uk/sp?seller=${encodeURIComponent(id)}`,
 };
 
+/** Fetch a page as a browser would. Never throws; doesn't judge the content. */
+export async function fetchPage(url: string, timeoutMs = 15_000): Promise<{ ok: true; status: number; html: string } | { ok: false; message: string }> {
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: BROWSER_HEADERS,
+    });
+    return { ok: true, status: res.status, html: await res.text() };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
+const BROWSER_HEADERS = {
+  // A plain browser request; marketplaces refuse obvious bots.
+  'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml',
+  'Accept-Language': 'en-GB,en;q=0.9',
+};
+
 async function getPage(url: string, timeoutMs: number): Promise<{ ok: true; html: string } | { ok: false; reason: 'blocked' | 'http' | 'network'; message: string }> {
   try {
     const res = await fetch(url, {
       redirect: 'follow',
       signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        // A plain browser request; marketplaces refuse obvious bots.
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml',
-        'Accept-Language': 'en-GB,en;q=0.9',
-      },
+      headers: BROWSER_HEADERS,
     });
     const html = await res.text();
     if (looksBlocked(html)) return { ok: false, reason: 'blocked', message: 'the marketplace asked for a captcha instead of showing the page' };

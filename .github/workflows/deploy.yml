@@ -95,7 +95,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Test the Worker and the code it shares
-        run: npx vitest run tests/unit/worker.test.ts tests/unit/listing-page.test.ts tests/unit/scaffold.test.ts tests/unit/marketplaces.test.ts
+        run: npx vitest run tests/unit/worker.test.ts tests/unit/listing-page.test.ts tests/unit/listing-check.test.ts tests/unit/scaffold.test.ts tests/unit/marketplaces.test.ts
       # Queues and the bucket must exist before deploying a Worker bound to them. These fail
       # clearly if the API token lacks "Workers R2 Storage: Edit" or "Queues: Edit".
       - name: Create the photo bucket and submission queues if missing

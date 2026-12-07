@@ -49,6 +49,7 @@
       }
     ]
   },
-  // Hourly: notice merged or closed submission pull requests.
-  "triggers": { "crons": ["17 * * * *"] }
+  // Hourly: notice merged or closed submission pull requests. Daily at 05:40 UTC: check every
+  // recorded listing (LISTING_CHECKS_CRON in src/index.ts must match).
+  "triggers": { "crons": ["17 * * * *", "40 5 * * *"] }
 }

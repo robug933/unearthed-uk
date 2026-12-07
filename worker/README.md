@@ -14,6 +14,7 @@ browser ──POST /api/submit──▶ Worker ──▶ R2: photos/<sha256>.jpg
 Queue consumer ──▶ GitHub: branch submission/<id>, commit (previews + sha256), pull request
                ──▶ KV TRACKING: open (#123)      (retries with backoff while GitHub is unavailable)
 Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes the branch
+Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it changed ──▶ one commit to main
 ```
 
 - **Sign-in:** GitHub's OAuth flow through a GitHub App. The user's token is used once to read
@@ -41,6 +42,15 @@ Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; delete
   pull request is open; the lookup warns them before they fill in the form.
 - **Listing lookup:** like `new:report`, it reads the listing page for the title, seller and
   price. Marketplaces often block it; the form then asks for the details.
+- **Listing checks** (daily, 05:40 UTC; [src/checks.ts](src/checks.ts), rules in
+  `scripts/lib/listing-check.ts`): fetches every recorded listing, oldest-checked first, up to 60 a
+  day. It appends a check (`by: unearthed-checker`) when the status (live, unavailable, removed) or
+  price changed, or a week has passed; removed listings are looked at monthly. When something
+  changed, or monthly while live, it asks the Wayback Machine for a snapshot (5 a day at most) and
+  records `archive_url`. Captchas and pages it can't read are skipped, never recorded as removed.
+  All the changes go in one commit to the default branch, which redeploys the site; listings edited
+  while it ran are left for the next day. `npm run check:listings` does the same from your own
+  computer, which marketplaces block less often. Logs: Cloudflare dashboard → the Worker → Logs.
 - **Limits:** 12 photos per submission; 5 submissions per GitHub account per day (`DAILY_LIMIT`);
   20 an hour overall (`HOURLY_LIMIT`). GitHub being down or limiting us only delays the pull
   request. The page asks `GET /api/status` before people start, and points them to the GitHub
