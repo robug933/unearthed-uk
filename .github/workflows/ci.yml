@@ -30,6 +30,26 @@ env:
   FORCE_COLOR: '1'
 
 jobs:
+  # A pull request changes evidence data or code, not both; website submission branches only data.
+  # A required check on main (see CONTRIBUTING.md, "Branches and pull requests").
+  scope:
+    name: Pull request scope
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and the base it was merged onto
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check what the pull request changes
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: git diff --name-only HEAD^1 HEAD | node scripts/pr-scope.ts "$HEAD_REF"
+
   validate:
     name: Validate data
     runs-on: ubuntu-latest

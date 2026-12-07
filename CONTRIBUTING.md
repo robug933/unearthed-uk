@@ -215,6 +215,24 @@ have confirmed who sent it. Log every factual correction in `data/corrections.ya
 Not legal advice: before naming small sellers at scale, consider a one-off check with a media
 lawyer.
 
+## Branches and pull requests
+
+`main` is protected. Every change arrives as a pull request, and three checks must pass before it
+can be merged: **Validate data**, **Test and build** and **Pull request scope**. No review approval
+is required (maintainers can merge their own pull requests once the checks pass), and force pushes
+and deleting `main` are blocked.
+
+- **Evidence and code go in separate pull requests.** A pull request either changes evidence data
+  (`data/reports`, `data/listings`, `data/products`, `data/sellers`, `data/corrections.yaml`) or
+  everything else: the site, the API Worker, tooling, and the hazard, marketplace and regulation
+  lists the code depends on. The *Pull request scope* check fails if one mixes the two.
+- **`submission/*` branches are the website's.** Only the submission App can create them, and
+  they may only change evidence data.
+- **Site and API work:** use any other branch name, for example `site/…`, `api/…` or `docs/…`.
+- **Automatic commits to `main`:** the submission App pushes the daily listing checks and the
+  photo moves (`.github/workflows/photos.yml`) straight to `main`, so it bypasses these rules.
+  Repository admins can bypass them only when merging a pull request, not by pushing directly.
+
 ## Development
 
 See the [README](README.md) for commands. Before opening a pull request that changes code:
