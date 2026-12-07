@@ -155,7 +155,7 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
 
   await page.getByRole('button', { name: 'Submit evidence' }).click();
   await expect(page.getByText(/Please tick the box/)).toBeVisible();
-  await page.getByRole('checkbox', { name: /I understand this is published/ }).check();
+  await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
   await page.getByRole('button', { name: 'Submit evidence' }).click();
   await expect(page.getByText(/in your own words \(section 7\)/)).toBeVisible();
   await page.getByLabel('What you bought, what you found, and what happened next').fill('I bought it and opened the plug.');
@@ -230,7 +230,7 @@ test('if a submission fails, offers the GitHub form and copies the answers', asy
   await expect(page.getByLabel('Short, neutral product name')).not.toHaveValue('');
   await page.getByRole('checkbox', { name: /No earth connection/i }).check();
   await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
-  await page.getByRole('checkbox', { name: /I understand this is published/ }).check();
+  await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
   await page.getByRole('button', { name: 'Submit evidence' }).click();
   await expect(page.getByText(/needs at least one photo/)).toBeVisible();
   await page.getByLabel('Add photos').setInputFiles(PHOTO);

@@ -11,6 +11,7 @@ import { appJwt, pemToPkcs8 } from '../../worker/src/github.ts';
 import { stripJpegMetadata } from '../../worker/src/jpeg.ts';
 import { planSubmission, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
 import { sign, verify, verifySession } from '../../worker/src/tokens.ts';
+import { mdText } from '../../worker/src/markdown.ts';
 import { resetCapacityCache } from '../../worker/src/capacity.ts';
 import { fixtureWithOverlay } from './helpers.ts';
 
@@ -61,6 +62,25 @@ describe('signed tokens', () => {
     expect(await s({ id: 7 })).toBeNull();
     expect(await s({ id: 7, login: '' })).toBeNull();
     expect(await s({ id: 7, login: '@someone' })).toBeNull();
+  });
+});
+
+describe('submitted text in GitHub bodies', () => {
+  it('can’t mention people, reference issues, link or format', () => {
+    // As GitHub reads it: the entity becomes a zero-width space.
+    const out = mdText('Lamp @octocat see #12 and owner/repo#3, https://evil.example www.evil.example [x](y) **b** <img>\n- [ ] item').replaceAll('&#8203;', '\u200b');
+    expect(out).not.toMatch(/@[a-z]/i);
+    expect(out).not.toMatch(/#\d/);
+    expect(out).not.toContain('://');
+    expect(out).not.toMatch(/www\./i);
+    expect(out).not.toContain('\n');
+    expect(out).toContain('\\[x\\]\\(y\\)');
+    expect(out).toContain('\\*\\*b\\*\\*');
+    expect(out).toContain('\\<img\\>');
+  });
+
+  it('leaves plain text alone', () => {
+    expect(mdText('Vintage Industrial Table Lamp T1013, 2m cable')).toBe('Vintage Industrial Table Lamp T1013, 2m cable');
   });
 });
 

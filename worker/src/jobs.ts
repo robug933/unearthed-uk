@@ -12,6 +12,7 @@ import { sha256Hex } from './base64.ts';
 import { apiOrigin, type Env } from './env.ts';
 import { openIssueOnce, openPullRequest } from './github.ts';
 import { planSubmission, pullRequestBody, SubmissionError, type RepoReader, type Submission } from './submission.ts';
+import { mdText } from './markdown.ts';
 import type { Session } from './tokens.ts';
 import { getRecord, saveRecord, updateRecord, type SubmissionRecord } from './tracking.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
@@ -163,9 +164,9 @@ async function failed(env: Env, ctx: { id: string; token: () => Promise<string> 
       body: [
         `A web submission from ${who} couldn’t be turned into a pull request.`,
         '',
-        `- **Reference:** \`${ctx.id}\` (${rec?.title ?? 'untitled'}, listing \`${rec?.listing ?? '?'}\`)`,
-        `- **Shown to the contributor:** ${message}`,
-        `- **Error:** ${detail.slice(0, 500).replace(/`/g, "'")}`,
+        `- **Reference:** \`${ctx.id}\` (${mdText(rec?.title ?? 'untitled')}, listing \`${rec?.listing ?? '?'}\`)`,
+        `- **Shown to the contributor:** ${mdText(message)}`,
+        `- **Error:** ${mdText(detail.slice(0, 500))}`,
         '',
         `The submission is saved in R2 at \`submissions/${ctx.id}.json\`, with its photos under \`photos/\` and \`previews/\`. Close this issue once it’s dealt with.`,
       ].join('\n'),
