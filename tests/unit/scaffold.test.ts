@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { photoFileName, scaffold, slugify } from '../../scripts/lib/scaffold.ts';
+import { photoFileName, productSlug, scaffold, slugify } from '../../scripts/lib/scaffold.ts';
 import { placeholderImage } from '../../scripts/lib/images.ts';
 import { validateData } from '../../scripts/lib/validate-data.ts';
 import { fixtureWithOverlay } from './helpers.ts';
@@ -101,5 +101,13 @@ describe('new:report scaffolder', () => {
     expect(photoFileName(0, 'plug', 'The plug, opened. Nothing is connected to the earth terminal.')).toBe('01-plug-the-plug-opened-nothing-is.jpg');
     expect(photoFileName(11, 'other', '')).toBe('12-other.jpg');
     expect(photoFileName(2, 'label', 'Ünïcode “quotes”')).toMatch(/^[a-z0-9][a-z0-9-]*\.jpg$/);
+  });
+
+  it('names product files from the brand and model, not from typed text', () => {
+    const none = () => false;
+    expect(productSlug({ brands: ['Luxvista'], modelCodes: ['LST-CL-W02-BS'], title: 'Luxvista E27 Lamp' }, none, 'ab12')).toBe('luxvista-lst-cl-w02-bs');
+    expect(productSlug({ brands: [], modelCodes: ['T1004'], title: 'Vintage Industrial Water Pipe Table Lamp, Retro' }, none, 'ab12')).toBe('vintage-industrial-water-pipe-t1004');
+    expect(productSlug({ brands: [], modelCodes: [], title: 'Luxvista E27 Vintage Wooden Table Lamp Base, Industrial' }, none, 'ab12')).toBe('luxvista-e27-vintage-wooden-table-lamp');
+    expect(productSlug({ brands: ['A'], modelCodes: ['B1'], title: 'x' }, (s) => s === 'a-b1', 'ab12')).toBe('a-b1-ab12');
   });
 });

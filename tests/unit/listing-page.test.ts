@@ -1,5 +1,6 @@
+import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decodeHtml, extractListingDetails, guessModelCodes, looksBlocked } from '../../scripts/lib/listing-page.ts';
+import { decodeHtml, extractListingDetails, extractSellerDetails, guessCategory, guessModelCodes, looksBlocked, shortTitle } from '../../scripts/lib/listing-page.ts';
 
 const amazon = `<html><head><title>Lamp : Amazon.co.uk: Lighting</title></head><body>
 <span id="productTitle" class="a-size-large">  Vintage Industrial Lamp &amp; Shade, E27, 40W, T1004  </span>
@@ -50,5 +51,39 @@ describe('listing page reader', () => {
   it('guesses model codes but skips ratings, sizes and bulb caps', () => {
     expect(guessModelCodes('Vintage Industrial Lamp E27 40W 230V 1.5m 2pcs IP44 GU10 T1004')).toEqual(['T1004']);
     expect(guessModelCodes('LX-200 Desk Lamp (Model ABC123) UK Plug, USB-C')).toEqual(['LX-200', 'ABC123']);
+  });
+});
+
+describe('listing page reader: details and seller pages', () => {
+  it('reads the product details table and the brand byline', () => {
+    const html = `<a id="bylineInfo" class="a-link-normal" href="/stores/X">Visit the Luxvista Store</a>
+      <table><tr><th class="a-color-secondary a-size-base prodDetSectionEntry">    Model Number   </th>  <td class="a-size-base prodDetAttrValue">    LST-CL-W02-BS   </td></tr>
+      <tr><th class="prodDetSectionEntry"> Manufacturer </th><td> Luxvista LED Co., Ltd </td></tr></table>
+      <div><span>Dispatches from</span></div><div tabular-attribute-name="Dispatches from&quot;}"> <a href="#"> <span class="a-size-small offer-display-feature-text-message">Amazon</span> </a></div>`;
+    expect(extractListingDetails(html, 'amazon-uk')).toMatchObject({
+      brand: 'Luxvista',
+      modelNumber: 'LST-CL-W02-BS',
+      manufacturer: 'Luxvista LED Co., Ltd',
+      fulfilledBy: 'marketplace',
+    });
+  });
+
+  it("reads the seller's business details", () => {
+    const html = fs.readFileSync('tests/fixtures/pages/amazon-seller.html', 'utf8');
+    expect(extractSellerDetails(html)).toEqual({
+      businessName: 'XIAOTU INTERNATIONAL TRADING CO.,LIMITED',
+      businessType: 'Privately-owned business',
+      vatNumber: 'GB509608088',
+      tradeRegisterNumber: '79402699',
+      businessAddress: 'RM 162 8/F ETON TOWER 8 HYSAN, AVENUE CAUSEWAY BAY, HONG KONG, 999077, HK',
+    });
+  });
+
+  it('guesses the category and a short name from the title', () => {
+    const t = 'Luxvista E27 Vintage Wooden Table Lamp Base, Industrial Edison Desk Lamp Holder with UK Plug';
+    expect(guessCategory(t)).toBe('lamp');
+    expect(shortTitle(t)).toBe('Luxvista E27 Vintage Wooden Table Lamp Base');
+    expect(guessCategory('4 Gang Extension Lead with USB, 2m')).toBe('extension-lead');
+    expect(guessCategory('USB C Charger 20W')).toBe('charger');
   });
 });

@@ -6,7 +6,7 @@ import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { parseListingUrl } from '../../src/lib/marketplaces.ts';
 import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../src/lib/schema.ts';
-import { photoFileName, scaffold, slugify, type ScaffoldInput } from '../../scripts/lib/scaffold.ts';
+import { photoFileName, productSlug, scaffold, slugify, type ScaffoldInput } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import type { Session } from './tokens.ts';
 
@@ -174,8 +174,9 @@ export async function planSubmission(
       answers.seller = exists ? { id } : { id, create: { name: l.sellerName, ...(l.sellerId && { marketplaceSellerId: l.sellerId }) } };
     }
     const p = input.product;
-    let slug = slugify(p.name) || `product-${ctx.suffix}`;
-    if ((await ctx.repo.read(`${ctx.dataPath}/products/${slug}.yaml`)) !== null) slug = `${slug}-${ctx.suffix}`;
+    const first = productSlug({ brands: p.brands, modelCodes: p.modelCodes, title: l.title }, () => false, ctx.suffix);
+    const taken = (await ctx.repo.read(`${ctx.dataPath}/products/${first}.yaml`)) !== null;
+    const slug = taken ? `${first}-${ctx.suffix}` : first;
     answers.product = { slug, create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands } };
     title = p.name;
   }

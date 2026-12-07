@@ -13,8 +13,8 @@ import { loadRawData, resolveDataDir } from '../src/lib/fs-data.ts';
 import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS, hazardSchema, listingSchema, marketplaceSchema, productSchema, sellerSchema } from '../src/lib/schema.ts';
 import { isValidListingId, normaliseListingId, parseListingUrl, type MarketplaceRules } from '../src/lib/marketplaces.ts';
 import { todayIso } from '../src/lib/metrics.ts';
-import { photoFileName, randomSuffix, scaffold, slugify, type ScaffoldAction, type ScaffoldInput, type ScaffoldPhoto } from './lib/scaffold.ts';
-import { fetchListingDetails, guessModelCodes, type ListingDetails } from './lib/listing-page.ts';
+import { photoFileName, productSlug, randomSuffix, scaffold, slugify, type ScaffoldAction, type ScaffoldInput, type ScaffoldPhoto } from './lib/scaffold.ts';
+import { fetchListingDetails, fetchSellerDetails, guessCategory, guessModelCodes, shortTitle, type ListingDetails, type SellerDetails } from './lib/listing-page.ts';
 import { findImages, importPhoto } from './lib/images.ts';
 import { validateData } from './lib/validate-data.ts';
 
@@ -83,39 +83,59 @@ if (existing) {
   answers.product = { slug: existing.data.product };
 } else {
   console.log('  New listing.');
-  if (await confirm({ message: `Look up the listing on ${mp.data.name} to fill in the title, seller and price?`, default: true })) {
+  let seller: SellerDetails | undefined;
+  if (await confirm({ message: `Look up the listing on ${mp.data.name} to fill in the details?`, default: true })) {
     process.stdout.write('  Fetching… ');
     const r = await fetchListingDetails(listingUrl, marketplace);
     if (r.ok) {
       details = r.details;
-      console.log('found:');
-      if (details.title) console.log(`    Title:  ${details.title}`);
-      if (details.sellerName) console.log(`    Seller: ${details.sellerName}${details.sellerId ? ` (${details.sellerId})` : ''}`);
-      if (details.priceGbp !== undefined) console.log(`    Price:  £${details.priceGbp.toFixed(2)}`);
-      console.log('  Check each one below; press Enter to accept it.\n');
+      if (details.sellerId) seller = await fetchSellerDetails(marketplace, details.sellerId);
+      console.log('found:\n');
+      const show = (label: string, v: string | number | undefined) => v !== undefined && v !== '' && console.log(`    ${label.padEnd(14)}${v}`);
+      show('Title', details.title);
+      show('Brand', details.brand);
+      show('Model number', details.modelNumber);
+      show('Manufacturer', details.manufacturer);
+      show('EAN', details.ean);
+      show('Price', details.priceGbp !== undefined ? `£${details.priceGbp.toFixed(2)}` : undefined);
+      show('Sold by', details.soldBy === 'marketplace' ? mp.data.name : details.sellerName && `${details.sellerName}${details.sellerId ? ` (${details.sellerId})` : ''}`);
+      show('Dispatched by', details.fulfilledBy === 'marketplace' ? mp.data.name : details.fulfilledBy === 'seller' ? 'the seller' : undefined);
+      show('Business', seller?.businessName);
+      show('Address', seller?.businessAddress);
+      show('VAT number', seller?.vatNumber);
+      console.log('');
     } else {
       console.log(`no luck: ${r.message}.\n  You'll need to copy the details from the page yourself.\n`);
     }
   } else console.log('');
 
-  const title = await input({ message: 'Listing title, exactly as shown:', required: true, default: details.title });
-  const soldBy = await select({
-    message: 'Who is it sold by?',
-    default: details.soldBy,
-    choices: [
-      { name: 'A third-party seller ("Sold by …")', value: 'third-party' as const },
-      { name: `${mp.data.name} itself`, value: 'marketplace' as const },
-    ],
-  });
-  const fulfilledBy = await select({
-    message: 'Who stored and shipped it?',
-    default: details.fulfilledBy,
-    choices: [
-      { name: `${mp.data.name} (e.g. "Fulfilled by Amazon")`, value: 'marketplace' as const },
-      { name: 'The seller', value: 'seller' as const },
-      { name: "Don't know", value: 'unknown' as const },
-    ],
-  });
+  // With details from the page, one confirmation replaces the listing and seller questions.
+  const haveAll = !!details.title && !!details.soldBy && (details.soldBy === 'marketplace' || !!details.sellerName);
+  const accepted = haveAll && (await confirm({ message: 'Use these details?', default: true }));
+
+  const title = accepted ? details.title! : await input({ message: 'Listing title, exactly as shown:', required: true, default: details.title });
+  const soldBy = accepted
+    ? details.soldBy!
+    : await select({
+        message: 'Who is it sold by?',
+        default: details.soldBy,
+        choices: [
+          { name: 'A third-party seller ("Sold by …")', value: 'third-party' as const },
+          { name: `${mp.data.name} itself`, value: 'marketplace' as const },
+        ],
+      });
+  const fulfilledBy =
+    accepted && details.fulfilledBy
+      ? details.fulfilledBy
+      : await select({
+          message: 'Who stored and shipped it? ("Dispatches from" on the listing)',
+          default: details.fulfilledBy,
+          choices: [
+            { name: `${mp.data.name} (e.g. "Fulfilled by Amazon")`, value: 'marketplace' as const },
+            { name: 'The seller', value: 'seller' as const },
+            { name: "Don't know", value: 'unknown' as const },
+          ],
+        });
   answers.newListing = { title, soldBy, fulfilledBy };
 
   // Seller
@@ -126,63 +146,84 @@ if (existing) {
         (details.sellerId && s.data.marketplace_seller_id?.toUpperCase() === details.sellerId) ||
         (details.sellerName && s.data.name.toLowerCase() === details.sellerName.toLowerCase()),
     );
-    const choice = await select({
-      message: 'Seller:',
-      default: known?.id ?? '__new',
-      choices: [
-        { name: 'A new seller', value: '__new' },
-        ...onMp.map((s) => ({ name: s.data.name, value: s.id })),
-        { name: 'Skip for now', value: '__skip' },
-      ],
-    });
-    if (choice === '__new') {
-      const name = await input({ message: 'Seller name, as shown after "Sold by":', required: true, default: details.sellerName });
-      const sellerId = await input({
-        message: `${mp.data.name} seller ID, if you can find it (on Amazon: the "seller=" part of the seller's page address). Blank to use the name:`,
-        default: details.sellerId,
-      });
-      const businessName = await input({ message: 'Business name on the seller profile (blank if none):' });
-      const businessAddress = await input({ message: 'Business address on the seller profile (blank if none):' });
+    const sellerNotes = seller && [seller.businessType, seller.vatNumber && `VAT number ${seller.vatNumber}`, seller.tradeRegisterNumber && `trade register number ${seller.tradeRegisterNumber}`]
+      .filter(Boolean)
+      .join('; ');
+    const create = (name: string, sellerId: string, businessName: string, businessAddress: string) => {
       const native = (sellerId.trim() || slugify(name) || 'seller').replace(/[^A-Za-z0-9._-]/g, '-');
-      answers.seller = {
-        id: `${marketplace}/${native}`,
-        create: {
-          name,
-          ...(sellerId.trim() && { marketplaceSellerId: sellerId.trim() }),
-          ...(businessName.trim() && { businessName: businessName.trim() }),
-          ...(businessAddress.trim() && { businessAddress: businessAddress.trim() }),
-        },
-      };
-      if (sellers.some((s) => s.id === answers.seller!.id)) answers.seller = { id: answers.seller.id };
-    } else if (choice !== '__skip') answers.seller = { id: choice };
+      const id = `${marketplace}/${native}`;
+      answers.seller = sellers.some((s) => s.id === id)
+        ? { id }
+        : {
+            id,
+            create: {
+              name,
+              ...(sellerId.trim() && { marketplaceSellerId: sellerId.trim() }),
+              ...(businessName.trim() && { businessName: businessName.trim() }),
+              ...(businessAddress.trim() && { businessAddress: businessAddress.trim() }),
+              ...(sellerNotes && { notes: `From the seller profile on ${today}: ${sellerNotes}.` }),
+            },
+          };
+    };
+    if (accepted && known) {
+      console.log(`  Seller already recorded: ${known.data.name}`);
+      answers.seller = { id: known.id };
+    } else if (accepted) {
+      create(details.sellerName!, details.sellerId ?? '', seller?.businessName ?? '', seller?.businessAddress ?? '');
+    } else {
+      const choice = await select({
+        message: 'Seller:',
+        default: known?.id ?? '__new',
+        choices: [
+          { name: 'A new seller', value: '__new' },
+          ...onMp.map((s) => ({ name: s.data.name, value: s.id })),
+          { name: 'Skip for now', value: '__skip' },
+        ],
+      });
+      if (choice === '__new') {
+        const name = await input({ message: 'Seller name, as shown after "Sold by":', required: true, default: details.sellerName });
+        const sellerId = await input({
+          message: `${mp.data.name} seller ID, if you can find it (on Amazon: the "seller=" part of the seller's page address). Blank to use the name:`,
+          default: details.sellerId,
+        });
+        const businessName = await input({ message: 'Business name on the seller profile (blank if none):', default: seller?.businessName });
+        const businessAddress = await input({ message: 'Business address on the seller profile (blank if none):', default: seller?.businessAddress });
+        create(name, sellerId, businessName, businessAddress);
+      } else if (choice !== '__skip') answers.seller = { id: choice };
+    }
   }
 
-  // Product
-  const guessed = guessModelCodes(title);
-  const words = new Set(title.toLowerCase().split(/\W+/).filter((w) => w.length > 2));
+  // Product: offer a match only when one looks likely.
+  const codesFromPage = [...new Set([details.modelNumber, ...guessModelCodes(title)].filter((c): c is string => !!c))];
+  const brandsFromPage = details.brand ? [details.brand] : [];
+  const words = new Set([...title.toLowerCase().split(/\W+/).filter((w) => w.length > 2), ...codesFromPage.map((c) => c.toLowerCase())]);
   const score = (p: (typeof products)[number]) =>
     [...p.data.identifiers.model_codes, ...p.data.identifiers.brands, ...p.data.name.split(/\W+/)].filter((w) => words.has(w.toLowerCase())).length;
-  const likely = products.filter((p) => !p.data.merged_into).sort((a, b) => score(b) - score(a));
-  const prodChoice = await select({
-    message: 'Is this the same physical product as one already recorded?',
-    choices: [
-      { name: 'No, a new product', value: '__new' },
-      ...likely.slice(0, 15).map((p) => ({ name: `${p.data.name}${score(p) ? ' (possible match)' : ''}`, value: p.id })),
-    ],
-  });
+  const likely = products.filter((p) => !p.data.merged_into && score(p) >= 2).sort((a, b) => score(b) - score(a));
+  const prodChoice = likely.length
+    ? await select({
+        message: 'Is this the same physical product as one already recorded?',
+        choices: [{ name: 'No, a new product', value: '__new' }, ...likely.slice(0, 10).map((p) => ({ name: `${p.data.name} (possible match)`, value: p.id }))],
+      })
+    : '__new';
   if (prodChoice === '__new') {
-    const name = await input({ message: 'Short, neutral product name (e.g. Black metal desk lamp sold as "T1004"):', required: true });
-    const category = await select({ message: 'Category:', choices: CATEGORIES.map((c) => ({ value: c })) });
-    const summary = await input({ message: 'One plain sentence describing it:', required: true });
-    const modelCodes = await input({
-      message: 'Model codes on the product, box or listing, comma-separated (blank if none):',
-      default: guessed.join(', ') || undefined,
-    });
-    const brands = await input({ message: 'Brand names it is sold under, comma-separated (blank if none):' });
-    let slug = slugify(name) || `product-${answers.suffix}`;
-    if (products.some((p) => p.id === slug)) slug = `${slug}-${answers.suffix}`;
     const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
-    answers.product = { slug, create: { name, category, summary, modelCodes: list(modelCodes), brands: list(brands) } };
+    const short = shortTitle(title);
+    console.log('\nThe product (press Enter to accept each suggestion)\n');
+    const name = await input({ message: 'Short, neutral product name:', required: true, default: short });
+    const guessedCategory = guessCategory(title) as (typeof CATEGORIES)[number] | undefined;
+    const category = await select({ message: 'Category:', choices: CATEGORIES.map((c) => ({ value: c })), default: guessedCategory });
+    const summary = await input({
+      message: 'One plain sentence describing it:',
+      required: true,
+      default: `${short}, sold on ${mp.data.name}${details.brand ? ` under the ${details.brand} brand` : ''}.`,
+    });
+    const modelCodes = list(
+      await input({ message: 'Model codes on the product, box or listing, comma-separated (blank if none):', default: codesFromPage.join(', ') || undefined }),
+    );
+    const brands = list(await input({ message: 'Brand names it is sold under, comma-separated (blank if none):', default: brandsFromPage.join(', ') || undefined }));
+    const slug = productSlug({ brands, modelCodes, title }, (s) => products.some((p) => p.id === s), answers.suffix!);
+    answers.product = { slug, create: { name, category, summary, modelCodes, brands, ...(details.ean && { eans: [details.ean] }) } };
   } else answers.product = { slug: prodChoice };
 }
 

@@ -88,7 +88,7 @@ describe('web submission', () => {
     const plan = await planSubmission(submissionSchema.parse(base), user, { data, repo: fixtureRepo(FIXTURE), dataPath: 'data', today: '2026-12-07', suffix: 'web1' });
     expect(plan.files.map((f) => f.path).sort()).toEqual([
       'data/listings/amazon-uk/B0WEBLAMP1.yaml',
-      'data/products/metal-lamp-sold-as-wl1.yaml',
+      'data/products/web-lamp-wl1.yaml',
       'data/reports/2026/2026-12-07-web1/report.md',
       'data/sellers/amazon-uk/A9WEBSELLER.yaml',
     ]);

@@ -13,6 +13,20 @@ export interface ListingDetails {
   sellerId?: string;
   soldBy?: 'marketplace' | 'third-party';
   fulfilledBy?: 'marketplace' | 'seller';
+  brand?: string;
+  manufacturer?: string;
+  /** From the listing's product details ("Model Number", "Item model number"). */
+  modelNumber?: string;
+  ean?: string;
+}
+
+/** From the seller's profile page (on Amazon: "Detailed Seller Information"). */
+export interface SellerDetails {
+  businessName?: string;
+  businessAddress?: string;
+  businessType?: string;
+  vatNumber?: string;
+  tradeRegisterNumber?: string;
 }
 
 export type FetchResult =
@@ -88,14 +102,28 @@ function fromAmazon(html: string): ListingDetails {
   const out: ListingDetails = {};
   out.title = clean(html.match(/<span[^>]+id=["']productTitle["'][^>]*>([\s\S]*?)<\/span>/i)?.[1]);
 
-  const row = (label: string) =>
-    clean(
-      html.match(
-        new RegExp(`${label}[\\s\\S]{0,800}?offer-display-feature-text-message["'][^>]*>([\\s\\S]*?)</span>`, 'i'),
-      )?.[1],
-    );
+  // The label appears several times (also inside JSON); use the first one followed closely by a value.
+  const row = (label: string) => {
+    for (const m of html.matchAll(new RegExp(`${label}(?:</span>|&quot;|["'])[\\s\\S]{0,1500}?offer-display-feature-text-message["'][^>]*>([\\s\\S]*?)</span>`, 'gi'))) {
+      const v = clean(m[1]);
+      if (v) return v;
+    }
+    return undefined;
+  };
   const shipsFrom = row('(?:Dispatches|Ships) from');
   const soldBy = row('Sold by');
+
+  // Product details table: <th>Model Number</th><td>LST-CL-W02-BS</td>
+  const detail = (label: string) =>
+    clean(html.match(new RegExp(`>\\s*${label}\\s*</th>\\s*<td[^>]*>([\\s\\S]*?)</td>`, 'i'))?.[1])?.replace(/^\u200e|\u200e$/g, '');
+  out.modelNumber = detail('(?:Item )?model number');
+  out.manufacturer = detail('Manufacturer');
+  out.brand = detail('Brand(?: Name)?');
+  const ean = detail('EAN|GTIN');
+  if (ean && /^\d{8,14}$/.test(ean)) out.ean = ean;
+  // "Visit the Luxvista Store" / "Brand: Luxvista"
+  const byline = clean(html.match(/id=["']bylineInfo["'][^>]*>([\s\S]*?)<\/a>/i)?.[1]);
+  out.brand ??= byline?.match(/^(?:Visit the (.+?) Store|Brand: (.+))$/i)?.slice(1).find(Boolean);
 
   const sellerLink = html.match(/<a[^>]+id=["']sellerProfileTriggerId["'][^>]*>([\s\S]*?)<\/a>/i);
   out.sellerName = clean(sellerLink?.[1]) ?? (soldBy && !/^amazon/i.test(soldBy) ? soldBy : undefined);
@@ -139,9 +167,31 @@ export function extractListingDetails(html: string, marketplace: string): Listin
   return Object.fromEntries(Object.entries(details).filter(([, v]) => v !== undefined)) as ListingDetails;
 }
 
-/** Fetch the listing page and extract details. Never throws. */
-export async function fetchListingDetails(url: string, marketplace: string, timeoutMs = 10_000): Promise<FetchResult> {
-  let html: string;
+/** Amazon's "Detailed Seller Information" block on the seller profile page. */
+export function extractSellerDetails(html: string): SellerDetails {
+  const block = html.match(/Detailed Seller Information([\s\S]*?)(?:<!-- Detailed Seller Information -->|$)/i)?.[1] ?? '';
+  const field = (label: string) => clean(block.match(new RegExp(`${label}:\\s*</span>\\s*<span[^>]*>([\\s\\S]*?)</span>`, 'i'))?.[1]);
+  const address = block
+    .split(/Business Address:/i)[1]
+    ?.match(/<div[^>]*indent-left[^>]*>\s*<span[^>]*>[\s\S]*?<\/span>/gi)
+    ?.map((l) => clean(l))
+    .filter(Boolean)
+    .join(', ');
+  const out: SellerDetails = {
+    businessName: field('Business Name'),
+    businessType: field('Business Type'),
+    vatNumber: field('VAT Number'),
+    tradeRegisterNumber: field('Trade Register Number'),
+    businessAddress: address || undefined,
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as SellerDetails;
+}
+
+const SELLER_PAGES: Record<string, (id: string) => string> = {
+  'amazon-uk': (id) => `https://www.amazon.co.uk/sp?seller=${encodeURIComponent(id)}`,
+};
+
+async function getPage(url: string, timeoutMs: number): Promise<{ ok: true; html: string } | { ok: false; reason: 'blocked' | 'http' | 'network'; message: string }> {
   try {
     const res = await fetch(url, {
       redirect: 'follow',
@@ -153,13 +203,30 @@ export async function fetchListingDetails(url: string, marketplace: string, time
         'Accept-Language': 'en-GB,en;q=0.9',
       },
     });
-    html = await res.text();
-    if (!res.ok && !looksBlocked(html)) return { ok: false, reason: 'http', message: `the page returned HTTP ${res.status}` };
+    const html = await res.text();
+    if (looksBlocked(html)) return { ok: false, reason: 'blocked', message: 'the marketplace asked for a captcha instead of showing the page' };
+    if (!res.ok) return { ok: false, reason: 'http', message: `the page returned HTTP ${res.status}` };
+    return { ok: true, html };
   } catch (e) {
     return { ok: false, reason: 'network', message: (e as Error).message };
   }
-  if (looksBlocked(html)) return { ok: false, reason: 'blocked', message: 'the marketplace asked for a captcha instead of showing the page' };
-  const details = extractListingDetails(html, marketplace);
+}
+
+/** The seller's business details, where the marketplace publishes them. Never throws. */
+export async function fetchSellerDetails(marketplace: string, sellerId: string, timeoutMs = 10_000): Promise<SellerDetails | undefined> {
+  const page = SELLER_PAGES[marketplace];
+  if (!page) return undefined;
+  const r = await getPage(page(sellerId), timeoutMs);
+  if (!r.ok) return undefined;
+  const d = extractSellerDetails(r.html);
+  return Object.keys(d).length ? d : undefined;
+}
+
+/** Fetch the listing page and extract details. Never throws. */
+export async function fetchListingDetails(url: string, marketplace: string, timeoutMs = 10_000): Promise<FetchResult> {
+  const page = await getPage(url, timeoutMs);
+  if (!page.ok) return page;
+  const details = extractListingDetails(page.html, marketplace);
   if (!details.title) return { ok: false, reason: 'empty', message: "couldn't find the listing details on the page" };
   return { ok: true, details };
 }
@@ -190,4 +257,28 @@ export function guessModelCodes(title: string): string[] {
     }
   }
   return codes;
+}
+
+const CATEGORY_WORDS: [RegExp, string][] = [
+  [/\b(extension lead|extension cable|power strip|multi ?plug|gang socket|cable reel)\b/i, 'extension-lead'],
+  [/\b(travel adaptor|travel adapter|plug adaptor|plug adapter|adaptor plug|adapter plug)\b/i, 'adaptor'],
+  [/\b(charger|charging)\b/i, 'charger'],
+  [/\b(power supply|psu|power adapter|power adaptor|ac adapter|transformer|led driver)\b/i, 'power-supply'],
+  [/\b(heater|radiator|fan heater)\b/i, 'heater'],
+  [/\b(kettle|toaster|air fryer|blender|microwave|coffee machine|slow cooker|rice cooker|hot plate)\b/i, 'kitchen-appliance'],
+  [/\b(hair dryer|hairdryer|straightener|curling|hair clipper|trimmer|shaver|epilator)\b/i, 'hair-and-beauty'],
+  [/\b(drill|grinder|saw|sander|soldering|heat gun|nail gun)\b/i, 'power-tool'],
+  [/\b(ceiling light|pendant|chandelier|wall light|downlight|light fitting|spotlight|flood ?light)\b/i, 'light-fitting'],
+  [/\b(lamp|lamps)\b/i, 'lamp'],
+];
+
+/** A best guess at the product category from the listing title. */
+export function guessCategory(title: string): string | undefined {
+  return CATEGORY_WORDS.find(([re]) => re.test(title))?.[1];
+}
+
+/** The listing title up to its first comma or dash, at most `words` words: "Luxvista E27 Vintage Wooden Table Lamp Base". */
+export function shortTitle(title: string, words = 8): string {
+  const head = title.split(/\s*[,|–—(]\s*|\s+-\s+/)[0] ?? title;
+  return head.split(/\s+/).slice(0, words).join(' ').trim();
 }

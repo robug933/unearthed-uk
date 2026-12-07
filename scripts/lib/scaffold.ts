@@ -24,8 +24,8 @@ export interface ScaffoldInput {
     fulfilledBy: Listing['fulfilled_by'];
   };
   /** Existing seller ID (`<marketplace>/<id>`) or a new one to create. */
-  seller?: { id: string; create?: { name: string; marketplaceSellerId?: string; businessName?: string; businessAddress?: string } };
-  product: { slug: string; create?: { name: string; category: Category; summary: string; modelCodes: string[]; brands: string[] } };
+  seller?: { id: string; create?: { name: string; marketplaceSellerId?: string; businessName?: string; businessAddress?: string; notes?: string } };
+  product: { slug: string; create?: { name: string; category: Category; summary: string; modelCodes: string[]; brands: string[]; eans?: string[] } };
   report: {
     purchased?: string;
     priceGbp?: number;
@@ -54,6 +54,19 @@ export function slugify(s: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 60)
     .replace(/-+$/, '');
+}
+
+/**
+ * A product's file name, from what identifies it rather than from a typed description:
+ * brand + model code ("luxvista-lst-cl-w02-bs"), else the start of the listing title (plus the model code if known).
+ * Adds `-<suffix>` if the slug is taken.
+ */
+export function productSlug(p: { brands: string[]; modelCodes: string[]; title: string }, taken: (slug: string) => boolean, suffix: string): string {
+  const titleWords = (n: number) => (p.title.split(/\s*[,|–—(]\s*/)[0] ?? '').split(/\s+/).slice(0, n).join(' ');
+  const model = p.modelCodes[0];
+  const words = model ? (p.brands[0] ? `${p.brands[0]} ${model}` : `${titleWords(4)} ${model}`) : titleWords(6);
+  const slug = slugify(words) || `product-${suffix}`;
+  return taken(slug) ? `${slug}-${suffix}` : slug;
 }
 
 /** `01-plug-no-earth-wire.jpg`: numbered so they sort in the order taken, named so they're findable. */
@@ -86,7 +99,7 @@ export function scaffold(input: ScaffoldInput): { files: ScaffoldFile[]; reportI
         name: p.name,
         category: p.category,
         summary: p.summary,
-        identifiers: { model_codes: p.modelCodes, brands: p.brands, eans: [] },
+        identifiers: { model_codes: p.modelCodes, brands: p.brands, eans: p.eans ?? [] },
       }),
     });
   }
@@ -100,6 +113,7 @@ export function scaffold(input: ScaffoldInput): { files: ScaffoldFile[]; reportI
         ...(s.marketplaceSellerId && { marketplace_seller_id: s.marketplaceSellerId }),
         ...(s.businessName && { business_name: s.businessName }),
         ...(s.businessAddress && { business_address: s.businessAddress }),
+        ...(s.notes && { notes: s.notes }),
       }),
     });
   }
