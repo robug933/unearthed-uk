@@ -12,6 +12,7 @@ import { stripJpegMetadata } from '../../worker/src/jpeg.ts';
 import { planSubmission, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
 import { sign, verify, verifySession } from '../../worker/src/tokens.ts';
 import { mdText } from '../../worker/src/markdown.ts';
+import { removeUnpublishedPhotos } from '../../worker/src/cleanup.ts';
 import { resetCapacityCache } from '../../worker/src/capacity.ts';
 import { fixtureWithOverlay } from './helpers.ts';
 
@@ -284,6 +285,8 @@ describe('worker HTTP handler', () => {
       }),
     };
     const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false };
+    /** What the site's /photo-hashes.json lists; null: it can't be read. */
+    const site = { hashes: null as string[] | null };
     const calls: { method: string; path: string; body?: Record<string, unknown> }[] = [];
     vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
       const u = new URL(input);
@@ -291,6 +294,7 @@ describe('worker HTTP handler', () => {
       const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
       calls.push({ method, path: u.pathname + u.search, ...(body && { body }) });
       const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+      if (u.href === 'https://example.org/unearthed/photo-hashes.json') return site.hashes ? ok({ sha256: site.hashes }) : ok({ message: 'down' }, 503);
       if (u.hostname !== 'api.github.com') return new Response('blocked', { status: 503 }); // listing pages
       if (gh.mode === 'down') return ok({ message: 'Service unavailable' }, 503);
       if (u.pathname.endsWith('/installation')) return ok({ id: 7 });
@@ -349,7 +353,7 @@ describe('worker HTTP handler', () => {
       }
       return retries;
     };
-    return { worker, env, gh, calls, form, call, drain, queued, r2store, jpeg };
+    return { worker, env, gh, site, calls, form, call, drain, queued, r2store, jpeg };
   }
 
   it('queues a submission, stores the photos by hash, then opens a pull request authored as the user', async () => {
@@ -373,7 +377,9 @@ describe('worker HTTP handler', () => {
     expect(h.r2store.has(`previews/${sha}.jpg`)).toBe(true);
     const served = await h.call('GET', `/photos/${sha}.jpg`);
     expect(served.status).toBe(200);
-    expect(served.res.headers.get('Cache-Control')).toContain('immutable');
+    expect(served.res.headers.get('Cache-Control')).toBe('public, max-age=86400');
+    expect(served.res.headers.get('Cross-Origin-Resource-Policy')).toBe('cross-origin');
+    expect(served.res.headers.get('X-Content-Type-Options')).toBe('nosniff');
 
     expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('queued');
     expect((await h.call('GET', '/api/submissions', undefined, {})).body.submissions.map((s: { id: string }) => s.id)).toEqual([id]);
@@ -405,6 +411,101 @@ describe('worker HTTP handler', () => {
     expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('merged');
     expect((await h.call('GET', '/api/submissions', undefined, {})).body.submissions).toEqual([]);
     expect(h.calls.some((c) => c.method === 'DELETE' && c.path.endsWith(`/git/refs/heads/submission/${id}`))).toBe(true);
+  });
+
+  describe('photos of submissions closed without merging', () => {
+    const DAY_MS = 86_400_000;
+    const OTHER = 'f'.repeat(64);
+    /** Submit and open the pull request; returns the ID and the photo's hash. */
+    async function opened(h: Awaited<ReturnType<typeof harness>>, listingId?: string) {
+      const sent = await h.call('POST', '/api/submit', h.form(listingId));
+      expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+      await h.drain();
+      const sha = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!.slice('photos/'.length, -'.jpg'.length);
+      return { id: sent.body.reportId as string, sha };
+    }
+    const close = async (h: Awaited<ReturnType<typeof harness>>) => {
+      h.gh.prState = 'closed';
+      await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
+    };
+    const later = (days: number) => new Date(Date.now() + days * DAY_MS);
+    const token = async () => 'inst';
+    const has = (h: Awaited<ReturnType<typeof harness>>, sha: string) => h.r2store.has(`photos/${sha}.jpg`) && h.r2store.has(`previews/${sha}.jpg`);
+
+    it('are deleted a week after closing, once the site’s list says nothing uses them', async () => {
+      const h = await harness();
+      const { id, sha } = await opened(h);
+      await close(h);
+      expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('closed');
+
+      // Not yet due.
+      expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(6) })).toMatchObject({ done: [], removed: [] });
+      // Due, but the site's list can't be read: nothing is deleted.
+      expect((await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).skipped).toMatch(/photo-hashes\.json/);
+      expect(has(h, sha)).toBe(true);
+      // An empty list isn't trusted either.
+      h.site.hashes = [];
+      expect((await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).skipped).toBeTruthy();
+
+      h.site.hashes = [OTHER];
+      const run = await removeUnpublishedPhotos(h.env as never, token, { now: later(8) });
+      expect(run).toMatchObject({ done: [id], removed: [sha], kept: [] });
+      expect(has(h, sha)).toBe(false);
+      expect((await h.call('GET', `/photos/${sha}.jpg`, undefined, {})).status).toBe(404);
+      expect(h.env.TRACKING.store.has(`cleanup:${id}`)).toBe(false);
+      expect(h.env.TRACKING.store.has(`photos:${id}`)).toBe(false);
+      expect(JSON.parse(h.env.TRACKING.store.get(`sub:${id}`)!.value).photosRemovedAt).toBeTruthy();
+      // Done once.
+      expect((await removeUnpublishedPhotos(h.env as never, token, { now: later(9) })).done).toEqual([]);
+    });
+
+    it('are kept if a published report uses them', async () => {
+      const h = await harness();
+      const { id, sha } = await opened(h);
+      await close(h);
+      h.site.hashes = [OTHER, sha];
+      expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).toMatchObject({ done: [id], removed: [], kept: [sha] });
+      expect(has(h, sha)).toBe(true);
+    });
+
+    it('are kept if another submission in progress uses them', async () => {
+      const h = await harness();
+      const first = await opened(h);
+      await close(h);
+      h.gh.prState = 'open';
+      // Same photo, sent again for another listing; its pull request is still open.
+      await opened(h, 'B0OTHERLMP');
+      h.site.hashes = [OTHER];
+      // The fake GitHub answers every pull request alike, so make the first one's read say closed.
+      const rec = JSON.parse(h.env.TRACKING.store.get(`sub:${first.id}`)!.value);
+      rec.pr.number = 10;
+      h.env.TRACKING.store.set(`sub:${first.id}`, { value: JSON.stringify(rec) });
+      vi.stubGlobal('fetch', (orig => async (input: string, init?: RequestInit) =>
+        new URL(input).pathname.endsWith('/pulls/10') ? new Response(JSON.stringify({ state: 'closed', merged_at: null })) : orig(input, init))(globalThis.fetch));
+      expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).toMatchObject({ done: [first.id], removed: [], kept: [first.sha] });
+      expect(has(h, first.sha)).toBe(true);
+    });
+
+    it('are kept if the pull request is reopened or merged before they’re due', async () => {
+      const h = await harness();
+      const { id, sha } = await opened(h);
+      await close(h);
+      h.site.hashes = [OTHER];
+      h.gh.prState = 'open';
+      expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).toMatchObject({ cancelled: [id], removed: [] });
+      expect(has(h, sha)).toBe(true);
+      expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('open');
+      expect(h.env.TRACKING.store.has(`cleanup:${id}`)).toBe(false);
+    });
+
+    it('aren’t scheduled when the pull request is merged', async () => {
+      const h = await harness();
+      const { id } = await opened(h);
+      h.gh.merged = true;
+      await close(h);
+      expect(h.env.TRACKING.store.has(`cleanup:${id}`)).toBe(false);
+      expect(h.env.TRACKING.store.has(`photos:${id}`)).toBe(false);
+    });
   });
 
   it('won’t take the same listing twice from one person while the first is in progress', async () => {
@@ -508,6 +609,20 @@ describe('worker HTTP handler', () => {
     const res = await h.call('POST', '/api/submit', f);
     expect(res.status).toBe(400);
     expect(res.body.error.message).toMatch(/preview/);
+  });
+
+  it('sends security headers on every response', async () => {
+    const h = await harness();
+    for (const [method, path] of [['GET', '/api/version'], ['GET', '/nope'], ['OPTIONS', '/api/submit'], ['GET', '/auth/login']] as const) {
+      const { res } = await h.call(method, path, undefined, {});
+      expect(res.headers.get('Strict-Transport-Security'), path).toMatch(/max-age=\d+/);
+      expect(res.headers.get('X-Content-Type-Options'), path).toBe('nosniff');
+      expect(res.headers.get('Referrer-Policy'), path).toBe('no-referrer');
+      expect(res.headers.get('Content-Security-Policy'), path).toContain("frame-ancestors 'none'");
+      expect(res.headers.get('Cross-Origin-Resource-Policy'), path).toBe('same-site');
+    }
+    // CORS still applies on top.
+    expect((await h.call('GET', '/api/version', undefined, {})).res.headers.get('Access-Control-Allow-Origin')).toBe('https://example.org');
   });
 
   it('sends GitHub sign-in a state it can check on the way back', async () => {

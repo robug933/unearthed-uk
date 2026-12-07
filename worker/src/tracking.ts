@@ -5,6 +5,8 @@
  *   active:<id>              while it isn't finished (queued, waiting, failed, or an open pull request): the site-wide list
  *   user:<githubId>:<id>     the submitter's own list
  *   open:<githubId>:<listing>  → id, so one person can't send the same listing twice while it's in progress
+ *   photos:<id>              → JSON list of its photos' SHA-256 (kept apart: 12 hashes don't fit in KV metadata)
+ *   cleanup:<id>             → its pull request was closed unmerged; metadata { due }: when its photos may go (cleanup.ts)
  *
  * Records are copied into each key's metadata so lists need no extra reads. KV lists can lag by up
  * to a minute, which is fine for these pages.
@@ -44,6 +46,8 @@ export interface SubmissionRecord {
   pr?: { number: number; url: string };
   /** Why it's waiting or failed. */
   message?: string;
+  /** When its unpublished photos were deleted from R2 (closed without merging; see cleanup.ts). */
+  photosRemovedAt?: string;
 }
 
 /** What anyone may see. */
@@ -73,6 +77,35 @@ export const toPublic = (r: SubmissionRecord): PublicRecord => ({
 
 const DAY = 86_400;
 const KEEP_FINISHED = 365 * DAY;
+/** A closed, unmerged submission's photos are deleted this long after it closes (in case it's reopened or redone). */
+export const PHOTO_GRACE_DAYS = 7;
+
+export const photosKey = (id: string) => `photos:${id}`;
+export const cleanupKey = (id: string) => `cleanup:${id}`;
+
+export async function rememberPhotos(kv: KVLike, id: string, hashes: string[]): Promise<void> {
+  await kv.put(photosKey(id), JSON.stringify(hashes), { expirationTtl: 400 * DAY });
+}
+
+export async function photosOf(kv: KVLike, id: string): Promise<string[]> {
+  const v = await kv.get(photosKey(id));
+  try {
+    const list: unknown = v ? JSON.parse(v) : [];
+    return Array.isArray(list) ? list.filter((h): h is string => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Called when a submission's pull request closes: schedule (closed) or forget (merged: they're published) its photos. */
+async function afterFinished(kv: KVLike, rec: SubmissionRecord, now: Date): Promise<void> {
+  if (rec.state === 'closed') {
+    const due = new Date(now.getTime() + PHOTO_GRACE_DAYS * DAY * 1000).toISOString();
+    await kv.put(cleanupKey(rec.id), '', { metadata: { due } });
+  } else if (rec.state === 'merged') {
+    await kv.delete?.(photosKey(rec.id));
+  }
+}
 /** Failed submissions drop off the site-wide list after this. */
 const KEEP_FAILED_ACTIVE = 30 * DAY;
 
@@ -154,6 +187,7 @@ export async function refreshPullRequest(
     const state: State = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
     const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
     await saveRecord(env.TRACKING, next);
+    if (state !== rec.state) await afterFinished(env.TRACKING, next, now);
     if (state !== 'open') {
       // Tidy up the branch the App made (GitHub may already have deleted it on merge).
       await gh(await token(), 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`).catch(() => undefined);

@@ -39,7 +39,8 @@ import { paths } from '../../lib/links';
     </li>
     <li>
       <strong>Photos:</strong> full-size photos are stored with Cloudflare (R2) and can be opened by anyone with the link, which appears in the public pull
-      request. Smaller copies go into the pull request on GitHub.
+      request. Smaller copies go into the pull request on GitHub. If the pull request is closed without being published, the full-size photos are deleted
+      a week later. The smaller copies stay in the closed pull request’s history on GitHub unless we ask GitHub to remove them.
     </li>
     <li>
       <strong>Your submission</strong> waits in a queue with Cloudflare until the pull request is opened, usually within a minute, and is then deleted. If it can’t
