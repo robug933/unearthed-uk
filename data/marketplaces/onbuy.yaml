@@ -1,0 +1,12 @@
+name: OnBuy
+type: marketplace
+country: GB
+homepage: https://www.onbuy.com/gb/
+domains: [onbuy.com]
+listing_id:
+  label: product code
+  pattern: '^p\d{5,12}$'
+  case: lower
+  url_patterns:
+    - '~(?<id>p\d{5,12})(?:[/?#]|$)'
+notes: URL patterns not yet checked against a real reported listing.

@@ -1,0 +1,39 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { paths } from '../../lib/links';
+---
+
+<Prose eyebrow="About" title="Legal" lede="What Unearthed is, what it isn’t, and how to raise a concern.">
+  <h2>What we publish</h2>
+  <p>
+    Unearthed publishes evidence submitted by buyers about products they bought, checked by volunteer maintainers before publication. We aim to publish only
+    statements that are true, supported by the evidence on the same page, and in the public interest. Opinions are clearly identified as the buyer’s own account.
+  </p>
+  <p>
+    Named businesses can <a href={paths.about('right-of-reply')}>respond</a>, and their response is published in full. Errors are corrected promptly and logged on
+    the <a href={paths.about('corrections')}>corrections page</a>.
+  </p>
+
+  <h2>Not advice</h2>
+  <p>
+    Nothing on this site is legal, financial or professional electrical advice. Summaries of the law are simplified and may be out of date: follow the links to
+    the official text. If you are unsure whether a product is safe, stop using it.
+  </p>
+  <p>
+    Our guides describe simple checks done with the product unplugged. Don’t attempt any test on equipment connected to the mains, and don’t dismantle products.
+    You carry out any checks at your own risk.
+  </p>
+
+  <h2>Independence</h2>
+  <p>
+    Unearthed is independent and volunteer-run. It is not connected to any marketplace, retailer, manufacturer or regulator, and does not accept payment to add,
+    remove or change any record.
+  </p>
+
+  <h2>Licences</h2>
+  <ul>
+    <li>Data, text and photos: <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</a>. Credit “Unearthed” and link to the page.</li>
+    <li>Code: MIT licence.</li>
+    <li>Marketplace and brand names are used only to identify them, and belong to their owners.</li>
+  </ul>
+</Prose>

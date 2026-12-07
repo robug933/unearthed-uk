@@ -1,0 +1,63 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { validateData } from '../../scripts/lib/validate-data.ts';
+import { fixtureWithOverlay, INVALID, SEED, VALID } from './helpers.ts';
+
+describe('validator', () => {
+  it('passes the seed data', async () => {
+    const r = await validateData(SEED);
+    expect(r.issues.filter((i) => i.level === 'error')).toEqual([]);
+  });
+
+  it('passes the valid fixture with no warnings', async () => {
+    const r = await validateData(VALID);
+    expect(r.issues).toEqual([]);
+  });
+
+  const cases = fs.readdirSync(INVALID).filter((d) => fs.statSync(path.join(INVALID, d)).isDirectory());
+  it('has invalid fixtures', () => expect(cases.length).toBeGreaterThanOrEqual(4));
+
+  for (const name of cases) {
+    it(`fails clearly on invalid/${name}`, async () => {
+      const dir = fixtureWithOverlay(path.join(INVALID, name));
+      try {
+        const expected = fs.readFileSync(path.join(INVALID, name, 'expected.txt'), 'utf8').trim();
+        const r = await validateData(dir);
+        const errors = r.issues.filter((i) => i.level === 'error');
+        expect(errors.length, `no errors for ${name}`).toBeGreaterThan(0);
+        expect(errors.map((e) => e.message).join('\n')).toContain(expected);
+        // Every error names the file it is about.
+        for (const e of errors) expect(e.file).not.toBe('');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('rejects unknown fields so typos are caught', async () => {
+    const dir = fixtureWithOverlay();
+    try {
+      const f = path.join(dir, 'products/example-travel-adaptor.yaml');
+      fs.appendFileSync(f, 'catgory: lamp\n');
+      const r = await validateData(dir, { checkPhotos: false });
+      expect(r.issues.some((i) => i.message.includes('unknown field(s): catgory'))).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to publish placeholder photos', async () => {
+    const dir = fixtureWithOverlay();
+    try {
+      const rdir = path.join(dir, 'reports/2026/2026-09-08-test3');
+      fs.renameSync(path.join(rdir, 'photos/01-adaptor.jpg'), path.join(rdir, 'photos/placeholder-01.jpg'));
+      const md = path.join(rdir, 'report.md');
+      fs.writeFileSync(md, fs.readFileSync(md, 'utf8').replaceAll('01-adaptor.jpg', 'placeholder-01.jpg'));
+      const r = await validateData(dir, { checkPhotos: false });
+      expect(r.issues.some((i) => i.level === 'error' && i.message.includes('is a placeholder'))).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

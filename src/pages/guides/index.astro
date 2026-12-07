@@ -1,0 +1,29 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import { paths } from '../../lib/links';
+
+const guides = [
+  { slug: 'check-your-product', title: 'Check your product', text: 'Safe, unplugged checks for the most common dangerous faults, and what the results mean.' },
+  { slug: 'own-one', title: 'Own one?', text: 'Stop using it, keep it as evidence, and get your money back.' },
+  { slug: 'report-it', title: 'Report it', text: 'How to report an unsafe product to Trading Standards in England, Wales, Scotland and Northern Ireland.' },
+  { slug: 'submit', title: 'Submit evidence', text: 'Add your product to Unearthed so others can find it and the marketplace can’t ignore it.' },
+  { slug: 'evidence-standard', title: 'Evidence standard', text: 'What we publish, the photos each finding needs, and how to write it up.' },
+];
+---
+
+<Base title="Guides">
+  <PageHeader eyebrow="Guides" title="Guides" lede="Practical help for anyone who has bought a dangerous electrical product online." />
+  <ul class="grid gap-4 md:grid-cols-2">
+    {
+      guides.map((g) => (
+        <li>
+          <a href={paths.guide(g.slug)} class="card block h-full p-5 text-ink no-underline hover:bg-sunken">
+            <p class="display text-xl font-bold">{g.title}</p>
+            <p class="mt-2 text-muted">{g.text}</p>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</Base>

@@ -1,0 +1,13 @@
+name: Temu
+type: marketplace
+country: GB
+homepage: https://www.temu.com/uk
+domains: [temu.com]
+listing_id:
+  label: goods ID
+  pattern: '^\d{6,20}$'
+  url_patterns:
+    - '-g-(?<id>\d{6,20})\.html'
+    - '[?&]goods_id=(?<id>\d{6,20})'
+report_safety:
+  how: Contact Temu customer service from the order in the app or website. Keep screenshots of every reply.

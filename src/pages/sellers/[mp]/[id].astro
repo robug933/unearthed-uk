@@ -1,0 +1,113 @@
+---
+import Base from '../../../layouts/Base.astro';
+import PageHeader from '../../../components/PageHeader.astro';
+import ProductCard from '../../../components/ProductCard.astro';
+import StatusPill from '../../../components/StatusPill.astro';
+import ResponseBox from '../../../components/ResponseBox.astro';
+import { getModel } from '../../../lib/site-data';
+import type { SellerView } from '../../../lib/model';
+import { paths } from '../../../lib/links';
+import { plural } from '../../../lib/format';
+
+export async function getStaticPaths() {
+  const model = await getModel();
+  return model.sellers.filter((s) => s.public).map((s) => ({ params: { mp: s.marketplaceId, id: s.nativeId }, props: { s } }));
+}
+interface Props {
+  s: SellerView;
+}
+const { s } = Astro.props;
+---
+
+<Base title={`${s.data.name} on ${s.marketplace.data.name}`} description={`${s.data.name} sold ${plural(s.products.length, 'dangerous product')} documented on Unearthed.`}>
+  <PageHeader eyebrow={`Seller on ${s.marketplace.data.name}`} title={s.data.name} lede={`Linked to ${plural(s.products.length, 'dangerous product')} across ${plural(s.listings.length, 'listing')}.`} />
+
+  <dl class="card grid max-w-3xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 p-5 text-sm">
+    <dt class="font-semibold">Marketplace</dt>
+    <dd><a href={paths.marketplace(s.marketplaceId)}>{s.marketplace.data.name}</a></dd>
+    {
+      s.data.marketplace_seller_id && (
+        <>
+          <dt class="font-semibold">Seller ID</dt>
+          <dd class="font-mono">{s.data.marketplace_seller_id}</dd>
+        </>
+      )
+    }
+    {
+      s.data.business_name && (
+        <>
+          <dt class="font-semibold">Business name</dt>
+          <dd>{s.data.business_name}</dd>
+        </>
+      )
+    }
+    {
+      s.data.business_address && (
+        <>
+          <dt class="font-semibold">Business address</dt>
+          <dd class="whitespace-pre-line">{s.data.business_address}</dd>
+        </>
+      )
+    }
+    {
+      s.data.storefront_url && (
+        <>
+          <dt class="font-semibold">Storefront</dt>
+          <dd>
+            <a href={s.data.storefront_url} rel="nofollow noopener noreferrer">
+              {s.data.storefront_url}
+            </a>
+          </dd>
+        </>
+      )
+    }
+    {
+      s.sameAs.length > 0 && (
+        <>
+          <dt class="font-semibold">Also trades as</dt>
+          <dd>
+            {s.sameAs.map((o, i) => (
+              <>
+                {i > 0 && ', '}
+                {o.public ? <a href={paths.seller(o.id)}>{o.data.name}</a> : o.data.name} ({o.marketplace.data.name})
+              </>
+            ))}
+          </dd>
+        </>
+      )
+    }
+  </dl>
+  <p class="mt-2 text-sm text-muted">Business details are copied from the seller’s marketplace profile as it appeared when the listing was reported.</p>
+
+  <section class="mt-12" aria-labelledby="products">
+    <h2 id="products" class="display text-2xl font-bold">Products</h2>
+    <div class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {s.products.map((p) => <ProductCard product={p} />)}
+    </div>
+  </section>
+
+  <section class="mt-12" aria-labelledby="listings">
+    <h2 id="listings" class="display text-2xl font-bold">Listings</h2>
+    <ul class="mt-4 space-y-2">
+      {
+        s.listings.map((l) => (
+          <li class="flex flex-wrap items-center gap-2">
+            <StatusPill status={l.metrics.status} />
+            <a href={l.data.url} rel="nofollow noopener noreferrer">
+              {l.marketplace.data.listing_id.label} {l.nativeId}
+            </a>
+            <span class="text-muted">“{l.data.title_as_listed}”</span>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  {
+    s.responses.length > 0 && (
+      <div class="mt-14">
+        <ResponseBox responses={s.responses} />
+      </div>
+    )
+  }
+</Base>

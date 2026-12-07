@@ -1,0 +1,40 @@
+---
+// Right of reply: published in full next to what it responds to.
+import { render } from 'astro:content';
+import { getEntry } from 'astro:content';
+import type { ResponseView } from '../lib/model';
+import { formatDate } from '../lib/format';
+import { paths } from '../lib/links';
+
+interface Props {
+  responses: ResponseView[];
+}
+const { responses } = Astro.props;
+const rendered = await Promise.all(
+  responses.map(async (r) => {
+    const entry = await getEntry('responses', r.id);
+    return { r, Content: entry ? (await render(entry)).Content : undefined };
+  }),
+);
+---
+
+{
+  rendered.length > 0 && (
+    <section aria-labelledby="right-of-reply" class="space-y-4">
+      <h2 id="right-of-reply" class="display text-2xl font-bold">Right of reply</h2>
+      {rendered.map(({ r, Content }) => (
+        <article class="card border-l-4 !border-l-ink p-5" id={`response-${r.id}`}>
+          <p class="eyebrow">
+            Response from {r.data.role} · received {formatDate(r.data.received)}
+            {r.data.verified_sender ? ' · sender verified' : ' · sender not verified'}
+          </p>
+          <p class="mt-1 font-bold">{r.data.from}</p>
+          <div class="prose mt-3">{Content && <Content />}</div>
+        </article>
+      ))}
+      <p class="text-sm text-muted">
+        Responses are published in full and unedited. <a href={paths.about('right-of-reply')}>How to respond</a>.
+      </p>
+    </section>
+  )
+}

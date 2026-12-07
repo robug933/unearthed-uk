@@ -1,0 +1,4 @@
+- id: 2026-11-21-x100-price
+  date: 2026-11-21
+  summary: The purchase price on the first report was corrected from £21.99 to £19.99.
+  reports: [2026-10-01-test1]

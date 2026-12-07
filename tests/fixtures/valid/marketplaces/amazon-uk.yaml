@@ -1,0 +1,18 @@
+name: Amazon UK
+type: marketplace
+country: GB
+homepage: https://www.amazon.co.uk/
+domains: [amazon.co.uk]
+short_link_domains: [amzn.eu, amzn.to, a.co]
+listing_id:
+  label: ASIN
+  pattern: '^[A-Z0-9]{10}$'
+  case: upper
+  url_patterns:
+    - '/(?:dp|gp/product|gp/aw/d|exec/obidos/ASIN|o/ASIN)/(?<id>[A-Z0-9]{10})(?:[/?#]|$)'
+  canonical_url: https://www.amazon.co.uk/dp/{id}
+report_safety:
+  how: >-
+    Signed in, use "Report an issue with this product" on the product page. Amazon has also told
+    Which? that safety problems should be reported through the customer service chat. Keep
+    screenshots of every reply.

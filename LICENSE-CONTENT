@@ -1,0 +1,20 @@
+Data, text and photos: Creative Commons Attribution 4.0 International (CC BY 4.0)
+
+Everything in the data/ directory (YAML, Markdown and photos), the generated JSON, CSV and RSS
+outputs, and the text of the website, is licensed under the Creative Commons Attribution 4.0
+International licence, unless a file says otherwise.
+
+You are free to share and adapt it for any purpose, including commercially, as long as you give
+appropriate credit, link to the licence, and indicate if changes were made.
+
+Suggested credit: "Source: Unearthed (https://…), CC BY 4.0"
+
+Contributors keep the copyright in their own photos and accounts and license them under the
+same terms by submitting them.
+
+Full licence text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+Marketplace, brand and product names are used only to identify them and belong to their owners.
+
+The source code (everything outside data/, except where stated) is licensed separately under the
+MIT licence: see LICENSE.

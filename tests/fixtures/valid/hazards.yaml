@@ -1,0 +1,239 @@
+# Hazard taxonomy. Maintainers only: contributors pick codes from this list.
+#
+# severity:
+#   critical   - risk of electric shock or fire in normal use
+#   serious    - a safety defect that makes shock or fire more likely over time or with wear
+#   compliance - a legal requirement missed that hides who is responsible or misleads buyers
+#
+# how_to_check must only describe checks done with the product UNPLUGGED, and must never ask
+# anyone to take apart more than the plug top and covers meant to be opened by the user.
+
+- id: no-earth-connection
+  title: No earth connection
+  severity: critical
+  summary: Touchable metal parts are not connected to the plug's earth pin.
+  why_dangerous: |
+    Products with touchable metal parts are usually designed as **Class I**: if a live wire comes
+    loose or the insulation fails inside, the earth wire carries the fault current away, the fuse
+    blows and the metal stays safe to touch.
+
+    With no earth connection, nothing happens when that fault occurs. The metal body silently
+    becomes live, and the next person to touch it can get a serious or fatal electric shock.
+  how_to_check: |
+    Keep the product **unplugged** for every step.
+
+    - Look at the rating label. A "square inside a square" symbol means the product is double
+      insulated (Class II) and is not meant to have an earth. If that symbol is missing and the
+      product has metal you can touch, it needs an earth.
+    - If the plug can be opened (one large screw on the face), open it and photograph the inside.
+      The earth terminal is at the top, marked E or ⏚. Is a green-and-yellow wire attached to it?
+      Do not cut open a moulded (sealed) plug.
+    - With a multimeter set to continuity or the lowest resistance range, touch one probe to the
+      plug's earth pin and the other to bare metal on the product, such as a screw head. A working
+      earth reads well under 1 ohm. "OL", "1" or no beep means there is no connection.
+    - Photograph the meter reading with both probes visibly in place.
+  regulations: [eesr-2016, bs-en-60598, gpsr-2005]
+
+- id: earth-continuity-fail
+  title: Poor earth continuity
+  severity: critical
+  summary: An earth wire is present but some touchable metal is not reliably connected to it.
+  why_dangerous: |
+    An earth only protects the metal it is actually connected to. If a metal shade, arm or base is
+    insulated from the earthed part by paint, a plastic joint or a loose fixing, that part can
+    become live in a fault while the rest of the product stays safe.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - With a multimeter on continuity or the lowest resistance range, put one probe on the plug's
+      earth pin and touch the other to each separate metal part in turn: base, stem, arm, shade,
+      switch housing.
+    - Note which parts read well under 1 ohm and which do not. Photograph each failing reading.
+  regulations: [eesr-2016, bs-en-60598, gpsr-2005]
+
+- id: insulated-earth-pin-on-class-i
+  title: Plastic earth pin on a product that needs an earth
+  severity: critical
+  summary: The plug's earth pin is plastic, so the product cannot be earthed, yet it has touchable metal.
+  why_dangerous: |
+    UK plugs with a plastic earth pin are only allowed on double-insulated (Class II) products that
+    do not need an earth. Fitted to a metal-bodied product, they guarantee there is no earth, so a
+    single internal fault can make the metal live.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Look at the top (earth) pin. A plastic pin is usually the same colour as the plug body.
+    - Photograph the plug face and the product's metal parts, and the rating label (note whether
+      the "square inside a square" Class II symbol is present).
+  regulations: [plugs-sockets-1994, bs-1363, eesr-2016]
+
+- id: plug-not-bs1363
+  title: Plug does not meet BS 1363
+  severity: serious
+  summary: The plug is not an approved UK plug, or a foreign plug is fitted with a loose travel adaptor.
+  why_dangerous: |
+    Non-standard plugs often have thin pins, no fuse, poor internal connections or no shutter
+    protection. A foreign plug in a travel adaptor can overheat, lose contact or expose live pins.
+    UK law requires domestic appliances to be supplied with a standard, approved UK plug.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Look for "BS 1363" and an approval mark (for example the BSI Kitemark or ASTA) on the plug.
+    - Note if there is no fuse, if the pins are unsleeved, or if a non-UK plug came with a clip-on
+      or loose adaptor.
+    - Photograph the plug face, the pins and any markings.
+  regulations: [plugs-sockets-1994, bs-1363]
+
+- id: fuse-missing-or-wrong
+  title: Fuse missing, fake or wrongly rated
+  severity: critical
+  summary: The plug has no working fuse, a dummy fuse, or a fuse far too large for the flex.
+  why_dangerous: |
+    The fuse in a UK plug protects the flex. Without one, a short circuit in the flex can overheat
+    and start a fire before the household circuit breaker trips. A 13 A fuse on a thin lamp flex
+    gives much less protection than the 3 A fuse such products normally need.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Open the fuse holder or the plug top. Photograph the fuse and its printed rating.
+    - A dummy fuse is often a solid metal tube or bar with no markings. With a multimeter, a real
+      fuse reads near 0 ohms end to end; that alone does not prove it is real, so photograph its
+      markings.
+  regulations: [plugs-sockets-1994, bs-1362]
+
+- id: pin-sleeves-missing
+  title: Live and neutral pins not sleeved
+  severity: serious
+  summary: The live and neutral pins are bare metal all the way to the plug body.
+  why_dangerous: |
+    The insulating sleeves on the live and neutral pins stop fingers touching live metal when a
+    plug is partly pulled out of a socket. They have been required on UK plugs since the 1980s.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Look at the two lower pins. Each should be half covered by a black insulating sleeve nearest
+      the plug body.
+    - Photograph the pins from the side.
+  regulations: [plugs-sockets-1994, bs-1363]
+
+- id: live-parts-accessible
+  title: Live parts can be touched
+  severity: critical
+  summary: Live parts or bare conductors can be reached without tools.
+  why_dangerous: |
+    Any live metal or bare wire that a finger can reach in normal use can give an electric shock.
+    Typical examples are lamp holders with exposed terminals or gaps in the casing.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Without using tools, look for bare wire, exposed terminals or gaps in the casing where a
+      finger could reach metal that carries mains when switched on.
+    - Photograph what you can see. Do not take the product apart to look.
+  regulations: [eesr-2016, gpsr-2005]
+
+- id: no-cord-anchorage
+  title: No cord anchorage
+  severity: serious
+  summary: Nothing stops a pull on the flex from straining the internal connections.
+  why_dangerous: |
+    Without a cord grip, pulling or tripping over the flex drags on the terminals inside. Wires can
+    pull free and touch metal parts, which is especially dangerous on a product with no earth.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Where the flex enters the product (and inside the plug top, if it opens), look for a clamp,
+      knot guard or grip that holds the outer sheath.
+    - Gently pull the flex. If it slides in or out of the product, there is no anchorage.
+    - Photograph the cable entry.
+  regulations: [eesr-2016, bs-en-60598]
+
+- id: cable-abrasion-risk
+  title: Flex runs over sharp metal
+  severity: serious
+  summary: The flex passes through a metal tube or hole with no protective bush or grommet.
+  why_dangerous: |
+    Metal edges cut into the insulation over time, especially on lamps with moving arms. Once the
+    insulation is through, the metal body can become live.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Look at each point where the flex enters or leaves a metal part. There should be a smooth
+      plastic or rubber bush.
+    - Photograph any bare metal edge the flex rubs against.
+  regulations: [eesr-2016, bs-en-60598]
+
+- id: undersized-or-cca-conductors
+  title: Undersized or copper-clad aluminium wire
+  severity: serious
+  summary: The flex is much thinner than marked, or uses copper-clad aluminium instead of copper.
+  why_dangerous: |
+    Thin or aluminium conductors carry less current safely and can overheat, especially at the
+    terminals.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Read the printing on the flex sheath (for example "H05VV-F 3G0.75mm²").
+    - If the plug top opens, look at the cut ends of the conductors: silvery metal under a thin
+      copper colour suggests copper-clad aluminium. Photograph it close up.
+  regulations: [eesr-2016]
+
+- id: overheating
+  title: Overheating
+  severity: critical
+  summary: The product, plug or flex gets hot enough to scorch, melt or deform in normal use.
+  why_dangerous: |
+    Heat damage weakens insulation and can start a fire.
+  how_to_check: |
+    Do not run a product you suspect of overheating to test it.
+
+    - Photograph any scorch marks, melted plastic or discolouration on the product, plug or socket,
+      with the product **unplugged** and cool.
+  regulations: [eesr-2016, gpsr-2005]
+
+- id: missing-trader-markings
+  title: No UK importer or manufacturer details
+  severity: compliance
+  summary: The product and packaging do not give a manufacturer or UK importer name and postal address.
+  why_dangerous: |
+    Without a named, traceable business, there is no one for Trading Standards to hold responsible
+    and no route for a recall.
+  how_to_check: |
+    - Look on the product, its rating label, the box and the instructions for a business name and
+      full postal address.
+    - Photograph every label and the packaging, including what is there.
+  regulations: [eesr-2016, gpsr-2005]
+
+- id: suspect-conformity-marking
+  title: Suspect CE or UKCA marking
+  severity: compliance
+  summary: The CE or UKCA mark appears on a product that plainly does not meet the safety rules, or is badly formed.
+  why_dangerous: |
+    The mark is the manufacturer's declaration that the product meets the safety requirements.
+    On a product with a basic safety defect, the mark misleads buyers into trusting it.
+  how_to_check: |
+    - Photograph the marking and the rating label.
+    - Note any badly formed marks (for example the "China Export" look-alike with the letters
+      squeezed together).
+  regulations: [eesr-2016]
+
+- id: no-safety-instructions
+  title: No safety instructions in English
+  severity: compliance
+  summary: The product came without safety information or instructions in English.
+  why_dangerous: |
+    Instructions and warnings are part of what makes a product safe to use, for example bulb
+    wattage limits on lamps.
+  how_to_check: |
+    - Photograph everything that came in the box, and the absence of any English instructions.
+  regulations: [eesr-2016]
+
+- id: listing-misleading
+  title: Listing makes misleading safety claims
+  severity: compliance
+  summary: The listing claims certification, testing or safety that the product does not have.
+  why_dangerous: |
+    Buyers rely on claims like "CE certified", "UK plug" or "safety tested" when choosing a product.
+  how_to_check: |
+    - Screenshot the listing showing the claim, with the date visible, and save an archive.org
+      snapshot of the page.
+  regulations: [dmcc-2024, cra-2015]

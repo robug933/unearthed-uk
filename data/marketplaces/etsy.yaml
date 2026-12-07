@@ -1,0 +1,14 @@
+name: Etsy
+type: marketplace
+country: GB
+homepage: https://www.etsy.com/uk/
+domains: [etsy.com]
+short_link_domains: [etsy.me]
+listing_id:
+  label: listing ID
+  pattern: '^\d{6,12}$'
+  url_patterns:
+    - '/listing/(?<id>\d{6,12})(?:[/?#]|$)'
+  canonical_url: https://www.etsy.com/uk/listing/{id}
+report_safety:
+  how: Use "Report this item to Etsy" at the bottom of the listing. Keep screenshots of every reply.

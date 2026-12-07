@@ -1,0 +1,11 @@
+name: ManoMano
+type: marketplace
+country: GB
+homepage: https://www.manomano.co.uk/
+domains: [manomano.co.uk]
+listing_id:
+  label: product ID
+  pattern: '^\d{5,12}$'
+  url_patterns:
+    - '/p/[^/?#]*?-(?<id>\d{5,12})(?:[/?#]|$)'
+notes: URL patterns not yet checked against a real reported listing.

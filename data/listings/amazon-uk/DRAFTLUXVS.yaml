@@ -1,0 +1,9 @@
+# DRAFT: placeholder ID. Replace this file with listings/amazon-uk/<real ASIN>.yaml
+# (npm run new:report does this for you), then delete this one.
+product: luxvista-wooden-lamp
+url: https://www.amazon.co.uk/dp/DRAFTLUXVS
+title_as_listed: 'TODO: the listing title exactly as Amazon shows it'
+sold_by: third-party
+fulfilled_by: unknown # TODO: "marketplace" if it was Fulfilled by Amazon
+checks: []
+draft: true

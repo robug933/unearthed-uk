@@ -1,0 +1,23 @@
+---
+import Base from './Base.astro';
+import PageHeader from '../components/PageHeader.astro';
+
+interface Props {
+  title: string;
+  eyebrow?: string;
+  lede?: string;
+  description?: string;
+  /** Index this page in search. */
+  searchable?: boolean;
+}
+const { title, eyebrow, lede, description, searchable = true } = Astro.props;
+---
+
+<Base title={title} description={description ?? lede}>
+  <article data-pagefind-body={searchable ? '' : undefined} data-pagefind-meta={searchable ? 'type:Guide' : undefined}>
+    <PageHeader eyebrow={eyebrow} title={title} lede={lede} />
+    <div class="prose">
+      <slot />
+    </div>
+  </article>
+</Base>

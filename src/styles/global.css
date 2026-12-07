@@ -1,0 +1,240 @@
+@import 'tailwindcss';
+
+/* Dark mode follows the data-theme attribute set by the theme script in Base.astro. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+ * Palette: off-white paper and near-black ink, one hazard accent (safety yellow + black) used
+ * sparingly, and red reserved for "still on sale". Semantic tokens switch in dark mode.
+ * All text/background pairs below meet WCAG AA.
+ */
+:root {
+  --paper: #f6f4ef;
+  --surface: #ffffff;
+  --sunken: #ece9e1;
+  --ink: #151515;
+  --muted: #55544f;
+  --line: #d9d5cb;
+  --hazard: #ffcc00;
+  --hazard-ink: #151515;
+  --alert: #b3001b;
+  --alert-soft: #fbe9eb;
+  --ok: #1e6b3a;
+  --ok-soft: #e4f2e8;
+  --link: #0b4fb3;
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --paper: #111111;
+  --surface: #1a1a1a;
+  --sunken: #222222;
+  --ink: #edece7;
+  --muted: #a9a8a1;
+  --line: #34332f;
+  --hazard: #ffcc00;
+  --hazard-ink: #151515;
+  --alert: #ff6b78;
+  --alert-soft: #3a1518;
+  --ok: #6fd394;
+  --ok-soft: #14301f;
+  --link: #8cb8ff;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-hazard: var(--hazard);
+  --color-hazard-ink: var(--hazard-ink);
+  --color-alert: var(--alert);
+  --color-alert-soft: var(--alert-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-link: var(--link);
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Oswald Variable', 'Arial Narrow', ui-sans-serif, sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    min-height: 100dvh;
+  }
+  a {
+    color: var(--link);
+    text-decoration-line: underline;
+    text-decoration-thickness: from-font;
+    text-underline-offset: 0.18em;
+  }
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+  :focus-visible {
+    outline: 3px solid var(--hazard);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px var(--ink);
+    border-radius: 2px;
+  }
+  ::selection {
+    background: var(--hazard);
+    color: var(--hazard-ink);
+  }
+}
+
+@layer components {
+  /* Diagonal safety stripes for rules and edges. */
+  .hazard-stripes {
+    background: repeating-linear-gradient(-45deg, var(--hazard) 0 12px, var(--hazard-ink) 12px 24px);
+  }
+  .display {
+    font-family: var(--font-display);
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+    line-height: 1.02;
+  }
+  .eyebrow {
+    font-family: var(--font-display);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 1.1rem;
+    font-weight: 650;
+    border-radius: 3px;
+    text-decoration: none;
+    border: 2px solid var(--ink);
+    transition: transform 0.08s ease;
+  }
+  .btn:active {
+    transform: translateY(1px);
+  }
+  .btn-primary {
+    background: var(--hazard);
+    color: var(--hazard-ink);
+    border-color: var(--hazard-ink);
+  }
+  .btn-secondary {
+    background: transparent;
+    color: var(--ink);
+  }
+
+  /* Long-form text: guides, about pages, report accounts. */
+  .prose {
+    max-width: 68ch;
+    line-height: 1.65;
+    font-size: 1.0625rem;
+  }
+  .prose > * + * {
+    margin-top: 1em;
+  }
+  .prose h2 {
+    font-family: var(--font-display);
+    text-transform: uppercase;
+    font-size: 1.6rem;
+    line-height: 1.1;
+    margin-top: 2.2em;
+  }
+  .prose h3 {
+    font-weight: 700;
+    font-size: 1.15rem;
+    margin-top: 1.8em;
+  }
+  .prose ul,
+  .prose ol {
+    padding-left: 1.4em;
+  }
+  .prose ul {
+    list-style: disc;
+  }
+  .prose ol {
+    list-style: decimal;
+  }
+  .prose li + li {
+    margin-top: 0.35em;
+  }
+  .prose li::marker {
+    color: var(--muted);
+  }
+  .prose blockquote {
+    border-left: 4px solid var(--hazard);
+    padding-left: 1em;
+    font-style: italic;
+  }
+  .prose code {
+    font-size: 0.9em;
+    background: var(--sunken);
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+  }
+  .prose pre {
+    background: var(--sunken);
+    padding: 1em;
+    overflow-x: auto;
+    border-radius: 4px;
+    font-size: 0.9rem;
+  }
+  .prose pre code {
+    background: none;
+    padding: 0;
+  }
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+  }
+  .prose th,
+  .prose td {
+    border-bottom: 1px solid var(--line);
+    padding: 0.5em 0.5em 0.5em 0;
+    text-align: left;
+    vertical-align: top;
+  }
+  .prose strong {
+    font-weight: 700;
+  }
+}
+
+/* Pagefind UI, themed to match. */
+.pagefind-ui {
+  --pagefind-ui-scale: 0.9;
+  --pagefind-ui-primary: var(--ink);
+  --pagefind-ui-text: var(--ink);
+  --pagefind-ui-background: var(--surface);
+  --pagefind-ui-border: var(--line);
+  --pagefind-ui-tag: var(--sunken);
+  --pagefind-ui-border-width: 1px;
+  --pagefind-ui-border-radius: 4px;
+  --pagefind-ui-font: var(--font-sans);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

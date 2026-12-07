@@ -1,0 +1,44 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { getModel } from '../../lib/site-data';
+import { formatDate } from '../../lib/format';
+import { paths } from '../../lib/links';
+import { newIssueUrl, SITE } from '../../lib/site';
+
+const model = await getModel();
+const formUrl = newIssueUrl('correction.yml');
+---
+
+<Prose eyebrow="About" title="Corrections" lede="When we get something wrong, we fix it and record it here.">
+  <h2>Ask for a correction</h2>
+  <p>
+    {formUrl ? <a href={formUrl}>Use the correction form</a> : SITE.contactEmail ? <a href={`mailto:${SITE.contactEmail}`}>Email us</a> : 'A correction form will be available here shortly'}. Tell us what is wrong and, if you can, how you know. If you are the seller or marketplace concerned, you can also <a href={paths.about('right-of-reply')}>respond publicly</a>.
+  </p>
+
+  <h2>Corrections log</h2>
+  {
+    model.corrections.length === 0 ? (
+      <p>No corrections so far.</p>
+    ) : (
+      <ul>
+        {model.corrections.map((c) => (
+          <li id={c.id}>
+            <strong>{formatDate(c.data.date)}</strong>: {c.data.summary}
+            {c.products.filter((p) => p.public).length > 0 && (
+              <>
+                {' '}
+                ({c.products.filter((p) => p.public).map((p, i) => (
+                  <>
+                    {i > 0 && ', '}
+                    <a href={paths.product(p.id)}>{p.data.name}</a>
+                  </>
+                ))})
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  <p>The full history of every change is also in the project’s public version history.</p>
+</Prose>

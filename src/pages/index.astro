@@ -1,0 +1,130 @@
+---
+import Base from '../layouts/Base.astro';
+import StatTile from '../components/StatTile.astro';
+import ProductCard from '../components/ProductCard.astro';
+import Scoreboard from '../components/Scoreboard.astro';
+import { getModel } from '../lib/site-data';
+import { paths } from '../lib/links';
+import type { ProductView } from '../lib/model';
+
+const model = await getModel();
+const { stats } = model;
+const publicProducts = model.products.filter((p) => p.public);
+
+// Latest reports, one card per product.
+const latest: ProductView[] = [];
+for (const r of model.reports) {
+  if (r.public && r.product.public && !latest.includes(r.product)) latest.push(r.product);
+  if (latest.length === 6) break;
+}
+const longest = publicProducts
+  .filter((p) => p.status === 'on-sale' && p.daysOnSaleSinceReported !== undefined)
+  .slice(0, 3);
+---
+
+<Base title="Unearthed">
+  <section class="grid items-end gap-8 pb-10 lg:grid-cols-[1.4fr_1fr]">
+    <div>
+      <p class="eyebrow mb-3">Dangerous electricals sold online to UK buyers</p>
+      <h1 class="display text-5xl leading-[1.08] font-bold sm:text-6xl lg:text-7xl">
+        Reported as dangerous.<br /><span class="mt-2 inline-block bg-hazard px-2 pt-1 text-hazard-ink">Still on sale.</span>
+      </h1>
+      <p class="mt-6 max-w-2xl text-lg leading-relaxed text-muted">
+        Unearthed collects photo-backed evidence of unsafe electrical products sold through online marketplaces. It names the listings and sellers, and counts how
+        long each one stays on sale after being reported.
+      </p>
+      <div class="mt-7 flex flex-wrap gap-3">
+        <a href={paths.guide('check-your-product')} class="btn btn-primary">Check your product</a>
+        <a href={paths.guide('submit')} class="btn btn-secondary">Submit evidence</a>
+      </div>
+    </div>
+    <div class="card relative overflow-hidden p-5">
+      <div class="hazard-stripes absolute inset-x-0 top-0 h-2" aria-hidden="true"></div>
+      <p class="mt-2 font-bold">Metal lamp? Check the earth.</p>
+      <p class="mt-2 text-[0.97rem] leading-relaxed text-muted">
+        Many cheap lamps have a metal body that you can touch, and a UK plug whose earth pin is connected to nothing. One loose wire inside and the whole lamp is
+        live.
+      </p>
+      <a href={paths.hazard('no-earth-connection')} class="mt-3 inline-block font-semibold">How to check safely, unplugged →</a>
+    </div>
+  </section>
+
+  <section aria-label="Totals" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <StatTile value={stats.products} label="dangerous products documented" href={paths.products()} />
+    <StatTile value={stats.listings} label="listings named" />
+    <StatTile value={stats.liveAfterReport} label="listings still on sale after being reported" tone="alert" />
+    <StatTile value={stats.marketplaces} label="marketplaces involved" href={paths.marketplaces()} />
+  </section>
+
+  {
+    publicProducts.length === 0 ? (
+      <section class="card mt-12 p-8 text-center">
+        <h2 class="display text-2xl font-bold">No published reports yet</h2>
+        <p class="mx-auto mt-3 max-w-xl text-muted">
+          The first reports are being checked. If you have bought a dangerous electrical product online, your evidence can help.
+        </p>
+        <a href={paths.guide('submit')} class="btn btn-primary mt-5">
+          Submit evidence
+        </a>
+      </section>
+    ) : (
+      <>
+        {longest.length > 0 && (
+          <section aria-labelledby="longest" class="mt-14">
+            <h2 id="longest" class="display text-3xl font-bold">
+              Longest on sale after being reported
+            </h2>
+            <div class="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {longest.map((p) => (
+                <ProductCard product={p} />
+              ))}
+            </div>
+          </section>
+        )}
+        <section aria-labelledby="latest" class="mt-14">
+          <div class="flex items-end justify-between gap-4">
+            <h2 id="latest" class="display text-3xl font-bold">
+              Latest reports
+            </h2>
+            <a href={paths.products()} class="font-semibold">
+              All products →
+            </a>
+          </div>
+          <div class="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {latest.map((p) => (
+              <ProductCard product={p} />
+            ))}
+          </div>
+        </section>
+      </>
+    )
+  }
+
+  <section aria-labelledby="scoreboard" class="mt-16">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h2 id="scoreboard" class="display text-3xl font-bold">Marketplace scoreboard</h2>
+        <p class="mt-1 text-muted">How each marketplace responds when buyers report a dangerous product.</p>
+      </div>
+      <a href={paths.marketplaces()} class="font-semibold">All marketplaces →</a>
+    </div>
+    <div class="mt-5">
+      <Scoreboard marketplaces={model.marketplaces} />
+    </div>
+  </section>
+
+  <section class="mt-16 grid gap-5 md:grid-cols-3">
+    <a href={paths.guide('check-your-product')} class="card block p-5 text-ink no-underline hover:bg-sunken">
+      <p class="display text-xl font-bold">Check your product</p>
+      <p class="mt-2 text-muted">Simple checks you can do with the product unplugged, and what the results mean.</p>
+    </a>
+    <a href={paths.guide('own-one')} class="card block p-5 text-ink no-underline hover:bg-sunken">
+      <p class="display text-xl font-bold">Own one?</p>
+      <p class="mt-2 text-muted">Stop using it, keep it as evidence, and get your money back.</p>
+    </a>
+    <a href={paths.guide('report-it')} class="card block p-5 text-ink no-underline hover:bg-sunken">
+      <p class="display text-xl font-bold">Report it</p>
+      <p class="mt-2 text-muted">Get a reference number from Trading Standards. It makes every report stronger.</p>
+    </a>
+  </section>
+</Base>

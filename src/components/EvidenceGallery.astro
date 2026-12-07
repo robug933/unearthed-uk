@@ -1,0 +1,88 @@
+---
+// Zoomable evidence photos (PhotoSwipe). Works without JavaScript: each thumbnail links to the
+// full-size image.
+import type { PhotoRef } from '../lib/model';
+import { servePhoto } from '../lib/images';
+
+interface Props {
+  photos: PhotoRef[];
+  /** Captions prefixed with the finding(s) each photo proves. */
+  labels?: Map<string, string[]>;
+  id: string;
+}
+const { photos, labels = new Map(), id } = Astro.props;
+const served = await Promise.all(photos.map(async (p) => ({ ref: p, img: await servePhoto(p) })));
+---
+
+<ul class="pswp-gallery grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" id={`gallery-${id}`} data-gallery>
+  {
+    served.map(({ ref, img }) => (
+      <li class="flex flex-col" id={`photo-${ref.reportId}-${ref.file.replace(/\.[a-z]+$/, '')}`}>
+        <a
+          href={img.large.src}
+          data-pswp-width={img.large.width}
+          data-pswp-height={img.large.height}
+          class="relative block aspect-[4/3] overflow-hidden rounded border border-line bg-sunken"
+          aria-label={`Enlarge photo: ${ref.caption}`}
+        >
+          <img src={img.thumb.src} width={img.thumb.width} height={img.thumb.height} alt={img.alt} loading="lazy" decoding="async" class="h-full w-full object-cover transition-transform hover:scale-[1.03]" />
+          {img.placeholder && <span class="absolute right-1.5 bottom-1.5 rounded-sm bg-ink px-1.5 py-0.5 text-[0.7rem] font-semibold text-paper">Photo needed</span>}
+        </a>
+        <p class="mt-1.5 text-sm leading-snug">
+          {labels.get(ref.file)?.length ? <span class="font-semibold">{labels.get(ref.file)!.join(', ')}: </span> : null}
+          <span class="pswp-caption-content">{ref.caption}</span>
+        </p>
+      </li>
+    ))
+  }
+</ul>
+
+<script>
+  import PhotoSwipeLightbox from 'photoswipe/lightbox';
+  import 'photoswipe/style.css';
+
+  for (const gallery of document.querySelectorAll<HTMLElement>('[data-gallery]')) {
+    const lightbox = new PhotoSwipeLightbox({
+      gallery,
+      children: 'a',
+      pswpModule: () => import('photoswipe'),
+      bgOpacity: 0.94,
+    });
+    lightbox.on('uiRegister', () => {
+      lightbox.pswp?.ui?.registerElement({
+        name: 'caption',
+        order: 9,
+        isButton: false,
+        appendTo: 'root',
+        onInit: (el, pswp) => {
+          el.className = 'pswp__custom-caption';
+          pswp.on('change', () => {
+            const caption = pswp.currSlide?.data.element?.closest('li')?.querySelector('p');
+            el.textContent = caption?.textContent?.trim() ?? '';
+          });
+        },
+      });
+    });
+    lightbox.init();
+  }
+</script>
+
+<style is:global>
+  .pswp__custom-caption {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    max-width: min(90vw, 720px);
+    padding: 8px 14px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    font-size: 15px;
+    line-height: 1.4;
+    border-radius: 4px;
+    text-align: center;
+  }
+  .pswp__custom-caption:empty {
+    display: none;
+  }
+</style>

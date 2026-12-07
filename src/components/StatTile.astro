@@ -1,0 +1,22 @@
+---
+interface Props {
+  value: number | string;
+  label: string;
+  tone?: 'default' | 'alert';
+  href?: string | undefined;
+}
+const { value, label, tone = 'default', href } = Astro.props;
+const Tag = href ? 'a' : 'div';
+---
+
+<Tag
+  href={href}
+  class:list={[
+    'block rounded border-t-4 bg-surface px-4 pt-3 pb-4 text-ink no-underline shadow-[0_1px_0_var(--line)]',
+    tone === 'alert' ? 'border-alert' : 'border-ink',
+    href && 'hover:bg-sunken',
+  ]}
+>
+  <div class:list={['display text-5xl font-bold tabular-nums', tone === 'alert' && 'text-alert']}>{typeof value === 'number' ? value.toLocaleString('en-GB') : value}</div>
+  <div class="mt-1 text-sm leading-snug font-medium text-muted">{label}</div>
+</Tag>

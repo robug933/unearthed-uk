@@ -1,0 +1,42 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHeader from '../components/PageHeader.astro';
+import { url } from '../lib/links';
+---
+
+<Base title="Search">
+  <PageHeader eyebrow="Search" title="Search" lede="Search products, hazards and guides. Filter products by marketplace, hazard, category and status." />
+  <div id="search" data-bundle={url('pagefind/')}></div>
+  <noscript><p>Search needs JavaScript. You can browse all <a href={url('products/')}>products</a> instead.</p></noscript>
+  <p id="search-unavailable" hidden class="text-muted">
+    The search index is built with the production site (<code>npm run build</code>), so search doesn’t work in the dev server.
+  </p>
+</Base>
+
+<script>
+  const el = document.getElementById('search')!;
+  const bundle = el.dataset.bundle!;
+  const css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = `${bundle}pagefind-ui.css`;
+  document.head.append(css);
+  const script = document.createElement('script');
+  script.src = `${bundle}pagefind-ui.js`;
+  script.onload = () => {
+    // @ts-expect-error PagefindUI is a global from pagefind-ui.js
+    const ui = new PagefindUI({
+      element: '#search',
+      bundlePath: bundle,
+      showSubResults: true,
+      showImages: false,
+      resetStyles: false,
+      translations: { placeholder: 'Search products, hazards, sellers…' },
+    });
+    const q = new URLSearchParams(location.search).get('q');
+    if (q) ui.triggerSearch(q);
+  };
+  script.onerror = () => {
+    document.getElementById('search-unavailable')!.hidden = false;
+  };
+  document.head.append(script);
+</script>

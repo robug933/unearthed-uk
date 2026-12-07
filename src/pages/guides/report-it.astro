@@ -1,0 +1,53 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import Callout from '../../components/Callout.astro';
+import { paths } from '../../lib/links';
+---
+
+<Prose
+  eyebrow="Guides"
+  title="Report it"
+  lede="Marketplaces act faster when Trading Standards is involved. A reference number from them makes your report on Unearthed much stronger."
+>
+  <h2>Report to Trading Standards</h2>
+  <p>You don’t contact Trading Standards directly. You report through a consumer advice service, which passes your report on.</p>
+  <h3>England and Wales</h3>
+  <p>
+    Contact the <strong>Citizens Advice consumer helpline</strong> on <strong>0808 223 1133</strong>, or use the online form on the{' '}
+    <a href="https://www.citizensadvice.org.uk/consumer/protection-for-the-consumer/trading-standards/">Citizens Advice website</a>.
+  </p>
+  <h3>Scotland</h3>
+  <p>
+    Contact <strong>Advice Direct Scotland</strong> on <strong>0808 164 6000</strong>, or online at <a href="https://www.consumeradvice.scot/">consumeradvice.scot</a>.
+  </p>
+  <h3>Northern Ireland</h3>
+  <p>Contact the consumer safety or environmental health team at your district council. They deal with unsafe goods.</p>
+  <p>
+    The government’s guide to <a href="https://www.gov.uk/guidance/consumer-products-reporting-product-safety-issues">reporting product safety issues</a> covers all
+    four nations.
+  </p>
+
+  <h2>What to tell them</h2>
+  <ul>
+    <li>That you are reporting an <strong>unsafe product</strong>, not just a faulty one.</li>
+    <li>What it is, and the listing link, marketplace and seller name exactly as shown.</li>
+    <li>What you found and how you checked, for example: “Nothing is connected to the plug’s earth terminal, and a multimeter shows open circuit between the earth pin and the metal body.”</li>
+    <li>That it is still on sale, if it is.</li>
+    <li>That you have kept the product and can provide photos.</li>
+    <li>What the seller and marketplace said when you reported it.</li>
+  </ul>
+  <p><strong>Ask for a reference number</strong> and note the date. Add both to your Unearthed report.</p>
+
+  <h2>Report to the marketplace</h2>
+  <p>
+    Use the marketplace’s own safety reporting route and keep screenshots of every reply, especially refusals. Each <a href={paths.marketplaces()}>marketplace page</a>
+    says how to report there. Their replies, word for word, go on the record.
+  </p>
+
+  <Callout title="Injured, or had a fire?">
+    <p>If anyone was hurt or there was a fire or property damage, say so in your report. You may be able to claim compensation. Get advice from Citizens Advice.</p>
+  </Callout>
+
+  <h2>Then add it to Unearthed</h2>
+  <p>Every report you make adds a dated entry to the product’s timeline. <a href={paths.guide('submit')}>Submit evidence</a>.</p>
+</Prose>

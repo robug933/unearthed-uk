@@ -1,0 +1,192 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import StatTile from '../../components/StatTile.astro';
+import StatusPill from '../../components/StatusPill.astro';
+import HazardBadge from '../../components/HazardBadge.astro';
+import ResponseBox from '../../components/ResponseBox.astro';
+import Callout from '../../components/Callout.astro';
+import { getModel } from '../../lib/site-data';
+import type { MarketplaceView } from '../../lib/model';
+import { paths } from '../../lib/links';
+import { formatDate, OUTCOME_LABEL, plural } from '../../lib/format';
+
+export async function getStaticPaths() {
+  const model = await getModel();
+  return model.marketplaces.map((m) => ({ params: { id: m.id }, props: { m } }));
+}
+interface Props {
+  m: MarketplaceView;
+}
+const { m } = Astro.props;
+const s = m.stats;
+const listings = [...m.listings].sort(
+  (a, b) => (b.metrics.daysOnSaleSinceReported ?? -1) - (a.metrics.daysOnSaleSinceReported ?? -1) || a.product.data.name.localeCompare(b.product.data.name),
+);
+const fba = m.listings.filter((l) => l.data.fulfilled_by === 'marketplace').length;
+---
+
+<Base title={`${m.data.name} scorecard`} description={`Dangerous electrical listings documented on ${m.data.name}, and how it responded to safety reports.`}>
+  <PageHeader eyebrow={`Marketplaces / ${m.data.type === 'marketplace' ? 'Online marketplace' : 'Retailer'}`} title={m.data.name}>
+    <p class="mt-3 text-muted">
+      <a href={m.data.homepage} rel="nofollow noopener">{new URL(m.data.homepage).hostname}</a>
+      {m.data.notes && <> · {m.data.notes}</>}
+    </p>
+  </PageHeader>
+
+  <section aria-label="Scorecard" class="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+    <StatTile value={s.products} label="dangerous products" />
+    <StatTile value={s.listings} label="listings" />
+    <StatTile value={s.liveAfterReport} label="still on sale after report" tone="alert" />
+    <StatTile value={s.removedListings} label="removed" />
+    <StatTile value={s.refusedReports} label={`safety reports refused${s.safetyReportsToMarketplace ? ` (of ${s.safetyReportsToMarketplace})` : ''}`} tone={s.refusedReports ? 'alert' : 'default'} />
+    <StatTile value={s.medianDaysToRemoval ?? '—'} label="median days to removal" />
+  </section>
+  {
+    fba > 0 && (
+      <p class="mt-4 text-sm">
+        <strong>{plural(fba, 'listing')}</strong> {fba === 1 ? 'was' : 'were'} stored and shipped by {m.data.name} itself (for example “Fulfilled by Amazon”).
+      </p>
+    )
+  }
+
+  {
+    m.quotes.length > 0 && (
+      <section aria-labelledby="quotes" class="mt-14">
+        <h2 id="quotes" class="display text-2xl font-bold">
+          What {m.data.name} told buyers
+        </h2>
+        <p class="mt-1 text-muted">Replies to safety reports, quoted word for word.</p>
+        <div class="mt-5 grid gap-4 md:grid-cols-2">
+          {m.quotes.map((q) => (
+            <figure class="card flex flex-col border-l-4 !border-l-alert p-5">
+              <blockquote class="flex-1 text-lg leading-relaxed">“{q.quote}”</blockquote>
+              <figcaption class="mt-3 text-sm text-muted">
+                <span class="mr-1 rounded-sm bg-alert px-1.5 py-0.5 text-xs font-bold text-paper">{OUTCOME_LABEL[q.outcome]}</span>
+                {q.organisation}, {formatDate(q.date)}, about <a href={paths.report(q.product.id, q.report.id)}>{q.product.data.name}</a>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  <section aria-labelledby="listings" class="mt-14">
+    <h2 id="listings" class="display text-2xl font-bold">Listings</h2>
+    {
+      listings.length === 0 ? (
+        <p class="mt-3 text-muted">No published reports for {m.data.name} yet.</p>
+      ) : (
+        <div class="mt-4 overflow-x-auto rounded border border-line bg-surface">
+          <table class="w-full min-w-[720px] text-left text-sm">
+            <thead class="border-b-2 border-ink">
+              <tr class="eyebrow !text-ink">
+                <th scope="col" class="px-4 py-3">
+                  Product
+                </th>
+                <th scope="col" class="px-3 py-3">
+                  {m.data.listing_id.label}
+                </th>
+                <th scope="col" class="px-3 py-3">
+                  Seller
+                </th>
+                <th scope="col" class="px-3 py-3">
+                  Status
+                </th>
+                <th scope="col" class="px-3 py-3">
+                  First reported
+                </th>
+                <th scope="col" class="px-4 py-3 text-right">
+                  Days on sale since
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {listings.map((l) => (
+                <tr class="border-b border-line align-top last:border-0">
+                  <th scope="row" class="px-4 py-3 font-semibold">
+                    <a href={paths.product(l.product.id)}>{l.product.data.name}</a>
+                    <div class="mt-1 flex flex-wrap gap-1 font-normal">
+                      {l.hazards.slice(0, 2).map((h) => (
+                        <HazardBadge hazard={h} />
+                      ))}
+                    </div>
+                  </th>
+                  <td class="px-3 py-3">
+                    <a href={l.data.url} rel="nofollow noopener noreferrer">
+                      {l.nativeId}
+                    </a>
+                  </td>
+                  <td class="px-3 py-3">
+                    {l.data.sold_by === 'marketplace' ? m.data.name : l.seller ? <a href={paths.seller(l.seller.id)}>{l.seller.data.name}</a> : '—'}
+                  </td>
+                  <td class="px-3 py-3">
+                    <StatusPill status={l.metrics.status} />
+                  </td>
+                  <td class="px-3 py-3">{l.firstReported ? formatDate(l.firstReported) : '—'}</td>
+                  <td class="px-4 py-3 text-right font-bold tabular-nums">
+                    {l.metrics.daysOnSaleSinceReported !== undefined ? (
+                      <span class="text-alert" data-days-since={l.firstReported}>
+                        {l.metrics.daysOnSaleSinceReported}
+                      </span>
+                    ) : l.metrics.daysToRemoval !== undefined ? (
+                      <span class="font-normal">removed after {l.metrics.daysToRemoval}</span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+  </section>
+
+  {
+    m.sellers.length > 0 && (
+      <section aria-labelledby="sellers" class="mt-14">
+        <h2 id="sellers" class="display text-2xl font-bold">
+          Sellers
+        </h2>
+        <ul class="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {m.sellers.map((sel) => (
+            <li class="card p-3">
+              <a href={paths.seller(sel.id)} class="font-semibold">
+                {sel.data.name}
+              </a>
+              <span class="text-sm text-muted"> · {plural(sel.products.length, 'product')}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  <section aria-labelledby="report" class="mt-14 max-w-3xl">
+    <h2 id="report" class="display text-2xl font-bold">Reporting a safety problem on {m.data.name}</h2>
+    <div class="mt-3">
+      <Callout>
+        {m.data.report_safety ? <p>{m.data.report_safety.how}</p> : <p>We have not yet recorded the best way to report a safety problem to {m.data.name}.</p>}
+        {m.data.report_safety?.url && (
+          <p>
+            <a href={m.data.report_safety.url}>{m.data.name}’s reporting page</a>
+          </p>
+        )}
+        <p>
+          Always report it to Trading Standards as well: <a href={paths.guide('report-it')}>how to report it</a>.
+        </p>
+      </Callout>
+    </div>
+  </section>
+
+  {
+    m.responses.length > 0 && (
+      <div class="mt-14">
+        <ResponseBox responses={m.responses} />
+      </div>
+    )
+  }
+</Base>

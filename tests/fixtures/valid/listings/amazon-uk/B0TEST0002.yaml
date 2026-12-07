@@ -1,0 +1,8 @@
+product: example-travel-adaptor
+url: https://www.amazon.co.uk/dp/B0TEST0002
+title_as_listed: EU to UK Adaptor Plug 2 Pack
+sold_by: marketplace
+fulfilled_by: marketplace
+checks:
+  - { date: 2026-09-10, status: live, price_gbp: 6.99 }
+  - { date: 2026-09-20, status: removed }

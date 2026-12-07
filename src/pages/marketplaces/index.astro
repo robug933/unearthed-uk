@@ -1,0 +1,41 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import Scoreboard from '../../components/Scoreboard.astro';
+import { getModel } from '../../lib/site-data';
+import { paths } from '../../lib/links';
+
+const model = await getModel();
+const without = model.marketplaces.filter((m) => m.stats.listings === 0);
+---
+
+<Base title="Marketplaces">
+  <PageHeader
+    eyebrow="Marketplaces"
+    title="Marketplace scoreboard"
+    lede="How many dangerous listings we have documented on each marketplace, how many are still on sale after being reported, and how each one responds to safety reports."
+  />
+  <Scoreboard marketplaces={model.marketplaces} />
+  <p class="mt-3 text-sm text-muted">
+    “Still on sale after report” counts listings seen live at their most recent check after a buyer reported them to the marketplace or Trading Standards. “Median
+    days to removal” uses the date the removal was first seen, so it is an upper bound. <a href={paths.about('methodology')}>Methodology</a>.
+  </p>
+  {
+    without.length > 0 && (
+      <section class="mt-12" aria-labelledby="no-reports">
+        <h2 id="no-reports" class="display text-2xl font-bold">
+          No published reports yet
+        </h2>
+        <ul class="mt-4 flex flex-wrap gap-2">
+          {without.map((m) => (
+            <li>
+              <a href={paths.marketplace(m.id)} class="card inline-block px-3 py-1.5 text-ink no-underline hover:bg-sunken">
+                {m.data.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+</Base>

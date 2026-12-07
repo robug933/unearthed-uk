@@ -1,0 +1,65 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import Callout from '../../components/Callout.astro';
+import { paths } from '../../lib/links';
+---
+
+<Prose eyebrow="Guides" title="Own one?" lede="If you have a product listed on Unearthed, or one that fails the checks, here is what to do.">
+  <Callout tone="danger" title="Stop using it now">
+    <p>Unplug it and don’t use it again, even “just for now”. A fault inside can make a product with no earth live without warning.</p>
+  </Callout>
+
+  <h2>1. Keep it as evidence</h2>
+  <p>
+    Don’t throw it away, sell it or give it away. Keep the product, its box and paperwork, and your order confirmation. Trading Standards may want to examine it,
+    and the seller may ask for it back for a refund. Store it where nobody will plug it in, ideally with a note taped to the plug.
+  </p>
+
+  <h2>2. Get your money back</h2>
+  <p>
+    Under the <a href="https://www.legislation.gov.uk/ukpga/2015/15">Consumer Rights Act 2015</a>, goods must be of satisfactory quality, and safety is part of
+    that. A product that was dangerous when it arrived was never of satisfactory quality.
+  </p>
+  <ul>
+    <li><strong>Within 30 days of delivery</strong> you can reject it for a full refund.</li>
+    <li>
+      <strong>After 30 days</strong>, the seller can offer one repair or replacement first. A replacement of the same dangerous design doesn’t fix anything, so say
+      so and ask for a refund.
+    </li>
+    <li>
+      Your claim is against the <strong>trader who sold it</strong>. On a marketplace, that is usually the third-party seller named as “Sold by”, not the
+      marketplace itself. Ask through the marketplace’s messaging system so there is a record.
+    </li>
+  </ul>
+  <p>If the seller won’t refund you:</p>
+  <ul>
+    <li>
+      Use the marketplace’s buyer protection, such as Amazon’s A-to-z Guarantee or eBay’s Money Back Guarantee. Say clearly that the product is unsafe.
+    </li>
+    <li>
+      If you paid by <strong>debit or credit card</strong>, ask your bank for a <strong>chargeback</strong>. If you paid by credit card and the item cost over £100 (up to £30,000),
+      you can also claim under <strong>section 75</strong> of the Consumer Credit Act 1974.
+    </li>
+    <li>If you paid with PayPal, open a dispute through PayPal.</li>
+  </ul>
+  <p>Keep a copy of every message and reply. Screenshots of refusals are useful evidence too.</p>
+
+  <h2>3. Report it</h2>
+  <p>
+    Report it to the marketplace and to Trading Standards, and ask for a reference number. <a href={paths.guide('report-it')}>How to report it</a>.
+  </p>
+
+  <h2>4. Add your evidence</h2>
+  <p>
+    If the product is already on Unearthed, adding your purchase helps show the problem is not a one-off, and can move it to “corroborated”. If it isn’t listed
+    yet, yours could be the first report. <a href={paths.guide('submit')}>Submit evidence</a>.
+  </p>
+
+  <h2>Getting rid of it later</h2>
+  <p>
+    Once you no longer need it as evidence, take it to a household waste recycling centre for electrical items. Cut the flex off first so nobody can use it, and
+    don’t give it to a charity shop or sell it.
+  </p>
+
+  <p class="text-sm text-muted">This is general information about consumer rights in the UK, not legal advice.</p>
+</Prose>

@@ -1,0 +1,15 @@
+name: eBay UK
+type: marketplace
+country: GB
+homepage: https://www.ebay.co.uk/
+domains: [ebay.co.uk]
+short_link_domains: [ebay.us]
+listing_id:
+  label: item number
+  pattern: '^\d{9,15}$'
+  url_patterns:
+    - '/itm/(?:[^/?#]+/)?(?<id>\d{9,15})(?:[/?#]|$)'
+    - '[?&]item=(?<id>\d{9,15})'
+  canonical_url: https://www.ebay.co.uk/itm/{id}
+report_safety:
+  how: Use "Report this item" on the listing page and choose the product safety option. Keep screenshots of every reply.

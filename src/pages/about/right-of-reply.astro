@@ -1,0 +1,43 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { paths } from '../../lib/links';
+import { newIssueUrl, SITE } from '../../lib/site';
+
+const replyUrl = newIssueUrl('right-of-reply.yml');
+---
+
+<Prose
+  eyebrow="About"
+  title="Right of reply"
+  lede="If you are a seller, manufacturer, importer or marketplace named on Unearthed, you can respond. Your response is published in full next to the report."
+>
+  <h2>How to respond</h2>
+  {
+    replyUrl ? (
+      <p>
+        Use the <a href={replyUrl}>right-of-reply form</a>.{SITE.contactEmail && <> Or email <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a>.</>}
+      </p>
+    ) : SITE.contactEmail ? (
+      <p>
+        Email <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a>.
+      </p>
+    ) : (
+      <p>A response form will be available here shortly.</p>
+    )
+  }
+  <p>Please include:</p>
+  <ul>
+    <li>which product or listing you are responding about (a link to the page is enough);</li>
+    <li>who you are and your connection to it;</li>
+    <li>your response, as you want it published.</li>
+  </ul>
+
+  <h2>What we do with it</h2>
+  <ul>
+    <li>We publish your response <strong>in full and unedited</strong> next to the report, usually within a few days.</li>
+    <li>If you can show it comes from you (for example from the email address on your seller profile), we mark the sender as verified.</li>
+    <li>If you show that something we published is wrong, we correct it and log the correction publicly. See <a href={paths.about('corrections')}>corrections</a>.</li>
+    <li>If you have removed the listing, recalled the product or refunded buyers, tell us and we will record it.</li>
+  </ul>
+  <p>We won’t publish personal attacks, other people’s personal information, or anything unlawful, and will tell you if we need to leave anything out.</p>
+</Prose>

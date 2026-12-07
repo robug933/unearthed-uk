@@ -1,0 +1,47 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import HazardBadge from '../../components/HazardBadge.astro';
+import { getModel } from '../../lib/site-data';
+import { SEVERITIES } from '../../lib/schema';
+import { SEVERITY_EXPLAINED, SEVERITY_LABEL, plural } from '../../lib/format';
+import { paths } from '../../lib/links';
+
+const model = await getModel();
+---
+
+<Base title="Hazards">
+  <PageHeader
+    eyebrow="Hazards"
+    title="What we look for"
+    lede="Every finding on Unearthed uses one of these hazard codes. Each page explains the danger, how to check for it safely with the product unplugged, and the law that applies."
+  />
+  {
+    SEVERITIES.map((sev) => (
+      <section class="mb-12" aria-labelledby={`sev-${sev}`}>
+        <h2 id={`sev-${sev}`} class="display text-2xl font-bold">
+          {SEVERITY_LABEL[sev]}
+        </h2>
+        <p class="mt-1 text-muted">{SEVERITY_EXPLAINED[sev]}</p>
+        <ul class="mt-4 grid gap-3 md:grid-cols-2">
+          {model.hazards
+            .filter((h) => h.data.severity === sev)
+            .map((h) => (
+              <li class="card flex flex-col gap-2 p-4">
+                <div>
+                  <HazardBadge hazard={h} size="md" />
+                </div>
+                <p class="text-[0.97rem]">{h.data.summary}</p>
+                <p class="mt-auto text-sm">
+                  <a href={paths.hazard(h.id)} class="font-semibold">
+                    How to check
+                  </a>
+                  {h.products.length > 0 && <span class="text-muted"> · found in {plural(h.products.length, 'product')}</span>}
+                </p>
+              </li>
+            ))}
+        </ul>
+      </section>
+    ))
+  }
+</Base>

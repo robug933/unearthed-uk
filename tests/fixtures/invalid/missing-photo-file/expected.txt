@@ -1,0 +1,1 @@
+photos: file photos/02-continuity-missing.jpg does not exist

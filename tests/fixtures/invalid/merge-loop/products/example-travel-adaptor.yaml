@@ -1,0 +1,4 @@
+name: EU-to-UK travel adaptor with no fuse
+category: adaptor
+summary: A plug-in adaptor that lets two-pin European plugs be used in UK sockets.
+merged_into: example-old-duplicate

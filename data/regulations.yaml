@@ -1,0 +1,105 @@
+# Laws and standards referred to by hazards. Maintainers only.
+# Plain-English summaries, written carefully. They are not legal advice. Link to the official text.
+# Checked December 2026.
+
+- id: eesr-2016
+  title: The Electrical Equipment (Safety) Regulations 2016
+  short_title: Electrical Equipment (Safety) Regulations 2016
+  kind: legislation
+  jurisdiction: Great Britain (Northern Ireland follows the EU Low Voltage Directive)
+  url: https://www.legislation.gov.uk/uksi/2016/1101
+  summary: >-
+    Covers mains electrical equipment (50 to 1000 volts AC). It may only be supplied if it is safe
+    and built to good engineering practice, including protection against electric shock. Manufacturers
+    must assess conformity and apply the UKCA or CE mark. Importers must put their name and postal
+    address on the product (or, if that is not possible, its packaging or paperwork) and must not
+    supply equipment they believe is unsafe. Distributors must check the marking and paperwork are
+    present, and must not supply equipment they know or suspect does not comply.
+
+- id: plugs-sockets-1994
+  title: The Plugs and Sockets etc. (Safety) Regulations 1994
+  short_title: Plugs and Sockets Regulations 1994
+  kind: legislation
+  jurisdiction: United Kingdom
+  url: https://www.legislation.gov.uk/uksi/1994/1768
+  summary: >-
+    Domestic electrical appliances supplied in the UK must be fitted with a standard UK plug that
+    meets BS 1363 and is approved, with a correctly rated BS 1362 fuse. A non-UK plug is only allowed
+    if it is enclosed in an approved conversion plug. Plugs, sockets and adaptors are covered too.
+
+- id: gpsr-2005
+  title: The General Product Safety Regulations 2005
+  short_title: General Product Safety Regulations 2005
+  kind: legislation
+  jurisdiction: Great Britain (Northern Ireland now follows the EU General Product Safety Regulation 2023/988)
+  url: https://www.legislation.gov.uk/uksi/2005/1803
+  summary: >-
+    Producers must only place safe products on the market. Distributors must act with due care to
+    help ensure that, and must not supply products they know or should have known are dangerous.
+    Trading Standards can require dangerous products to be withdrawn or recalled.
+
+- id: cra-2015
+  title: Consumer Rights Act 2015
+  short_title: Consumer Rights Act 2015
+  kind: legislation
+  jurisdiction: United Kingdom
+  url: https://www.legislation.gov.uk/ukpga/2015/15
+  summary: >-
+    Goods bought from a trader must be of satisfactory quality (which includes safety), fit for
+    purpose and as described. For 30 days after delivery you can reject faulty goods for a full
+    refund. Your claim is against the trader who sold the goods, which on a marketplace is usually
+    the third-party seller, not the marketplace.
+
+- id: dmcc-2024
+  title: Digital Markets, Competition and Consumers Act 2024
+  short_title: DMCC Act 2024
+  kind: legislation
+  jurisdiction: United Kingdom
+  url: https://www.legislation.gov.uk/ukpga/2024/13
+  summary: >-
+    Part 4 bans unfair commercial practices, including misleading actions and misleading omissions,
+    such as false claims that a product is certified, tested or safe. It replaced the Consumer
+    Protection from Unfair Trading Regulations 2008 in April 2025.
+
+- id: pram-2025
+  title: Product Regulation and Metrology Act 2025
+  short_title: PRaM Act 2025
+  kind: legislation
+  jurisdiction: United Kingdom
+  url: https://www.legislation.gov.uk/ukpga/2025/20
+  summary: >-
+    A framework Act that lets the government make new product safety rules by regulations,
+    including duties on online marketplaces to stop unsafe products reaching UK buyers. As of
+    December 2026 the government has consulted on those marketplace duties but the regulations are
+    not yet in force.
+
+- id: bs-1363
+  title: BS 1363 — 13 A plugs, socket-outlets, adaptors and connection units
+  short_title: BS 1363
+  kind: standard
+  jurisdiction: United Kingdom
+  summary: >-
+    The British Standard for UK three-pin plugs. Among other things, the live and neutral pins must
+    have insulating sleeves, the plug must hold a BS 1362 fuse, and the earth pin is solid metal. A
+    plastic (insulated) earth pin is only allowed on plugs for double-insulated (Class II) appliances,
+    which do not need an earth.
+
+- id: bs-1362
+  title: BS 1362 — cartridge fuses for BS 1363 plugs
+  short_title: BS 1362
+  kind: standard
+  jurisdiction: United Kingdom
+  summary: >-
+    The standard for the fuse inside a UK plug. The fuse protects the flex: low-power appliances
+    with thin flex, such as lamps, are normally fitted with a 3 A fuse, not 13 A.
+
+- id: bs-en-60598
+  title: BS EN IEC 60598 — Luminaires
+  short_title: BS EN 60598
+  kind: standard
+  jurisdiction: United Kingdom and EU
+  summary: >-
+    The safety standard for lamps and light fittings. A Class I luminaire (one that relies on an
+    earth for shock protection) must have its accessible metal parts reliably connected to the
+    earth terminal. The standard also requires cord anchorage, so a pull on the flex does not strain
+    the terminals, and smooth, bushed cable entries, so the flex cannot be cut by sharp metal edges.

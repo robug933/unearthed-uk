@@ -1,6 +1,6 @@
 # Unearthed: public evidence site for dangerous electricals sold online in the UK
 
-> **Status (2026-12-07):** plan approved. Phase 1 not started yet; only the dev container exists. Build inside the dev container.
+> **Status (2026-12-07):** phase 1 built (not yet committed). The site, validator, scaffolder, tests and workflows all work; the three lamps are drafts waiting for real ASINs, sellers, photos and Amazon's replies. Next: fill in the lamp data, then decide the GitHub home (phase 2).
 
 ## Context
 

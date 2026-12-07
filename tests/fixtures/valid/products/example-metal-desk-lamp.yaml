@@ -1,0 +1,7 @@
+name: Black metal desk lamp sold as "X100"
+category: lamp
+summary: An adjustable black metal desk lamp with a UK plug. The metal base, arm and shade can all be touched.
+identifiers:
+  model_codes: [X100]
+  brands: [Examplux, Lumexample]
+hero_photo: { report: 2026-10-01-test1, file: 01-as-delivered.jpg }

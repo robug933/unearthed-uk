@@ -1,0 +1,12 @@
+name: Debenhams
+type: marketplace
+country: GB
+homepage: https://www.debenhams.com/
+domains: [debenhams.com]
+listing_id:
+  label: product code
+  pattern: '^[a-z0-9-]{6,30}$'
+  case: lower
+  url_patterns:
+    - '/product/[^/?#]*?_(?<id>[a-z0-9-]{6,30})(?:[/?#]|$)'
+notes: Debenhams now runs as an online marketplace. URL patterns not yet checked against a real reported listing.

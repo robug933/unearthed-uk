@@ -1,0 +1,45 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { paths } from '../../lib/links';
+---
+
+<Prose
+  eyebrow="About"
+  title="About Unearthed"
+  lede="Unearthed is an independent, volunteer-run record of dangerous electrical products sold to UK buyers through online marketplaces."
+>
+  <h2>Why it exists</h2>
+  <p>
+    Cheap electrical products bought online regularly fail basic safety checks. Metal lamps with nothing connected to the earth pin are a common example. When
+    buyers report them, marketplaces often reply that they are only a platform and the seller is responsible, and the listing stays up.
+  </p>
+  <p>
+    Marketplaces do remove listings when credible, organised evidence is made public. Unearthed puts that evidence in one place: what was bought, from which
+    listing and seller, what is wrong with it, who was told, what they said, and how long it stayed on sale afterwards.
+  </p>
+  <p>
+    The law is catching up. The <a href="https://www.legislation.gov.uk/ukpga/2025/20">Product Regulation and Metrology Act 2025</a> lets the government put
+    safety duties on online marketplaces, but as of December 2026 those duties are not yet in force. A clear public record helps campaigners, journalists, MPs and
+    regulators see the scale of the problem.
+  </p>
+
+  <h2>Principles</h2>
+  <ul>
+    <li><strong>Credibility first.</strong> We report facts and let readers draw conclusions. See the <a href={`${paths.guide('evidence-standard')}#style`}>style guide</a>.</li>
+    <li><strong>Every claim is tied to evidence on the page.</strong> Findings without photos are not published.</li>
+    <li><strong>Right of reply.</strong> Sellers and marketplaces can respond, and their response is published in full. Mistakes are corrected in public.</li>
+    <li><strong>Privacy by default.</strong> No tracking. Photo metadata is stripped. Contributors can stay anonymous.</li>
+    <li><strong>Safe testing only.</strong> We only publish checks done with the product unplugged.</li>
+    <li><strong>Open data.</strong> Everything is available as JSON and CSV under CC BY 4.0.</li>
+  </ul>
+
+  <h2>More</h2>
+  <ul>
+    <li><a href={paths.about('methodology')}>Methodology</a></li>
+    <li><a href={paths.about('right-of-reply')}>Right of reply</a></li>
+    <li><a href={paths.about('corrections')}>Corrections</a></li>
+    <li><a href={paths.about('privacy')}>Privacy</a></li>
+    <li><a href={paths.about('legal')}>Legal</a></li>
+    <li><a href={paths.about('data')}>Open data and API</a></li>
+  </ul>
+</Prose>

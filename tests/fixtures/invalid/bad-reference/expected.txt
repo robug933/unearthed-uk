@@ -1,0 +1,1 @@
+no product file products/no-such-product.yaml

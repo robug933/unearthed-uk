@@ -1,0 +1,18 @@
+---
+// The earth symbol with its top broken off: a missing earth connection.
+interface Props {
+  class?: string;
+}
+const { class: cls } = Astro.props;
+---
+
+<svg viewBox="0 0 32 32" class={cls} aria-hidden="true" focusable="false">
+  <rect width="32" height="32" rx="4" fill="#ffcc00"></rect>
+  <g stroke="#151515" stroke-width="3" stroke-linecap="square" fill="none">
+    <path d="M16 5v4"></path>
+    <path d="M16 12.5v4.5"></path>
+    <path d="M7 17h18"></path>
+    <path d="M10 21.5h12"></path>
+    <path d="M13 26h6"></path>
+  </g>
+</svg>

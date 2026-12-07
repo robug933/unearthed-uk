@@ -1,0 +1,79 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import Callout from '../../components/Callout.astro';
+import { paths } from '../../lib/links';
+import { newIssueUrl, SITE } from '../../lib/site';
+
+const formUrl = newIssueUrl('submit-evidence.yml');
+---
+
+<Prose
+  eyebrow="Guides"
+  title="Submit evidence"
+  lede="Bought a dangerous electrical product online? Your photos and the marketplace’s replies can help get it taken off sale."
+>
+  <h2>Before you start</h2>
+  <ul>
+    <li>Do the <a href={paths.guide('check-your-product')}>unplugged checks</a> and take the photos.</li>
+    <li>Have the listing link, the seller’s name (“Sold by”) and your order date and price to hand.</li>
+    <li>Gather screenshots of what the seller and marketplace said when you reported it.</li>
+    <li>Read the <a href={paths.guide('evidence-standard')}>evidence standard</a>. It’s short.</li>
+  </ul>
+
+  <Callout tone="warning" title="Submissions are public">
+    <p>
+      Evidence is submitted through GitHub, a public website. Your GitHub username and everything you upload can be seen by anyone, before and after it is
+      published. You can still be credited on Unearthed as “anonymous”.
+    </p>
+    <p>
+      Before uploading, hide your name, address, phone number, email and full order number in screenshots. We strip location data from photos automatically, but
+      check nothing in the picture itself gives away where you live. See <a href={paths.about('privacy')}>privacy</a>.
+    </p>
+  </Callout>
+
+  <h2>The easy way: fill in a form</h2>
+  {
+    formUrl ? (
+      <p>
+        <a href={formUrl} class="btn btn-primary">
+          Open the evidence form
+        </a>
+      </p>
+    ) : (
+      <p>
+        <strong>Coming soon.</strong> The form will open as soon as the project moves to GitHub. Until then, please use the method below or ask someone technical to
+        help.
+      </p>
+    )
+  }
+  <p>
+    You’ll need a free GitHub account. The form asks for the listing link, what’s wrong, your photos (drag and drop) and what the retailer said. A maintainer
+    checks it, turns it into a report and publishes it.
+  </p>
+
+  <h2>For technical users: a pull request</h2>
+  <p>The data is plain YAML and Markdown files in the repository. A scaffolder creates the files for you:</p>
+  <pre><code>{`git clone ${SITE.repoUrl ?? '<repository URL>'}
+cd unearthed
+npm install
+npm run new:report          # asks for the listing URL and creates the files
+# copy your photos into the new photos/ folder, then:
+npm run images:normalise -- data/reports/<year>/<report>/photos
+npm run validate
+npm run dev                 # preview at http://localhost:4321`}</code></pre>
+  <p>Then open a pull request. The template has a short checklist. CONTRIBUTING.md in the repository has the details.</p>
+
+  <h2>What happens next</h2>
+  <ol>
+    <li>A maintainer checks your photos against each finding and asks questions if anything is unclear.</li>
+    <li>When the evidence meets the <a href={paths.guide('evidence-standard')}>standard</a>, it is marked “reviewed” and published.</li>
+    <li>The listing is checked regularly. The “on sale” counter runs until it is removed.</li>
+    <li>The seller and marketplace can publish a <a href={paths.about('right-of-reply')}>response</a> next to your report.</li>
+  </ol>
+
+  <h2>Licence</h2>
+  <p>
+    By submitting, you confirm the photos are your own and agree to publish them, and your account, under{' '}
+    <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, so campaigners, journalists and regulators can reuse them.
+  </p>
+</Prose>

@@ -1,0 +1,219 @@
+# Contributing to Unearthed
+
+Thank you. Unearthed only works if the evidence is solid, so this guide is mostly about what
+good evidence looks like. The technical part is at the end.
+
+- [Safety first](#safety-first)
+- [Evidence standard](#evidence-standard)
+- [Style guide](#style-guide)
+- [Adding a report](#adding-a-report)
+- [The data files](#the-data-files)
+- [Updating a listing's status](#updating-a-listings-status)
+- [For maintainers](#for-maintainers)
+- [Development](#development)
+
+## Safety first
+
+- **Every check is done with the product unplugged.** We never publish evidence from live
+  testing.
+- Don't take a product apart beyond the plug top (if it has a screw on its face) and covers
+  meant to be opened by the user. Don't cut open moulded plugs.
+- If a product is scorched, melted or smells of burning, don't use it again.
+
+## Evidence standard
+
+1. **Every finding links to the photos that prove it.** Findings without photos are not
+   published; `npm run validate` enforces this.
+2. **Only your own photos**, of a product you bought, from the listing you name.
+3. **Facts, not conclusions.** Describe what you saw and measured.
+4. **Everything you say must be true**, and you must be willing to stand by it.
+
+### Photos each finding needs
+
+| Hazard code | Photos |
+|---|---|
+| `no-earth-connection` | The plug opened, showing the empty earth terminal, and/or the meter reading open circuit with one probe on the earth pin and one on bare metal (both visible in the shot). Plus the rating label. |
+| `earth-continuity-fail` | A meter reading for each metal part that fails, probes visible. |
+| `insulated-earth-pin-on-class-i` | The plug face close up, the metal body, and the rating label. |
+| `fuse-missing-or-wrong` | The fuse in place with its rating readable (or the empty holder). |
+| `pin-sleeves-missing` / `plug-not-bs1363` | The plug from the side and the face, showing pins and markings. |
+| `missing-trader-markings` | Every label, all sides of the box, and the instructions. |
+| `listing-misleading` | A dated screenshot of the claim, plus an archive.org link in the listing's `checks`. |
+
+Always include: the product as delivered, its rating label, and a screenshot of the listing.
+
+### Photo rules
+
+- JPEG or PNG, sharp and well lit, with text readable.
+- Run `npm run images:normalise -- <photos folder>` before committing. It rotates photos
+  upright, resizes them to at most 2000px, and **removes all metadata, including GPS
+  location**. CI fails if any photo still has metadata or is over 1 MB.
+- Don't edit or filter photos. Blurring personal details is fine.
+- File names: lower case, digits and hyphens, numbered in a sensible order, e.g.
+  `01-as-delivered.jpg`, `03-plug-opened.jpg`.
+
+### Screenshots of replies (redaction)
+
+- Keep: the date, the company's name and its reply in full, the seller name, product title and price.
+- Hide: your name, address, phone number, email, and all but the last four characters of order numbers.
+- Also type the reply out word for word in the report's `actions[].quote`.
+
+## Style guide
+
+Write like a careful consumer journalist. Measured writing persuades marketplaces, regulators
+and journalists. Angry writing gives them a reason to dismiss it.
+
+| Write | Not |
+|---|---|
+| "The earth terminal in the plug has no wire attached." | "There's no earth, it's a death trap." |
+| "The meter showed open circuit between the earth pin and the base." | "The earth doesn't work." |
+| "The listing describes it as 'CE certified'." | "They lied about the CE mark." |
+| "Amazon replied: '…'" (in full) | "Amazon couldn't care less." |
+
+- Never use: scam, fraud, criminal, illegal, fake, deliberate, or anything that guesses at motive.
+- Don't say a product "will" hurt someone. Describe the defect; the hazard page explains the risk.
+- Quote replies word for word. Don't paraphrase.
+- Say what you don't know.
+- Product names are neutral descriptions: `Black metal desk lamp sold as "T1004"`.
+
+## Adding a report
+
+You can submit through the evidence form on GitHub (no code needed), or with a pull request:
+
+```sh
+npm install
+npm run new:report
+```
+
+The scaffolder asks for the listing URL, works out the marketplace and listing ID, and reuses
+the existing listing, seller and product if they are already recorded. It creates:
+
+```
+data/reports/<year>/<YYYY-MM-DD-xxxx>/report.md   your report
+data/reports/<year>/<YYYY-MM-DD-xxxx>/photos/      put your photos here
+data/listings/<marketplace>/<listing-id>.yaml      if the listing is new
+data/sellers/<marketplace>/<seller-id>.yaml        if the seller is new
+data/products/<slug>.yaml                          if the product is new
+```
+
+Then:
+
+1. Copy your photos into `photos/` and run `npm run images:normalise -- <that folder>`.
+2. In `report.md`, list each photo with a caption, describe each finding and link its photos,
+   add each report you made under `actions`, and write your account in the body.
+3. `npm run validate`, then `npm run dev` and look at the product page.
+4. Open a pull request. Leave `verification: pending`; a maintainer sets it at review.
+
+Same product, different listing? If you bought the same design from a different listing,
+marketplace or brand, point your new listing's `product:` at the existing product. That is how
+one product collects listings from across marketplaces.
+
+## The data files
+
+The Zod schemas in [`src/lib/schema.ts`](src/lib/schema.ts) are the definitive reference. Each
+is also published as JSON Schema on the site at `/schema/<name>.json`. In short:
+
+**Listing** `data/listings/amazon-uk/B0ABCDEFGH.yaml` (the file name is the marketplace's own
+listing ID, so each listing has exactly one file)
+
+```yaml
+product: t1004-metal-lamp
+url: https://www.amazon.co.uk/dp/B0ABCDEFGH
+title_as_listed: Desk Lamp Black Metal Adjustable Reading Light UK Plug
+seller: amazon-uk/A1B2C3D4E5F6G7     # sellers/amazon-uk/A1B2C3D4E5F6G7.yaml
+sold_by: third-party                 # or: marketplace
+fulfilled_by: marketplace            # "Fulfilled by Amazon"; or: seller, unknown
+checks:                              # sightings, oldest first
+  - { date: 2026-12-01, status: live, price_gbp: 19.99, archive_url: https://web.archive.org/web/… }
+```
+
+**Report** `data/reports/2026/2026-12-07-ab12/report.md`
+
+```yaml
+---
+listing: amazon-uk/B0ABCDEFGH
+purchased: 2026-11-20
+price_gbp: 19.99
+markings: [CE]                       # CE, UKCA, UKNI, none
+submitted: 2026-12-07
+submitted_by: anonymous
+verification: pending                # maintainers: reviewed | corroborated | official
+photos:
+  - { file: 03-plug-opened.jpg, caption: The plug opened. Nothing is connected to the earth terminal., kind: plug }
+findings:
+  - hazard: no-earth-connection      # a code from data/hazards.yaml
+    description: The plug's earth terminal has no wire attached.
+    photos: [03-plug-opened.jpg]
+actions:
+  - date: 2026-11-25
+    to: marketplace                  # seller, trading-standards, manufacturer, other
+    organisation: Amazon UK customer service
+    outcome: declined                # ignored, acknowledged, refunded, listing-removed, pending, other
+    quote: Their reply, word for word.
+---
+
+Your account, in your own words.
+```
+
+**Product** `data/products/<slug>.yaml`: `name`, `category`, `summary`, `identifiers`
+(`model_codes`, `brands`, `eans`), optional `hero_photo`, and `merged_into` for duplicates.
+
+**Seller** `data/sellers/<marketplace>/<seller-id>.yaml`: `name`, `marketplace_seller_id`,
+`business_name`, `business_address` (as shown on the marketplace profile), `same_as` links to
+the same business on other marketplaces.
+
+**Marketplace** `data/marketplaces/<id>.yaml`: includes the rules for reading listing IDs from
+URLs (`domains`, `listing_id.url_patterns`). Adding a marketplace needs no code change.
+
+**Maintainers only:** `data/hazards.yaml`, `data/regulations.yaml`, `data/responses/*.md`
+(right of reply) and `data/corrections.yaml`.
+
+`draft: true` on a product, listing or report keeps it off the live site whatever its
+verification. The dev server shows drafts.
+
+## Updating a listing's status
+
+Add an entry to the listing's `checks` (newest last):
+
+```yaml
+  - { date: 2026-12-20, status: removed }      # live | unavailable | removed
+```
+
+`removed` means the listing page is gone. "Currently unavailable" is `unavailable`, which
+doesn't count as removed. Add an `archive_url` whenever you can.
+
+## For maintainers
+
+### Review checklist
+
+- [ ] Each finding is plainly shown by its photos. If unsure, ask for another photo.
+- [ ] Checks were unplugged; nothing dismantled beyond the plug and user covers.
+- [ ] Language follows the style guide. Edit or ask the contributor to.
+- [ ] Screenshots are redacted. Photos passed `validate` (no metadata).
+- [ ] Listing/product/seller are right; search for an existing product before accepting a new one.
+- [ ] Set `verification`:
+  - `reviewed`: evidence checked.
+  - `corroborated`: two or more independent buyers, or you reproduced it. Add a `verification_note`.
+  - `official`: recall, Trading Standards action, or removal citing safety. Add a `verification_note` with the source.
+
+### Merging duplicate products
+
+Set `merged_into: <surviving-slug>` on the duplicate and point its listings at the surviving
+product. The old page becomes a redirect.
+
+### Right of reply and corrections
+
+Publish responses unedited as `data/responses/<YYYY-MM-DD-who>.md`, with `about:` listing the
+products, listings, sellers or marketplaces concerned. Set `verified_sender: true` only when you
+have confirmed who sent it. Log every factual correction in `data/corrections.yaml`.
+
+Not legal advice: before naming small sellers at scale, consider a one-off check with a media
+lawyer.
+
+## Development
+
+See the [README](README.md) for commands. Before opening a pull request that changes code:
+
+```sh
+npm run check && npm test && npm run validate && npm run build
+```

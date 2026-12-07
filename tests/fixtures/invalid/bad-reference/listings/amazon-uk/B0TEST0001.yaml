@@ -1,0 +1,10 @@
+product: no-such-product
+url: https://www.amazon.co.uk/dp/B0TEST0001
+title_as_listed: Examplux Desk Lamp, Black Metal Adjustable Reading Light with UK Plug
+seller: amazon-uk/A1EXAMPLE0001
+sold_by: third-party
+fulfilled_by: marketplace
+checks:
+  - { date: 2026-10-01, status: live, price_gbp: 19.99 }
+  - { date: 2026-11-15, status: live, price_gbp: 17.99, archive_url: https://web.archive.org/web/20261115000000/https://www.amazon.co.uk/dp/B0TEST0001 }
+  - { date: 2026-11-28, status: live, price_gbp: 17.99 }

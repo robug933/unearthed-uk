@@ -1,0 +1,91 @@
+---
+import Base from '../../layouts/Base.astro';
+import HazardBadge from '../../components/HazardBadge.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import Callout from '../../components/Callout.astro';
+import { getModel } from '../../lib/site-data';
+import type { HazardView } from '../../lib/model';
+import { miniMarkdown } from '../../lib/md';
+import { SEVERITY_EXPLAINED, SEVERITY_LABEL } from '../../lib/format';
+import { paths } from '../../lib/links';
+
+export async function getStaticPaths() {
+  const model = await getModel();
+  return model.hazards.map((h) => ({ params: { code: h.id }, props: { h } }));
+}
+interface Props {
+  h: HazardView;
+}
+const { h } = Astro.props;
+---
+
+<Base title={h.data.title} description={h.data.summary}>
+  <article data-pagefind-body data-pagefind-meta="type:Hazard">
+    <header class="mb-8 max-w-3xl">
+      <p class="eyebrow mb-2"><a href={paths.hazards()} class="text-muted">Hazards</a> / {SEVERITY_LABEL[h.data.severity]}</p>
+      <h1 class="display text-4xl font-bold sm:text-5xl">{h.data.title}</h1>
+      <p class="mt-4 text-lg leading-relaxed">{h.data.summary}</p>
+      <p class="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
+        <HazardBadge hazard={h} link={false} />
+        {SEVERITY_EXPLAINED[h.data.severity]}
+      </p>
+    </header>
+
+    <div class="grid gap-10 lg:grid-cols-[1fr_20rem]">
+      <div class="space-y-10">
+        <section aria-labelledby="why">
+          <h2 id="why" class="display text-2xl font-bold">Why it’s dangerous</h2>
+          <div class="prose mt-3" set:html={miniMarkdown(h.data.why_dangerous)} />
+        </section>
+        <section aria-labelledby="check">
+          <h2 id="check" class="display text-2xl font-bold">How to check safely</h2>
+          <div class="mt-3 max-w-[68ch]">
+            <Callout tone="warning" title="Unplugged only">
+              <p>
+                Do every check with the product unplugged from the wall. Never test a product while it is connected to the mains, and don’t take it apart beyond the
+                plug top and covers meant to be opened.
+              </p>
+            </Callout>
+          </div>
+          <div class="prose mt-4" set:html={miniMarkdown(h.data.how_to_check)} />
+          <p class="mt-4 max-w-[68ch]">
+            Found this on something you bought? <a href={paths.guide('own-one')}>Stop using it</a>, <a href={paths.guide('report-it')}>report it</a>, and{' '}
+            <a href={paths.guide('submit')}>submit your evidence</a>.
+          </p>
+        </section>
+      </div>
+      {
+        h.regulations.length > 0 && (
+          <aside aria-labelledby="law" class="space-y-4">
+            <h2 id="law" class="display text-xl font-bold">
+              The law
+            </h2>
+            {h.regulations.map((r) => (
+              <div class="card p-4 text-sm">
+                <p class="font-bold">{r.data.url ? <a href={r.data.url}>{r.data.short_title}</a> : r.data.short_title}</p>
+                <p class="eyebrow mt-1 !text-[0.7rem]">{r.data.jurisdiction}</p>
+                <div class="mt-2 leading-relaxed" set:html={miniMarkdown(r.data.summary)} />
+              </div>
+            ))}
+            <p class="text-xs text-muted">Plain-English summaries, not legal advice.</p>
+          </aside>
+        )
+      }
+    </div>
+
+    {
+      h.products.length > 0 && (
+        <section class="mt-14" aria-labelledby="products">
+          <h2 id="products" class="display text-2xl font-bold">
+            Products with this hazard
+          </h2>
+          <div class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {h.products.map((p) => (
+              <ProductCard product={p} />
+            ))}
+          </div>
+        </section>
+      )
+    }
+  </article>
+</Base>

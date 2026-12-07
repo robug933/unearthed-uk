@@ -1,0 +1,11 @@
+name: Fruugo
+type: marketplace
+country: GB
+homepage: https://www.fruugo.co.uk/
+domains: [fruugo.co.uk]
+listing_id:
+  label: product and SKU ID
+  pattern: '^\d{5,12}-\d{5,12}$'
+  url_patterns:
+    - '/p-(?<id>\d{5,12}-\d{5,12})(?:[/?#]|$)'
+notes: URL patterns not yet checked against a real reported listing.

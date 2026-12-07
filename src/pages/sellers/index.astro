@@ -1,0 +1,33 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import { getModel } from '../../lib/site-data';
+import { paths } from '../../lib/links';
+import { plural } from '../../lib/format';
+
+const model = await getModel();
+const sellers = model.sellers.filter((s) => s.public).sort((a, b) => b.products.length - a.products.length || a.data.name.localeCompare(b.data.name));
+---
+
+<Base title="Sellers">
+  <PageHeader eyebrow="Sellers" title="Sellers" lede="Businesses named as the seller on listings with published reports, with the business details shown on their marketplace profile." />
+  {
+    sellers.length === 0 ? (
+      <p class="text-muted">No sellers have been named in published reports yet.</p>
+    ) : (
+      <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {sellers.map((s) => (
+          <li class="card p-4">
+            <a href={paths.seller(s.id)} class="text-lg font-bold">
+              {s.data.name}
+            </a>
+            <p class="text-sm text-muted">
+              {s.marketplace.data.name} · {plural(s.products.length, 'product')} · {plural(s.listings.length, 'listing')}
+            </p>
+            {s.data.business_name && <p class="mt-1 text-sm">{s.data.business_name}</p>}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+</Base>

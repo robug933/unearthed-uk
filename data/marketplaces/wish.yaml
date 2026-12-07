@@ -1,0 +1,13 @@
+name: Wish
+type: marketplace
+country: GB
+homepage: https://www.wish.com/
+domains: [wish.com]
+listing_id:
+  label: product ID
+  pattern: '^[a-f0-9]{24}$'
+  case: lower
+  url_patterns:
+    - '/(?:product|c)/(?<id>[a-f0-9]{24})(?:[/?#]|$)'
+    - '[?&]cid=(?<id>[a-f0-9]{24})'
+notes: URL patterns not yet checked against a real reported listing.

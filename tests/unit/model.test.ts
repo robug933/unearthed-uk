@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { buildModel } from '../../src/lib/model.ts';
+import { fixtureModel, parsedFixture, SEED, TODAY } from './helpers.ts';
+
+describe('model built from the fixture', async () => {
+  const m = await fixtureModel();
+
+  it('computes site-wide counters', () => {
+    expect(m.problems).toEqual([]);
+    expect(m.stats).toEqual({ products: 2, listings: 3, liveAfterReport: 2, marketplaces: 2, reports: 3, sellers: 2 });
+  });
+
+  it('groups listings from different marketplaces into one product', () => {
+    const lamp = m.byId.product.get('example-metal-desk-lamp')!;
+    expect(lamp.listings.map((l) => l.id).sort()).toEqual(['amazon-uk/B0TEST0001', 'ebay-uk/123456789012']);
+    expect(lamp.marketplaces.map((x) => x.id).sort()).toEqual(['amazon-uk', 'ebay-uk']);
+    expect(lamp.status).toBe('on-sale');
+    expect(lamp.onSaleSince).toBe('2026-09-25');
+    expect(lamp.daysOnSaleSinceReported).toBe(67);
+    expect(lamp.verification).toBe('corroborated');
+    expect(lamp.hazards[0]!.id).toBe('no-earth-connection');
+    expect(lamp.worstSeverity).toBe('critical');
+    expect(lamp.heroPhoto?.file).toBe('01-as-delivered.jpg');
+  });
+
+  it('dates "first reported" from reports to the marketplace or Trading Standards only', () => {
+    expect(m.byId.listing.get('amazon-uk/B0TEST0001')!.firstReported).toBe('2026-09-25');
+    expect(m.byId.listing.get('ebay-uk/123456789012')!.firstReported).toBe('2026-10-30');
+  });
+
+  it('builds marketplace scorecards', () => {
+    const amazon = m.byId.marketplace.get('amazon-uk')!;
+    expect(amazon.stats).toMatchObject({
+      products: 2,
+      listings: 2,
+      liveListings: 1,
+      liveAfterReport: 1,
+      removedListings: 1,
+      safetyReportsToMarketplace: 2,
+      refusedReports: 1,
+      medianDaysToRemoval: 11,
+    });
+    expect(amazon.quotes).toHaveLength(1);
+    expect(amazon.quotes[0]!.quote).toMatch(/third-party seller/);
+    expect(m.byId.marketplace.get('ebay-uk')!.stats.ignoredReports).toBe(1);
+    expect(m.byId.marketplace.get('temu')!.stats.listings).toBe(0);
+  });
+
+  it('turns merged products into redirects', () => {
+    expect(m.redirects).toEqual([{ from: 'example-old-duplicate', to: 'example-metal-desk-lamp' }]);
+    expect(m.byId.product.has('example-old-duplicate')).toBe(false);
+  });
+
+  it('links sellers across marketplaces and attaches right-of-reply and corrections', () => {
+    const s = m.byId.seller.get('amazon-uk/A1EXAMPLE0001')!;
+    expect(s.sameAs.map((x) => x.id)).toEqual(['ebay-uk/example-lamps-uk']);
+    expect(s.responses).toHaveLength(1);
+    const lamp = m.byId.product.get('example-metal-desk-lamp')!;
+    expect(lamp.responses).toHaveLength(1);
+    expect(lamp.corrections.map((c) => c.id)).toEqual(['2026-11-21-x100-price']);
+  });
+
+  it('orders the timeline by date', () => {
+    const t = m.byId.product.get('example-metal-desk-lamp')!.timeline;
+    expect(t.map((e) => e.date)).toEqual([...t.map((e) => e.date)].sort());
+    expect(t[0]).toMatchObject({ kind: 'purchased', date: '2026-09-20' });
+  });
+});
+
+describe('publishing rules', () => {
+  it('hides drafts and unreviewed reports unless showDrafts is on', async () => {
+    const seed = await parsedFixture(SEED);
+    const live = buildModel(seed, { showDrafts: false, today: TODAY });
+    expect(live.stats.products).toBe(0);
+    expect(live.products.every((p) => !p.public)).toBe(true);
+    const preview = buildModel(seed, { showDrafts: true, today: TODAY });
+    expect(preview.stats.products).toBe(3);
+  });
+
+  it('hides a pending report but keeps reviewed ones on the same product', async () => {
+    const parsed = await parsedFixture();
+    const reports = parsed.reports.map((r) => (r.id === '2026-11-02-test2' ? { ...r, data: { ...r.data, verification: 'pending' as const } } : r));
+    const m = buildModel({ ...parsed, reports }, { showDrafts: false, today: TODAY });
+    const lamp = m.byId.product.get('example-metal-desk-lamp')!;
+    expect(lamp.reports.map((r) => r.id)).toEqual(['2026-10-01-test1']);
+    expect(m.byId.listing.get('ebay-uk/123456789012')!.public).toBe(false);
+    expect(lamp.verification).toBe('reviewed');
+  });
+});

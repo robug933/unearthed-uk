@@ -1,0 +1,59 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { COLLECTIONS } from '../../lib/schema';
+import { apiSchemas } from '../../lib/api';
+import { url } from '../../lib/links';
+
+const endpoints: [string, string][] = [
+  ['stats', 'Site-wide totals.'],
+  ['products', 'Every published product, with status, hazards and counters.'],
+  ['products/<slug>', 'One product with its listings, reports, findings, actions and photo URLs.'],
+  ['listings', 'Every published listing, with its checks and metrics.'],
+  ['listing-index', 'A lookup from "<marketplace>:<listing id>" (e.g. amazon-uk:B0ABCDEFGH) to a product, for browser extensions and tools.'],
+  ['marketplaces', 'Every marketplace, its listing-URL rules and its scorecard.'],
+  ['sellers', 'Every seller named in a published report.'],
+  ['hazards', 'The hazard taxonomy and the regulations behind it.'],
+];
+---
+
+<Prose eyebrow="About" title="Open data and API" lede="Everything on Unearthed is available as static JSON and CSV, free to reuse under CC BY 4.0. Credit “Unearthed” and link back.">
+  <h2>Downloads</h2>
+  <ul>
+    <li><a href={url('downloads/unearthed.csv')}>unearthed.csv</a>: one row per listing, for spreadsheets.</li>
+    <li><a href={url('feed.xml')}>RSS feed</a> of new reports.</li>
+  </ul>
+
+  <h2>JSON API (v1)</h2>
+  <p>Static files, rebuilt whenever the data changes. No key, no rate limit beyond the host’s.</p>
+  <table>
+    <thead><tr><th>Endpoint</th><th>What it contains</th></tr></thead>
+    <tbody>
+      {
+        endpoints.map(([name, what]) => (
+          <tr>
+            <td>
+              {name.includes('<') ? <code>{url(`api/v1/${name}.json`)}</code> : <a href={url(`api/v1/${name}.json`)}><code>{url(`api/v1/${name}.json`)}</code></a>}
+            </td>
+            <td>{what}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  <p>Fields that may be absent are present with the value <code>null</code>. Dates are <code>YYYY-MM-DD</code>.</p>
+
+  <h2>JSON Schema</h2>
+  <p>API responses:</p>
+  <ul>
+    {Object.keys(apiSchemas).map((n) => <li><a href={url(`schema/api/${n}.json`)}>{n}</a></li>)}
+  </ul>
+  <p>Data files in the repository (the data contract):</p>
+  <ul>
+    {Object.entries(COLLECTIONS).map(([n, c]) => <li><a href={url(`schema/${n}.json`)}>{n}</a> <span class="text-muted">(data/{c.pattern})</span></li>)}
+  </ul>
+
+  <h2>Source</h2>
+  <p>
+    The YAML and Markdown files in the repository’s <code>data/</code> folder are the database. The site, API, CSV and feed are all generated from them.
+  </p>
+</Prose>

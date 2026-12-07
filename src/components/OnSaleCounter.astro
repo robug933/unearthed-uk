@@ -1,0 +1,38 @@
+---
+// "ON SALE: 37 days since first reported". The number is rendered at build time and kept
+// current in the browser by the script in Base.astro (data-days-since).
+import { formatDate } from '../lib/format';
+
+interface Props {
+  since: string;
+  days: number;
+  lastConfirmedLive?: string | undefined;
+  size?: 'lg' | 'sm';
+}
+const { since, days, lastConfirmedLive, size = 'lg' } = Astro.props;
+---
+
+{
+  size === 'lg' ? (
+    <div class="overflow-hidden rounded border-2 border-alert bg-alert-soft">
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3">
+        <span class="display rounded-sm bg-alert px-2 py-0.5 text-sm font-bold text-paper">On sale</span>
+        <span class="display text-4xl font-bold text-alert tabular-nums sm:text-5xl" data-days-since={since}>
+          {days.toLocaleString('en-GB')}
+        </span>
+        <span class="font-semibold text-alert">days since first reported</span>
+      </div>
+      <p class="border-t border-alert/30 px-4 py-2 text-sm">
+        First reported {formatDate(since)}.
+        {lastConfirmedLive && <> Last confirmed on sale {formatDate(lastConfirmedLive)}.</>}
+      </p>
+    </div>
+  ) : (
+    <span class="inline-flex items-center gap-1.5 rounded-sm bg-alert px-2 py-0.5 text-xs font-bold text-paper">
+      ON SALE
+      <span>
+        <span data-days-since={since}>{days.toLocaleString('en-GB')}</span> days after report
+      </span>
+    </span>
+  )
+}

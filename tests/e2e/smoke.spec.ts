@@ -1,0 +1,149 @@
+/**
+ * Smoke tests. Run against a build of the test fixture (tests/fixtures/valid), so the content
+ * is known. They check pages render, links work under the base path, and the JS bits behave.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { apiSchemas, type ApiName } from '../../src/lib/api.ts';
+
+function trackErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  return errors;
+}
+
+test('home shows counters, latest reports and the scoreboard', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('./');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Still on sale');
+  await expect(page.getByText('listings still on sale after being reported')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Marketplace scoreboard' }).getByRole('link', { name: 'Amazon UK' })).toBeVisible();
+  await page.getByRole('heading', { name: 'Latest reports' }).scrollIntoViewIfNeeded();
+  await page.getByRole('link', { name: /Black metal desk lamp/ }).first().click();
+  await expect(page).toHaveURL(/products\/example-metal-desk-lamp\/$/);
+  expect(errors).toEqual([]);
+});
+
+test('product page shows the evidence and the on-sale counter', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('products/example-metal-desk-lamp/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Black metal desk lamp/i);
+  await expect(page.getByText('days since first reported')).toBeVisible();
+  // The counter is updated in the browser, so it is at least the build-time value.
+  const days = Number(await page.locator('[data-days-since]').first().textContent());
+  expect(days).toBeGreaterThanOrEqual(67);
+  await expect(page.getByRole('heading', { name: 'Seen on' })).toBeVisible();
+  await expect(page.getByText(/As this item is sold by a third-party seller/).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Right of reply' })).toBeVisible();
+
+  // Zoomable gallery.
+  await page.locator('[data-gallery] a').first().click();
+  await expect(page.locator('.pswp')).toBeVisible();
+  await expect(page.locator('.pswp__custom-caption')).toContainText('The lamp as delivered');
+  await expect(page.locator('.pswp.pswp--ui-visible')).toBeVisible();
+  await page.waitForTimeout(400); // let the opening animation finish
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pswp')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('a merged product redirects to the surviving record', async ({ page }) => {
+  await page.goto('products/example-old-duplicate/');
+  await expect(page).toHaveURL(/products\/example-metal-desk-lamp\/$/);
+});
+
+test('marketplace, seller and hazard pages render', async ({ page }) => {
+  await page.goto('marketplaces/amazon-uk/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Amazon UK/i);
+  await expect(page.getByText('What Amazon UK told buyers', { exact: false })).toBeVisible();
+  await page.getByRole('link', { name: 'Example Lighting Store' }).first().click();
+  await expect(page).toHaveURL(/sellers\/amazon-uk\/A1EXAMPLE0001\/$/);
+  await expect(page.getByText('Also trades as')).toBeVisible();
+  await page.goto('hazards/no-earth-connection/');
+  await expect(page.getByRole('heading', { name: 'How to check safely' })).toBeVisible();
+  await expect(page.getByText('Unplugged only')).toBeVisible();
+});
+
+const pages = [
+  'products/',
+  'marketplaces/',
+  'sellers/',
+  'hazards/',
+  'guides/',
+  'guides/check-your-product/',
+  'guides/own-one/',
+  'guides/report-it/',
+  'guides/submit/',
+  'guides/evidence-standard/',
+  'about/',
+  'about/methodology/',
+  'about/right-of-reply/',
+  'about/corrections/',
+  'about/privacy/',
+  'about/legal/',
+  'about/data/',
+];
+for (const path of pages) {
+  test(`renders ${path}`, async ({ page }) => {
+    const errors = trackErrors(page);
+    const res = await page.goto(path);
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('search finds products and has filters', async ({ page }) => {
+  await page.goto('search/?q=lamp');
+  await expect(page.locator('.pagefind-ui__result-link').first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.pagefind-ui__result-link', { hasText: 'Black metal desk lamp' })).toBeVisible();
+  await expect(page.locator('.pagefind-ui__filter-name', { hasText: 'Marketplace' })).toBeVisible();
+});
+
+test('dark mode toggle persists', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('./');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: /light and dark/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('unknown pages get the 404 page', async ({ page }) => {
+  const res = await page.goto('no-such-page/');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByText('Nothing connected here')).toBeVisible();
+});
+
+test.describe('machine-readable outputs', () => {
+  const names: ApiName[] = ['stats', 'products', 'listings', 'listing-index', 'marketplaces', 'sellers', 'hazards'];
+  for (const name of names) {
+    test(`api/v1/${name}.json matches its published schema`, async ({ request }) => {
+      const res = await request.get(`api/v1/${name}.json`);
+      expect(res.ok()).toBe(true);
+      const body = await res.json();
+      const r = apiSchemas[name].safeParse(body);
+      expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+    });
+  }
+
+  test('product JSON and photo URLs resolve', async ({ request }) => {
+    const res = await request.get('api/v1/products/example-metal-desk-lamp.json');
+    const body = apiSchemas.product.parse(await res.json());
+    const photo = body.product.reports[0]!.photos[0]!.url;
+    const img = await request.get(new URL(photo).pathname);
+    expect(img.ok()).toBe(true);
+    expect(img.headers()['content-type']).toContain('image/webp');
+  });
+
+  test('JSON Schema, CSV and RSS are published', async ({ request }) => {
+    expect((await request.get('schema/reports.json')).ok()).toBe(true);
+    expect((await request.get('schema/api/products.json')).ok()).toBe(true);
+    const csv = await (await request.get('downloads/unearthed.csv')).text();
+    expect(csv.split('\r\n')[0]).toContain('product_slug,product_name');
+    const rss = await (await request.get('feed.xml')).text();
+    expect(rss).toContain('<rss');
+    expect(rss).toContain('Black metal desk lamp');
+  });
+});

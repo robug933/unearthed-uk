@@ -1,0 +1,97 @@
+# Unearthed
+
+**Public, photo-backed evidence of dangerous electrical products sold to UK buyers through
+online marketplaces, and how long they stay on sale after being reported.**
+
+Unearthed names the marketplaces, listings and sellers; groups the same physical product sold
+under different names and listings; and counts the days each listing stays on sale after
+someone reported it. Every finding links to the photos that prove it.
+
+The data is the database: plain YAML and Markdown files in [`data/`](data/). The website, a
+JSON API, a CSV download and an RSS feed are all generated from them, and anyone can reuse
+them under CC BY 4.0.
+
+- **Found something dangerous?** See [CONTRIBUTING.md](CONTRIBUTING.md), or use the evidence
+  form once the project is on GitHub.
+- **Seller or marketplace named here?** You have a right of reply: see the site's
+  *About → Right of reply* page.
+
+## Quick start
+
+Work inside the dev container ([.devcontainer/](.devcontainer/)), which provides Node 24.
+
+```sh
+npm install
+npm run dev        # http://localhost:4321 — shows drafts and unreviewed reports
+```
+
+| Command | What it does |
+|---|---|
+| `npm run new:report` | Interactive: paste a listing URL, answer questions, get the files for a new report |
+| `npm run images:normalise -- <folder>` | Rotate, resize to ≤2000px and strip all metadata (including GPS) from photos |
+| `npm run validate` | Check every data file: schema, references, IDs, duplicates, photo privacy and size |
+| `npm run build` | Build the static site into `dist/` and index it for search |
+| `npm run serve` | Serve `dist/` the way GitHub Pages does (respects `BASE_PATH`) |
+| `npm test` | Unit tests (Vitest) |
+| `npm run test:e2e` | Playwright smoke tests against a built site |
+| `npm run linkcheck` | Follow every internal link in `dist/` |
+| `npm run check` | Type-check (Astro + TypeScript) |
+| `npm run forms` | Regenerate the GitHub issue forms from `data/` |
+| `npm run images:placeholders` | Create placeholder photos for drafts |
+| `npm run og:image` | Regenerate the social preview image `public/og.png` |
+
+### Build settings (environment variables)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BASE_PATH` | `/` | Where the site is served, e.g. `/unearthed` for `https://<org>.github.io/unearthed/` |
+| `SITE_URL` | `https://unearthed.example` | Public origin, for canonical links, the feed and the sitemap |
+| `REPO_URL` | – | GitHub repository URL. Turns on the "submit evidence" form links |
+| `CONTACT_EMAIL` | – | Address for right-of-reply and corrections |
+| `SHOW_DRAFTS` | off (on in `npm run dev`) | `1` to publish drafts and unreviewed reports in a build |
+| `DATA_DIR` | `data` | Data directory (tests use `tests/fixtures/valid`) |
+| `BUILD_DATE` | today | Fix "today" for reproducible counters |
+
+To test the end-to-end checks locally:
+
+```sh
+DATA_DIR=tests/fixtures/valid BUILD_DATE=2026-12-01 BASE_PATH=/unearthed npm run build
+BASE_PATH=/unearthed npm run linkcheck
+BASE_PATH=/unearthed npm run test:e2e
+```
+
+## How it fits together
+
+```
+data/                     the database (YAML + Markdown + photos)
+src/lib/schema.ts         Zod schemas: the data contract, also published as JSON Schema
+src/lib/fs-data.ts        reads data/ (shared by the site, the validator and the scaffolder)
+src/lib/model.ts          links everything up and decides what is public
+src/lib/metrics.ts        days on sale, days to removal, medians
+src/lib/marketplaces.ts   listing URL → marketplace + listing ID (rules live in each marketplace's YAML)
+src/lib/api.ts            JSON API and CSV payloads, and their schemas
+src/lib/images.ts         the one place that knows where photos are served from
+src/content.config.ts     Astro content collections over data/
+scripts/                  validate, new-report, normalise-images, linkcheck, serve, forms, og image
+tests/unit/               Vitest; tests/fixtures/valid is a small fictional published dataset,
+                          tests/fixtures/invalid/<case>/ are overlays that each break one rule
+tests/e2e/                Playwright smoke tests
+.github/                  CI, Pages deploy, PR comment, issue forms, PR template
+```
+
+**What gets published.** A report appears on the live site only when it is not `draft: true`
+and a maintainer has set `verification` to `reviewed`, `corroborated` or `official`. A listing
+or product appears once it has at least one published report. The dev server shows everything,
+with a "Draft" banner.
+
+**Hosting.** GitHub Pages via [`deploy.yml`](.github/workflows/deploy.yml). The workflows are
+inert until the repository is pushed to GitHub and Pages is set to "GitHub Actions". Actions
+are pinned by commit SHA; CI runs read-only, and PR comments come from a separate
+`workflow_run` job that never runs PR code.
+
+## Licences
+
+- Code: [MIT](LICENSE)
+- Data, text and photos: [CC BY 4.0](LICENSE-CONTENT)
+
+This project is not legal advice. Guides describe checks done with the product unplugged only.

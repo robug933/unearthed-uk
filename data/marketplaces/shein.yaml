@@ -1,0 +1,11 @@
+name: Shein
+type: marketplace
+country: GB
+homepage: https://www.shein.co.uk/
+domains: [shein.co.uk, shein.com]
+listing_id:
+  label: product ID
+  pattern: '^\d{5,12}$'
+  url_patterns:
+    - '-p-(?<id>\d{5,12})(?:-cat-\d+)?\.html'
+notes: URL patterns not yet checked against a real reported listing.

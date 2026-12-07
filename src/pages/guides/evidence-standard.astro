@@ -1,0 +1,83 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { paths } from '../../lib/links';
+---
+
+<Prose
+  eyebrow="Guides"
+  title="Evidence standard"
+  lede="Unearthed only works if every claim is hard to dispute. This is what we publish, what each finding needs, and how to write it."
+>
+  <h2>The rules</h2>
+  <ol>
+    <li><strong>Every finding links to the photos that prove it.</strong> A finding with no photo is not published.</li>
+    <li><strong>Only your own photos</strong>, of a product you bought, from the listing you name.</li>
+    <li><strong>Unplugged checks only.</strong> We don’t publish evidence from live testing or from taking a product apart beyond the plug and user covers.</li>
+    <li><strong>Facts, not conclusions.</strong> Say what you saw and measured. Let readers draw their own conclusions.</li>
+    <li><strong>Everything you say must be true</strong>, and you must be willing to stand by it.</li>
+  </ol>
+
+  <h2>Photos each finding needs</h2>
+  <table>
+    <thead><tr><th>Finding</th><th>Photos</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><a href={paths.hazard('no-earth-connection')}>No earth connection</a></td>
+        <td>The plug opened, showing the empty earth terminal; or the meter reading open circuit with one probe on the earth pin and one on bare metal. Both is best. Plus the rating label (no Class II symbol).</td>
+      </tr>
+      <tr>
+        <td><a href={paths.hazard('insulated-earth-pin-on-class-i')}>Plastic earth pin</a></td>
+        <td>The plug face, close up; the metal body; the rating label.</td>
+      </tr>
+      <tr><td><a href={paths.hazard('fuse-missing-or-wrong')}>Fuse missing or wrong</a></td><td>The fuse in place, with its printed rating readable.</td></tr>
+      <tr><td><a href={paths.hazard('missing-trader-markings')}>Missing trader markings</a></td><td>Every label, the box (all sides) and the instructions.</td></tr>
+      <tr><td><a href={paths.hazard('listing-misleading')}>Misleading listing</a></td><td>A dated screenshot of the claim, plus an archive.org link.</td></tr>
+    </tbody>
+  </table>
+  <p>Always include the product as delivered, the rating label, and a screenshot of the listing. Each <a href={paths.hazards()}>hazard page</a> has the full detail.</p>
+
+  <h2>Photo quality</h2>
+  <ul>
+    <li>Sharp, well lit and close enough to read text. Use a plain background.</li>
+    <li>For meter tests, get both probes and the display in one shot.</li>
+    <li>Don’t edit, filter or crop out anything that matters. Blurring personal details is fine.</li>
+    <li>JPEG or PNG. Location and camera data is removed automatically, and photos are resized to 2000 pixels.</li>
+  </ul>
+
+  <h2>Screenshots of replies</h2>
+  <ul>
+    <li>Include the date, and the company’s name and reply in full.</li>
+    <li>Hide your name, address, phone number and email.</li>
+    <li>Hide all but the last four characters of order numbers.</li>
+    <li>Keep the seller’s name, the product title and the price visible.</li>
+    <li>Type the reply out word for word in the report too, so it can be quoted and searched.</li>
+  </ul>
+
+  <h2 id="style">How to write it</h2>
+  <p>Write like a careful consumer journalist. Measured writing persuades marketplaces, regulators and journalists. Angry writing gives them a reason to dismiss it.</p>
+  <table>
+    <thead><tr><th>Write</th><th>Not</th></tr></thead>
+    <tbody>
+      <tr><td>“The earth terminal in the plug has no wire attached.”</td><td>“There’s no earth, it’s a death trap.”</td></tr>
+      <tr><td>“The meter showed open circuit between the earth pin and the lamp base.”</td><td>“The earth doesn’t work.”</td></tr>
+      <tr><td>“The listing describes it as ‘CE certified’.”</td><td>“They lied about the CE mark.”</td></tr>
+      <tr><td>“Amazon replied: ‘…’ (quoted in full)”</td><td>“Amazon couldn’t care less.”</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>Don’t use words like scam, fraud, criminal, illegal, fake or deliberate. Don’t guess at anyone’s motives.</li>
+    <li>Don’t say a product “will” kill someone. Describe the defect and link to the hazard page, which explains the risk.</li>
+    <li>Quote replies word for word. Don’t paraphrase or summarise them.</li>
+    <li>Say what you don’t know: “I did not check the other lamps in the set.”</li>
+  </ul>
+
+  <h2 id="verification">Verification levels</h2>
+  <dl>
+    <dt><strong>Evidence reviewed</strong></dt>
+    <dd>A maintainer checked that the photos show each finding before publishing.</dd>
+    <dt><strong>Corroborated</strong></dt>
+    <dd>Two or more independent buyers reported the same product, or a maintainer reproduced the finding.</dd>
+    <dt><strong>Officially confirmed</strong></dt>
+    <dd>A recall, Trading Standards action, or a marketplace removal that cites safety.</dd>
+  </dl>
+</Prose>

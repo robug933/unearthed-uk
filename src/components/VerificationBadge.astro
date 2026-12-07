@@ -1,0 +1,23 @@
+---
+import type { Verification } from '../lib/schema';
+import { VERIFICATION_EXPLAINED, VERIFICATION_LABEL } from '../lib/format';
+import { paths } from '../lib/links';
+
+interface Props {
+  level: Verification;
+}
+const { level } = Astro.props;
+const icon = level === 'pending' ? '○' : level === 'reviewed' ? '✓' : '✓✓';
+---
+
+<a
+  href={`${paths.about('methodology')}#verification`}
+  class:list={[
+    'inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-semibold no-underline',
+    level === 'pending' ? 'border-hazard bg-hazard text-hazard-ink' : 'border-ok/40 bg-ok-soft text-ok',
+  ]}
+  title={VERIFICATION_EXPLAINED[level]}
+>
+  <span aria-hidden="true">{icon}</span>
+  {VERIFICATION_LABEL[level]}
+</a>

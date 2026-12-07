@@ -1,0 +1,182 @@
+---
+import '@fontsource-variable/inter';
+import '@fontsource-variable/oswald';
+import '../styles/global.css';
+import Logo from '../components/Logo.astro';
+import { absoluteUrl, paths, url } from '../lib/links';
+import { SHOW_DRAFTS } from '../lib/site-data';
+
+interface Props {
+  title: string;
+  description?: string;
+  /** Absolute or site-relative social image. Defaults to the site-wide card. */
+  image?: string;
+  noindex?: boolean;
+  /** Use a wider content column. */
+  wide?: boolean;
+}
+
+const {
+  title,
+  description = 'Public, photo-backed evidence of dangerous electrical products sold to UK buyers through online marketplaces, and how long they stay on sale after being reported.',
+  image = 'og.png',
+  noindex = false,
+  wide = false,
+} = Astro.props;
+
+const fullTitle = title === 'Unearthed' ? 'Unearthed: dangerous electricals sold online in the UK' : `${title} · Unearthed`;
+// Astro.url.pathname already includes the base path.
+const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://unearthed.example').href;
+const ogImage = /^https?:/.test(image) ? image : absoluteUrl(image);
+
+const nav = [
+  { href: paths.products(), label: 'Products' },
+  { href: paths.marketplaces(), label: 'Marketplaces' },
+  { href: paths.hazards(), label: 'Hazards' },
+  { href: url('guides/'), label: 'Guides' },
+  { href: paths.about(), label: 'About' },
+];
+const current = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {(noindex || SHOW_DRAFTS) && <meta name="robots" content="noindex" />}
+    <link rel="icon" href={url('favicon.svg')} type="image/svg+xml" />
+    <link rel="alternate" type="application/rss+xml" title="Unearthed: new reports" href={url('feed.xml')} />
+    <meta name="theme-color" content="#151515" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Unearthed" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:locale" content="en_GB" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      (() => {
+        const saved = localStorage.getItem('theme');
+        const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
+    <slot name="head" />
+  </head>
+  <body class="flex min-h-dvh flex-col antialiased">
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:bg-hazard focus:p-3 focus:text-hazard-ink">Skip to content</a>
+
+    {
+      SHOW_DRAFTS && (
+        <div class="bg-hazard px-4 py-2 text-center text-sm font-semibold text-hazard-ink" role="note">
+          Preview build: drafts and unreviewed reports are visible. They are not shown on the live site.
+        </div>
+      )
+    }
+
+    <header class="border-b border-line bg-surface">
+      <div class="hazard-stripes h-1.5" aria-hidden="true"></div>
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+        <a href={paths.home()} class="flex items-center gap-2 text-ink no-underline" aria-label="Unearthed home">
+          <Logo class="h-8 w-8" />
+          <span class="display text-2xl font-bold tracking-wide">Unearthed</span>
+        </a>
+        <nav aria-label="Main" class="order-3 -mx-1 flex w-full gap-1 overflow-x-auto sm:order-none sm:w-auto sm:flex-1">
+          {
+            nav.map((n) => (
+              <a
+                href={n.href}
+                class:list={[
+                  'rounded px-2.5 py-1.5 text-[0.95rem] font-medium whitespace-nowrap text-ink no-underline hover:bg-sunken',
+                  current.startsWith(n.href) && 'bg-sunken font-semibold',
+                ]}
+                aria-current={current.startsWith(n.href) ? 'page' : undefined}
+              >
+                {n.label}
+              </a>
+            ))
+          }
+        </nav>
+        <div class="ml-auto flex items-center gap-1 sm:ml-0">
+          <a href={paths.search()} class="rounded p-2 text-ink hover:bg-sunken" aria-label="Search">
+            <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m15.5 15.5 5 5" stroke-linecap="round"></path></svg>
+          </a>
+          <button type="button" id="theme-toggle" class="rounded p-2 text-ink hover:bg-sunken" aria-label="Switch between light and dark mode">
+            <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" stroke-linejoin="round"></path></svg>
+          </button>
+          <a href={paths.guide('submit')} class="btn btn-primary ml-1 hidden !py-1.5 text-sm md:inline-flex">Submit evidence</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class:list={['mx-auto w-full flex-1 px-4 py-8 sm:px-6 sm:py-10', wide ? 'max-w-7xl' : 'max-w-6xl']}>
+      <slot />
+    </main>
+
+    <footer class="mt-12 border-t border-line bg-surface text-sm">
+      <div class="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
+        <div>
+          <a href={paths.home()} class="flex items-center gap-2 text-ink no-underline">
+            <Logo class="h-6 w-6" />
+            <span class="display text-lg font-bold">Unearthed</span>
+          </a>
+          <p class="mt-3 text-muted">
+            An independent, volunteer-run record of dangerous electricals sold to UK buyers online. Every finding links to the photos that prove it.
+          </p>
+        </div>
+        <div>
+          <h2 class="eyebrow mb-2">Act</h2>
+          <ul class="space-y-1.5">
+            <li><a href={paths.guide('check-your-product')}>Check your product</a></li>
+            <li><a href={paths.guide('own-one')}>Own one of these?</a></li>
+            <li><a href={paths.guide('report-it')}>Report it to Trading Standards</a></li>
+            <li><a href={paths.guide('submit')}>Submit evidence</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2 class="eyebrow mb-2">How we work</h2>
+          <ul class="space-y-1.5">
+            <li><a href={paths.about('methodology')}>Methodology</a></li>
+            <li><a href={paths.guide('evidence-standard')}>Evidence standard</a></li>
+            <li><a href={paths.about('right-of-reply')}>Right of reply</a></li>
+            <li><a href={paths.about('corrections')}>Corrections</a></li>
+            <li><a href={paths.about('privacy')}>Privacy</a></li>
+            <li><a href={paths.about('legal')}>Legal</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2 class="eyebrow mb-2">Open data</h2>
+          <ul class="space-y-1.5">
+            <li><a href={url('downloads/unearthed.csv')}>Download CSV</a></li>
+            <li><a href={url('about/data/')}>JSON API and schema</a></li>
+            <li><a href={url('feed.xml')}>RSS feed of new reports</a></li>
+          </ul>
+          <p class="mt-3 text-muted">
+            Data and photos: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Code: MIT.
+          </p>
+        </div>
+      </div>
+      <div class="hazard-stripes h-1" aria-hidden="true"></div>
+    </footer>
+
+    <script>
+      const btn = document.getElementById('theme-toggle');
+      btn?.addEventListener('click', () => {
+        const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = next;
+        localStorage.setItem('theme', next);
+      });
+      // Counters that tick up in the browser so pages never go stale.
+      const today = Math.floor(Date.now() / 86_400_000);
+      for (const el of document.querySelectorAll<HTMLElement>('[data-days-since]')) {
+        const since = Math.floor(Date.parse(`${el.dataset.daysSince}T00:00:00Z`) / 86_400_000);
+        if (Number.isFinite(since)) el.textContent = Math.max(0, today - since).toLocaleString('en-GB');
+      }
+    </script>
+  </body>
+</html>

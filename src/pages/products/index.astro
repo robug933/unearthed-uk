@@ -1,0 +1,41 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import { getModel } from '../../lib/site-data';
+import { paths } from '../../lib/links';
+import { CATEGORY_LABEL } from '../../lib/format';
+
+const model = await getModel();
+const products = model.products.filter((p) => p.public);
+const categories = [...new Set(products.map((p) => p.data.category))];
+---
+
+<Base title="Products">
+  <PageHeader
+    eyebrow="Products"
+    title="Dangerous products"
+    lede="Each product is one physical design, grouped across every listing, marketplace and brand name it has been seen under. Products still on sale come first."
+  >
+    <p class="mt-4"><a href={paths.search()} class="font-semibold">Search and filter by marketplace, hazard or status →</a></p>
+  </PageHeader>
+  {products.length === 0 && <p class="text-muted">No products have been published yet.</p>}
+  {
+    categories.map((c) => (
+      <section class="mb-12" aria-labelledby={categories.length > 1 ? `cat-${c}` : undefined}>
+        {categories.length > 1 && (
+          <h2 id={`cat-${c}`} class="display mb-4 text-2xl font-bold">
+            {CATEGORY_LABEL[c]}
+          </h2>
+        )}
+        <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {products
+            .filter((p) => p.data.category === c)
+            .map((p) => (
+              <ProductCard product={p} headingLevel={categories.length > 1 ? 'h3' : 'h2'} />
+            ))}
+        </div>
+      </section>
+    ))
+  }
+</Base>

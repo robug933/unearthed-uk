@@ -1,0 +1,9 @@
+# DRAFT: details to be confirmed by the buyer before publishing.
+name: 'Luxvista wooden lamp with metal parts'
+category: lamp
+summary: >-
+  Mains lamp with a UK plug and touchable metal parts. Nothing is connected to the plug's earth pin.
+  TODO: describe the lamp (finish, size, shade) in one or two neutral sentences.
+identifiers:
+  brands: [Luxvista]
+draft: true

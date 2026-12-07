@@ -1,0 +1,106 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import Callout from '../../components/Callout.astro';
+import { paths } from '../../lib/links';
+---
+
+<Prose
+  eyebrow="Guides"
+  title="Check your product"
+  lede="These checks find the most common dangerous faults in cheap electricals bought online. Every one is done with the product unplugged."
+>
+  <Callout tone="danger" title="Safety first">
+    <p><strong>Unplug the product at the wall before you start, and keep it unplugged.</strong> Never test anything while it is connected to the mains.</p>
+    <p>
+      Don’t take the product apart. The only things to open are the plug top (if it has a screw on its face) and covers that are meant to be opened by the user,
+      such as a battery or bulb cover. Don’t cut open a moulded (sealed) plug.
+    </p>
+    <p>If anything is scorched, melted or smells of burning, don’t use it again. Keep it as evidence.</p>
+  </Callout>
+
+  <h2>What you need</h2>
+  <ul>
+    <li>A phone camera.</li>
+    <li>A small screwdriver for the plug top.</li>
+    <li>
+      For the earth check: a basic digital multimeter with a continuity (beep) or resistance (Ω) setting. They cost about £10 to £20. A plug-in socket tester
+      won’t do this check.
+    </li>
+  </ul>
+
+  <h2>1. Read the rating label</h2>
+  <p>
+    Find the label or moulded text with the voltage and wattage. Photograph it. Look for the <strong>Class II symbol</strong>: a square inside a square. It means
+    the product is double insulated and is designed to work safely without an earth.
+  </p>
+  <p>
+    <strong>No Class II symbol and metal you can touch?</strong> Then the product needs an earth, and the next steps matter.
+  </p>
+  <p>
+    Also note any CE or UKCA mark, and whether a manufacturer or UK importer name and postal address is given anywhere on the product, box or instructions.
+  </p>
+
+  <h2>2. Look at the plug</h2>
+  <ul>
+    <li>A UK plug should be marked <strong>BS 1363</strong> and carry an approval mark.</li>
+    <li>The two lower pins (live and neutral) should have <strong>black insulating sleeves</strong> where they meet the plug body.</li>
+    <li>
+      The top pin is earth. On a metal product it must be metal. A <strong>plastic earth pin</strong> is only allowed on double-insulated products. See{' '}
+      <a href={paths.hazard('insulated-earth-pin-on-class-i')}>plastic earth pin</a>.
+    </li>
+  </ul>
+
+  <h2>3. Open the plug top</h2>
+  <p>
+    If the plug has one large screw on its face, undo it and lift the cover. Photograph the inside before touching anything. The earth terminal is at the top,
+    marked <strong>E</strong> or ⏚.
+  </p>
+  <ul>
+    <li><strong>Is a green-and-yellow wire attached to the earth terminal?</strong> On many dangerous lamps it is empty, or the flex has only two wires.</li>
+    <li>Is there a fuse, and what rating is printed on it? A lamp normally needs a 3 A fuse.</li>
+    <li>Is the flex clamped by a cord grip where it enters the plug?</li>
+  </ul>
+
+  <h2>4. Test the earth with a multimeter</h2>
+  <p>With the product still unplugged:</p>
+  <ol>
+    <li>Set the meter to continuity (the beep symbol) or its lowest resistance (Ω) range.</li>
+    <li>Touch the probes together: the meter should beep or read close to 0. That shows it is working.</li>
+    <li>Hold one probe on the plug’s <strong>earth pin</strong> (the top one).</li>
+    <li>
+      Touch the other to <strong>bare metal</strong> on the product, such as a screw head. Try each separate metal part: base, stem, arm, shade.
+    </li>
+  </ol>
+  <p>
+    <strong>A working earth beeps, or reads well under 1 ohm.</strong> “OL”, “1” at the left of the display, or no beep means there is <strong>no connection</strong>:
+    the metal parts are not earthed.
+  </p>
+  <p>Photograph the reading with both probes visibly in place. This one photo is the strongest evidence there is.</p>
+
+  <h2>5. Photograph everything</h2>
+  <p>
+    Take clear, well-lit photos: the product as delivered, the rating label and markings, the plug face, the plug opened, the meter test, the box, and a
+    screenshot of the listing. The <a href={paths.guide('evidence-standard')}>evidence standard</a> lists what each finding needs.
+  </p>
+
+  <h2>What the results mean</h2>
+  <table>
+    <thead><tr><th>You found</th><th>What it means</th></tr></thead>
+    <tbody>
+      <tr><td>Metal you can touch, no Class II symbol, no earth connection</td><td><a href={paths.hazard('no-earth-connection')}>No earth connection</a> (critical)</td></tr>
+      <tr><td>Some metal parts earthed, others not</td><td><a href={paths.hazard('earth-continuity-fail')}>Poor earth continuity</a> (critical)</td></tr>
+      <tr><td>Plastic earth pin on a metal product</td><td><a href={paths.hazard('insulated-earth-pin-on-class-i')}>Plastic earth pin</a> (critical)</td></tr>
+      <tr><td>No fuse, a dummy fuse, or 13 A on a lamp</td><td><a href={paths.hazard('fuse-missing-or-wrong')}>Fuse missing or wrong</a> (critical)</td></tr>
+      <tr><td>Live and neutral pins without black sleeves</td><td><a href={paths.hazard('pin-sleeves-missing')}>Pins not sleeved</a> (serious)</td></tr>
+      <tr><td>No BS 1363 marking, or a foreign plug with a travel adaptor</td><td><a href={paths.hazard('plug-not-bs1363')}>Plug not BS 1363</a> (serious)</td></tr>
+      <tr><td>No importer name and address</td><td><a href={paths.hazard('missing-trader-markings')}>Missing trader markings</a></td></tr>
+    </tbody>
+  </table>
+  <p>The full list is on the <a href={paths.hazards()}>hazards page</a>.</p>
+
+  <h2>Found a problem?</h2>
+  <p>
+    <a href={paths.guide('own-one')}>Stop using it and get your money back</a>, <a href={paths.guide('report-it')}>report it to Trading Standards</a>, then{' '}
+    <a href={paths.guide('submit')}>submit your evidence</a>.
+  </p>
+</Prose>

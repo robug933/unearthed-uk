@@ -1,0 +1,21 @@
+---
+interface Props {
+  to: string;
+  title?: string;
+}
+const { to, title = 'This page has moved' } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <title>{title}</title>
+    <meta http-equiv="refresh" content={`0; url=${to}`} />
+    <link rel="canonical" href={to} />
+    <meta name="robots" content="noindex" />
+  </head>
+  <body>
+    <p>{title}. <a href={to}>Continue to the new page</a>.</p>
+  </body>
+</html>

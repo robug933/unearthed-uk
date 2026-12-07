@@ -1,0 +1,16 @@
+name: TikTok Shop
+type: marketplace
+country: GB
+homepage: https://shop.tiktok.com/
+domains: [tiktok.com]
+short_link_domains: [vm.tiktok.com, vt.tiktok.com]
+listing_id:
+  label: product ID
+  pattern: '^\d{10,25}$'
+  url_patterns:
+    - '/view/product/(?<id>\d{10,25})'
+    - '/pdp/[^/?#]+/(?<id>\d{10,25})'
+    - '/product/(?<id>\d{10,25})'
+report_safety:
+  how: Report the product from its page in the TikTok app, and contact customer service from the order. Keep screenshots of every reply.
+notes: URL patterns not yet checked against a real reported listing.

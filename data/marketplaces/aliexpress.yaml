@@ -1,0 +1,15 @@
+name: AliExpress
+type: marketplace
+country: GB
+homepage: https://www.aliexpress.com/
+domains: [aliexpress.com]
+short_link_domains: [a.aliexpress.com, s.click.aliexpress.com]
+listing_id:
+  label: item ID
+  pattern: '^\d{8,20}$'
+  url_patterns:
+    - '/item/(?<id>\d{8,20})\.html'
+    - '[?&]productIds?=(?<id>\d{8,20})'
+  canonical_url: https://www.aliexpress.com/item/{id}.html
+report_safety:
+  how: Open a dispute or contact customer service from the order. Keep screenshots of every reply.

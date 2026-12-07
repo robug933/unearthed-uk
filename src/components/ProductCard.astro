@@ -1,0 +1,65 @@
+---
+import type { ProductView } from '../lib/model';
+import { paths } from '../lib/links';
+import { servePhoto } from '../lib/images';
+import { CATEGORY_LABEL, PRODUCT_STATUS_LABEL } from '../lib/format';
+import HazardBadge from './HazardBadge.astro';
+import OnSaleCounter from './OnSaleCounter.astro';
+import DraftTag from './DraftTag.astro';
+
+interface Props {
+  product: ProductView;
+  headingLevel?: 'h2' | 'h3';
+}
+const { product: p, headingLevel = 'h3' } = Astro.props;
+const photo = p.heroPhoto ? await servePhoto(p.heroPhoto) : undefined;
+const Heading = headingLevel;
+const shown = p.hazards.slice(0, 3);
+const isDraft = p.draft || p.reports.some((r) => r.draft);
+---
+
+<article class="card group relative flex flex-col overflow-hidden transition-shadow hover:shadow-md">
+  <div class="relative aspect-[4/3] bg-sunken">
+    {
+      photo && (
+        <img
+          src={photo.thumb.src}
+          width={photo.thumb.width}
+          height={photo.thumb.height}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          class="h-full w-full object-cover"
+        />
+      )
+    }
+    {photo?.placeholder && <span class="absolute right-2 bottom-2 rounded-sm bg-ink px-2 py-0.5 text-xs font-semibold text-paper">Photo needed</span>}
+    {p.worstSeverity === 'critical' && <div class="hazard-stripes absolute inset-x-0 top-0 h-1.5" aria-hidden="true" />}
+  </div>
+  <div class="flex flex-1 flex-col gap-3 p-4">
+    <div>
+      <p class="eyebrow">
+        {CATEGORY_LABEL[p.data.category]} · {p.marketplaces.map((m) => m.data.name).join(', ')}
+        {isDraft && <DraftTag />}
+      </p>
+      <Heading class="mt-1 text-lg leading-snug font-bold">
+        <a href={paths.product(p.id)} class="text-ink no-underline after:absolute after:inset-0 group-hover:underline">{p.data.name}</a>
+      </Heading>
+    </div>
+    <div class="relative z-10 flex flex-wrap gap-1.5">
+      {shown.map((h) => <HazardBadge hazard={h} />)}
+      {p.hazards.length > shown.length && <span class="px-1 text-xs text-muted">+{p.hazards.length - shown.length} more</span>}
+    </div>
+    <div class="mt-auto pt-1">
+      {
+        p.status === 'on-sale' && p.onSaleSince && p.daysOnSaleSinceReported !== undefined ? (
+          <OnSaleCounter size="sm" since={p.onSaleSince} days={p.daysOnSaleSinceReported} />
+        ) : (
+          <span class:list={['text-xs font-bold', p.status === 'removed' ? 'text-ok' : p.status === 'on-sale' ? 'text-alert' : 'text-muted']}>
+            {PRODUCT_STATUS_LABEL[p.status]}
+          </span>
+        )
+      }
+    </div>
+  </div>
+</article>

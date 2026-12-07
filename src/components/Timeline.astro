@@ -1,0 +1,56 @@
+---
+import type { TimelineEvent } from '../lib/model';
+import { formatDate, OUTCOME_LABEL } from '../lib/format';
+
+interface Props {
+  events: TimelineEvent[];
+  today: string;
+  stillOnSale: boolean;
+}
+const { events, today, stillOnSale } = Astro.props;
+
+function dot(e: TimelineEvent): string {
+  if (e.kind === 'check') return e.outcome === 'live' ? 'bg-alert' : e.outcome === 'removed' ? 'bg-ok' : 'bg-muted';
+  if (e.kind === 'action') return e.outcome === 'declined' || e.outcome === 'ignored' ? 'bg-alert' : 'bg-ink';
+  return 'bg-ink';
+}
+---
+
+<ol class="relative ml-2 border-l-2 border-line">
+  {
+    events.map((e) => (
+      <li class="relative mb-6 ml-6">
+        <span class:list={['absolute top-1.5 -left-[2.0625rem] h-4 w-4 rounded-full border-4 border-paper', dot(e)]} aria-hidden="true" />
+        <time datetime={e.date} class="eyebrow">
+          {formatDate(e.date)}
+        </time>
+        <p class="font-semibold">
+          {e.title}
+          {e.kind === 'action' && e.outcome && (
+            <span
+              class:list={[
+                'ml-1 rounded-sm px-1.5 py-0.5 align-middle text-xs font-bold',
+                e.outcome === 'declined' || e.outcome === 'ignored' ? 'bg-alert text-paper' : 'bg-sunken text-ink',
+              ]}
+            >
+              {OUTCOME_LABEL[e.outcome as keyof typeof OUTCOME_LABEL]}
+            </span>
+          )}
+        </p>
+        {e.detail && <p class="text-sm text-muted">{e.detail}</p>}
+        {e.quote && <blockquote class="mt-2 border-l-4 border-hazard bg-surface px-3 py-2 text-[0.97rem] italic">“{e.quote}”</blockquote>}
+      </li>
+    ))
+  }
+  {
+    stillOnSale && (
+      <li class="relative ml-6">
+        <span class="absolute top-1.5 -left-[2.0625rem] h-4 w-4 animate-pulse rounded-full border-4 border-paper bg-alert" aria-hidden="true" />
+        <time datetime={today} class="eyebrow">
+          Today
+        </time>
+        <p class="font-bold text-alert">Still on sale</p>
+      </li>
+    )
+  }
+</ol>

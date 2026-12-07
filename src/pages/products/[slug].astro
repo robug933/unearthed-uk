@@ -1,0 +1,380 @@
+---
+import { getEntry, render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Redirect from '../../components/Redirect.astro';
+import HazardBadge from '../../components/HazardBadge.astro';
+import OnSaleCounter from '../../components/OnSaleCounter.astro';
+import StatusPill from '../../components/StatusPill.astro';
+import VerificationBadge from '../../components/VerificationBadge.astro';
+import EvidenceGallery from '../../components/EvidenceGallery.astro';
+import Timeline from '../../components/Timeline.astro';
+import Callout from '../../components/Callout.astro';
+import ResponseBox from '../../components/ResponseBox.astro';
+import ShareLinks from '../../components/ShareLinks.astro';
+import DraftTag from '../../components/DraftTag.astro';
+import { getModel, BUILD_DATE } from '../../lib/site-data';
+import type { ProductView } from '../../lib/model';
+import { servePhoto } from '../../lib/images';
+import { absoluteUrl, paths, url } from '../../lib/links';
+import {
+  CATEGORY_LABEL,
+  formatDate,
+  formatGbp,
+  FULFILMENT_LABEL,
+  PRODUCT_STATUS_LABEL,
+  SEVERITY_LABEL,
+  plural,
+  VERIFICATION_LABEL,
+} from '../../lib/format';
+
+export async function getStaticPaths() {
+  const model = await getModel();
+  return [
+    ...model.products.filter((p) => p.public).map((p) => ({ params: { slug: p.id }, props: { product: p, redirectTo: undefined } })),
+    ...model.redirects.map((r) => ({ params: { slug: r.from }, props: { product: undefined, redirectTo: r.to } })),
+  ];
+}
+
+interface Props {
+  product: ProductView | undefined;
+  redirectTo: string | undefined;
+}
+const { product: p, redirectTo } = Astro.props;
+
+const hero = p?.heroPhoto ? await servePhoto(p.heroPhoto) : undefined;
+const reports = p
+  ? await Promise.all(
+      p.reports.map(async (r) => {
+        const entry = await getEntry('reports', r.id);
+        return { r, Content: entry ? (await render(entry)).Content : undefined };
+      }),
+    )
+  : [];
+
+// Label each photo with the findings it proves.
+const photoLabels = new Map<string, string[]>();
+for (const r of p?.reports ?? []) {
+  for (const f of r.findings) for (const ph of f.photos) photoLabels.set(ph.file, [...(photoLabels.get(ph.file) ?? []), f.hazard.data.title]);
+}
+const allPhotos = p?.reports.flatMap((r) => r.photos) ?? [];
+const photoAnchor = (reportId: string, file: string) => `#photo-${reportId}-${file.replace(/\.[a-z]+$/, '')}`;
+const photoNumber = new Map(allPhotos.map((ph, i) => [`${ph.reportId}/${ph.file}`, i + 1]));
+const isDraft = p ? p.draft || p.reports.some((r) => r.draft) : false;
+const pageUrl = p ? absoluteUrl(`products/${p.id}/`) : '';
+const shareText = p
+  ? p.status === 'on-sale' && p.daysOnSaleSinceReported !== undefined
+    ? `${p.data.name}: ${p.hazards[0]?.data.title.toLowerCase() ?? 'safety defect'}, and still on sale ${p.daysOnSaleSinceReported} days after being reported.`
+    : `${p.data.name}: ${p.hazards[0]?.data.title.toLowerCase() ?? 'safety defect'}.`
+  : '';
+const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).join('; ')}.` : '';
+---
+
+{
+  redirectTo ? (
+    <Redirect to={paths.product(redirectTo)} title="This product has been merged with another record" />
+  ) : (
+    p && (
+      <Base title={p.data.name} description={description} image={hero && !hero.placeholder ? new URL(hero.large.src, Astro.site).href : undefined}>
+        <article data-pagefind-body data-pagefind-meta="type:Product">
+          <div hidden data-pagefind-ignore>
+            <span data-pagefind-filter="Category">{CATEGORY_LABEL[p.data.category]}</span>
+            {p.marketplaces.map((m) => <span data-pagefind-filter="Marketplace">{m.data.name}</span>)}
+            {p.hazards.map((h) => <span data-pagefind-filter="Hazard">{h.data.title}</span>)}
+            <span data-pagefind-filter="Status">{PRODUCT_STATUS_LABEL[p.status]}</span>
+            {p.worstSeverity && <span data-pagefind-filter="Severity">{SEVERITY_LABEL[p.worstSeverity]}</span>}
+          </div>
+
+          {isDraft && (
+            <div class="mb-6">
+              <Callout tone="warning" title="Draft">
+                <p>This record is incomplete or not yet reviewed. It is visible only in previews, not on the live site.</p>
+              </Callout>
+            </div>
+          )}
+
+          <header class="grid gap-8 lg:grid-cols-[1.1fr_1fr]">
+            <div>
+              <p class="eyebrow">
+                <a href={paths.products()} class="text-muted">Products</a> / {CATEGORY_LABEL[p.data.category]}
+                {isDraft && <DraftTag />}
+              </p>
+              <h1 class="display mt-2 text-4xl font-bold sm:text-5xl">{p.data.name}</h1>
+              <div class="mt-4 flex flex-wrap gap-2">
+                {p.hazards.map((h) => (
+                  <HazardBadge hazard={h} size="md" />
+                ))}
+              </div>
+              <p class="mt-5 text-lg leading-relaxed">{p.data.summary}</p>
+              <dl class="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+                {p.data.identifiers.model_codes.length > 0 && (
+                  <>
+                    <dt class="font-semibold">Model codes</dt>
+                    <dd>{p.data.identifiers.model_codes.join(', ')}</dd>
+                  </>
+                )}
+                {p.data.identifiers.brands.length > 0 && (
+                  <>
+                    <dt class="font-semibold">Sold under</dt>
+                    <dd>{p.data.identifiers.brands.join(', ')}</dd>
+                  </>
+                )}
+                {p.data.identifiers.eans.length > 0 && (
+                  <>
+                    <dt class="font-semibold">Barcodes</dt>
+                    <dd>{p.data.identifiers.eans.join(', ')}</dd>
+                  </>
+                )}
+                <dt class="font-semibold">Evidence</dt>
+                <dd class="flex flex-wrap items-center gap-2">
+                  {plural(p.reports.length, 'report')}, {plural(allPhotos.length, 'photo')}
+                  <VerificationBadge level={p.verification} />
+                </dd>
+              </dl>
+              <div class="mt-6">
+                {p.status === 'on-sale' && p.onSaleSince && p.daysOnSaleSinceReported !== undefined ? (
+                  <OnSaleCounter
+                    since={p.onSaleSince}
+                    days={p.daysOnSaleSinceReported}
+                    lastConfirmedLive={p.listings.map((l) => l.metrics.lastConfirmedLive).filter(Boolean).sort().at(-1)}
+                  />
+                ) : p.status === 'on-sale' ? (
+                  <p class="font-bold text-alert">Still on sale. Not yet reported to the marketplace or Trading Standards.</p>
+                ) : p.status === 'removed' ? (
+                  <p class="font-bold text-ok">All known listings have been removed.</p>
+                ) : (
+                  <p class="text-muted">Whether this is still on sale has not been checked recently.</p>
+                )}
+              </div>
+            </div>
+            {hero && (
+              <a href={allPhotos.length ? '#evidence' : undefined} class="relative block self-start overflow-hidden rounded border border-line bg-sunken">
+                <img src={hero.large.src} width={hero.large.width} height={hero.large.height} alt={hero.alt} class="h-auto w-full" fetchpriority="high" />
+                {hero.placeholder && <span class="absolute right-2 bottom-2 rounded-sm bg-ink px-2 py-0.5 text-xs font-semibold text-paper">Photo needed</span>}
+              </a>
+            )}
+          </header>
+
+          <section aria-labelledby="seen-on" class="mt-14">
+            <h2 id="seen-on" class="display text-2xl font-bold">Seen on</h2>
+            <div class="mt-4 grid gap-4 md:grid-cols-2">
+              {p.listings.map((l) => (
+                <div class="card p-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <p class="font-bold">
+                        <a href={paths.marketplace(l.marketplaceId)}>{l.marketplace.data.name}</a>
+                        <span class="font-normal text-muted">
+                          {' '}
+                          · {l.marketplace.data.listing_id.label} {l.nativeId}
+                        </span>
+                      </p>
+                      <p class="mt-1 text-sm">
+                        <a href={l.data.url} rel="nofollow noopener noreferrer" target="_blank" class="break-words">
+                          “{l.data.title_as_listed}”
+                        </a>
+                      </p>
+                    </div>
+                    <StatusPill status={l.metrics.status} />
+                  </div>
+                  <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                    <dt class="text-muted">Sold by</dt>
+                    <dd>
+                      {l.data.sold_by === 'marketplace' ? (
+                        l.marketplace.data.name
+                      ) : l.seller ? (
+                        <a href={paths.seller(l.seller.id)}>{l.seller.data.name}</a>
+                      ) : (
+                        'Third-party seller (not recorded)'
+                      )}
+                    </dd>
+                    <dt class="text-muted">Fulfilment</dt>
+                    <dd class:list={[l.data.fulfilled_by === 'marketplace' && 'font-semibold']}>{FULFILMENT_LABEL[l.data.fulfilled_by]}</dd>
+                    {l.firstReported && (
+                      <>
+                        <dt class="text-muted">First reported</dt>
+                        <dd>{formatDate(l.firstReported)}</dd>
+                      </>
+                    )}
+                    {l.metrics.lastChecked && (
+                      <>
+                        <dt class="text-muted">Last checked</dt>
+                        <dd>
+                          {formatDate(l.metrics.lastChecked)}
+                          {l.data.checks.at(-1)?.archive_url && (
+                            <>
+                              {' '}
+                              (<a href={l.data.checks.at(-1)!.archive_url}>archived copy</a>)
+                            </>
+                          )}
+                        </dd>
+                      </>
+                    )}
+                    {l.metrics.daysToRemoval !== undefined && (
+                      <>
+                        <dt class="text-muted">Removed after</dt>
+                        <dd>{plural(l.metrics.daysToRemoval, 'day')} (at most)</dd>
+                      </>
+                    )}
+                    {l.relistedFrom && (
+                      <>
+                        <dt class="text-muted">Relisted from</dt>
+                        <dd>
+                          {l.relistedFrom.marketplace.data.listing_id.label} {l.relistedFrom.nativeId}, which was taken down
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="findings" class="mt-14">
+            <h2 id="findings" class="display text-2xl font-bold">What’s wrong</h2>
+            <ul class="mt-4 space-y-4">
+              {p.reports.flatMap((r) =>
+                r.findings.map((f) => (
+                  <li class="card p-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <HazardBadge hazard={f.hazard} size="md" />
+                      <span class="text-sm text-muted">{f.hazard.data.summary}</span>
+                    </div>
+                    <p class="mt-3 leading-relaxed">{f.description}</p>
+                    {f.photos.length > 0 ? (
+                      <p class="mt-2 text-sm">
+                        <span class="font-semibold">Evidence:</span>{' '}
+                        {f.photos.map((ph, i) => (
+                          <>
+                            {i > 0 && ', '}
+                            <a href={photoAnchor(ph.reportId, ph.file)}>photo {photoNumber.get(`${ph.reportId}/${ph.file}`)}</a>
+                          </>
+                        ))}
+                        {p.reports.length > 1 && <span class="text-muted"> · report {r.id}</span>}
+                      </p>
+                    ) : (
+                      <p class="mt-2 text-sm font-semibold text-alert">No photo yet. Findings without photos are not published.</p>
+                    )}
+                  </li>
+                )),
+              )}
+            </ul>
+          </section>
+
+          {allPhotos.length > 0 && (
+            <section aria-labelledby="evidence" class="mt-14">
+              <h2 id="evidence" class="display text-2xl font-bold">
+                Evidence
+              </h2>
+              <p class="mt-1 mb-4 text-sm text-muted">Select a photo to zoom in. All tests were carried out with the product unplugged.</p>
+              <EvidenceGallery id={p.id} photos={allPhotos} labels={photoLabels} />
+            </section>
+          )}
+
+          <div class="mt-14 grid gap-10 lg:grid-cols-[1.3fr_1fr]">
+            <section aria-labelledby="timeline">
+              <h2 id="timeline" class="display mb-5 text-2xl font-bold">
+                Timeline
+              </h2>
+              <Timeline events={p.timeline} today={BUILD_DATE} stillOnSale={p.status === 'on-sale'} />
+            </section>
+            <aside class="space-y-6">
+              <Callout tone="danger" title="Own one of these?">
+                <p>
+                  <strong>Stop using it and unplug it.</strong> Keep it, its packaging and your order details as evidence.
+                </p>
+                <p>
+                  You are likely entitled to a refund. <a href={paths.guide('own-one')}>What to do if you own one</a> ·{' '}
+                  <a href={paths.guide('report-it')}>Report it to Trading Standards</a>
+                </p>
+              </Callout>
+              <Callout title="Seen this product elsewhere?">
+                <p>
+                  The same design is often sold under different names and listings. <a href={paths.guide('submit')}>Add your evidence</a> or a listing we
+                  have missed.
+                </p>
+              </Callout>
+              <ShareLinks url={pageUrl} text={shareText} />
+            </aside>
+          </div>
+
+          <section aria-labelledby="reports" class="mt-14">
+            <h2 id="reports" class="display text-2xl font-bold">
+              {p.reports.length === 1 ? 'The buyer’s report' : 'Buyers’ reports'}
+            </h2>
+            <div class="mt-4 space-y-6">
+              {reports.map(({ r, Content }) => (
+                <article id={`report-${r.id}`} class="card p-5 sm:p-6">
+                  <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                    <p class="text-sm">
+                      <span class="font-semibold">Report {r.id}</span> · submitted {formatDate(r.data.submitted)} by{' '}
+                      {r.data.submitted_by === 'anonymous' ? 'an anonymous buyer' : r.data.submitted_by}
+                    </p>
+                    <span class="flex gap-2">
+                      {r.draft && <DraftTag />}
+                      <VerificationBadge level={r.data.verification} />
+                    </span>
+                  </header>
+                  <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
+                    <dt class="text-muted">Bought from</dt>
+                    <dd>
+                      {r.listing.marketplace.data.name} ({r.listing.marketplace.data.listing_id.label} {r.listing.nativeId})
+                    </dd>
+                    {r.data.purchased && (
+                      <>
+                        <dt class="text-muted">Bought on</dt>
+                        <dd>{formatDate(r.data.purchased)}</dd>
+                      </>
+                    )}
+                    {r.data.price_gbp !== undefined && (
+                      <>
+                        <dt class="text-muted">Price paid</dt>
+                        <dd>{formatGbp(r.data.price_gbp)}</dd>
+                      </>
+                    )}
+                    <dt class="text-muted">Markings</dt>
+                    <dd>{r.data.markings.length ? r.data.markings.join(', ') : 'Not recorded'}</dd>
+                  </dl>
+                  {Content && r.body.trim() && (
+                    <div class="prose mt-4">
+                      <Content />
+                    </div>
+                  )}
+                  {r.data.verification_note && <p class="mt-4 text-sm text-muted">Maintainer’s note: {r.data.verification_note}</p>}
+                </article>
+              ))}
+            </div>
+          </section>
+
+          {p.responses.length > 0 && (
+            <div class="mt-14">
+              <ResponseBox responses={p.responses} />
+            </div>
+          )}
+
+          {p.corrections.length > 0 && (
+            <section aria-labelledby="corrections" class="mt-14">
+              <h2 id="corrections" class="display text-2xl font-bold">
+                Corrections
+              </h2>
+              <ul class="mt-3 space-y-2">
+                {p.corrections.map((c) => (
+                  <li>
+                    <span class="font-semibold">{formatDate(c.data.date)}:</span> {c.data.summary}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <footer class="mt-14 border-t border-line pt-6 text-sm text-muted">
+            <p>
+              Verification: {VERIFICATION_LABEL[p.verification]}. <a href={paths.about('methodology')}>How we check evidence</a> ·{' '}
+              <a href={url(`api/v1/products/${p.id}.json`)}>This record as JSON</a> · <a href={paths.about('right-of-reply')}>Right of reply</a> ·{' '}
+              <a href={paths.about('corrections')}>Report a mistake</a>
+            </p>
+          </footer>
+        </article>
+      </Base>
+    )
+  )
+}

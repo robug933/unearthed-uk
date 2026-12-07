@@ -1,0 +1,51 @@
+---
+import type { MarketplaceView } from '../lib/model';
+import { paths } from '../lib/links';
+
+interface Props {
+  marketplaces: MarketplaceView[];
+}
+const { marketplaces } = Astro.props;
+const rows = marketplaces.filter((m) => m.stats.listings > 0);
+---
+
+{
+  rows.length === 0 ? (
+    <p class="text-muted">No marketplace has a published report yet.</p>
+  ) : (
+    <div class="overflow-x-auto rounded border border-line bg-surface">
+      <table class="w-full min-w-[640px] text-left text-sm">
+        <caption class="sr-only">Marketplace scoreboard</caption>
+        <thead class="border-b-2 border-ink">
+          <tr class="eyebrow !text-ink">
+            <th scope="col" class="px-4 py-3">Marketplace</th>
+            <th scope="col" class="px-3 py-3 text-right">Products</th>
+            <th scope="col" class="px-3 py-3 text-right">Listings</th>
+            <th scope="col" class="px-3 py-3 text-right">Still on sale after report</th>
+            <th scope="col" class="px-3 py-3 text-right">Removed</th>
+            <th scope="col" class="px-3 py-3 text-right">Safety reports refused</th>
+            <th scope="col" class="px-4 py-3 text-right">Median days to removal</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((m) => (
+            <tr class="border-b border-line last:border-0 hover:bg-sunken">
+              <th scope="row" class="px-4 py-3 font-semibold">
+                <a href={paths.marketplace(m.id)}>{m.data.name}</a>
+              </th>
+              <td class="px-3 py-3 text-right tabular-nums">{m.stats.products}</td>
+              <td class="px-3 py-3 text-right tabular-nums">{m.stats.listings}</td>
+              <td class:list={['px-3 py-3 text-right font-bold tabular-nums', m.stats.liveAfterReport > 0 && 'text-alert']}>{m.stats.liveAfterReport}</td>
+              <td class="px-3 py-3 text-right tabular-nums">{m.stats.removedListings}</td>
+              <td class:list={['px-3 py-3 text-right tabular-nums', m.stats.refusedReports > 0 && 'font-bold text-alert']}>
+                {m.stats.refusedReports}
+                {m.stats.safetyReportsToMarketplace > 0 && <span class="font-normal text-muted"> of {m.stats.safetyReportsToMarketplace}</span>}
+              </td>
+              <td class="px-4 py-3 text-right tabular-nums">{m.stats.medianDaysToRemoval ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

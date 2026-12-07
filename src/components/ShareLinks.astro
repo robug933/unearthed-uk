@@ -1,0 +1,38 @@
+---
+interface Props {
+  url: string;
+  text: string;
+}
+const { url, text } = Astro.props;
+const enc = encodeURIComponent;
+const links = [
+  { label: 'Bluesky', href: `https://bsky.app/intent/compose?text=${enc(`${text} ${url}`)}` },
+  { label: 'X', href: `https://x.com/intent/post?text=${enc(text)}&url=${enc(url)}` },
+  { label: 'Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}` },
+  { label: 'WhatsApp', href: `https://wa.me/?text=${enc(`${text} ${url}`)}` },
+  { label: 'Email', href: `mailto:?subject=${enc(text)}&body=${enc(url)}` },
+];
+---
+
+<div class="flex flex-wrap items-center gap-2 text-sm">
+  <span class="font-semibold">Share:</span>
+  {
+    links.map((l) => (
+      <a href={l.href} class="rounded border border-line px-2.5 py-1 text-ink no-underline hover:bg-sunken" rel="noopener noreferrer" target="_blank">
+        {l.label}
+      </a>
+    ))
+  }
+  <button type="button" class="rounded border border-line px-2.5 py-1 hover:bg-sunken" data-copy={url}>Copy link</button>
+</div>
+
+<script>
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    b.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(b.dataset.copy ?? '');
+      const old = b.textContent;
+      b.textContent = 'Copied';
+      setTimeout(() => (b.textContent = old), 1500);
+    });
+  }
+</script>

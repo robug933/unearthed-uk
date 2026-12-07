@@ -1,0 +1,8 @@
+product: example-metal-desk-lamp
+url: https://www.ebay.co.uk/itm/123456789012
+title_as_listed: Lumexample metal desk lamp UK plug black
+seller: ebay-uk/example-lamps-uk
+fulfilled_by: seller
+checks:
+  - { date: 2026-11-02, status: live, price_gbp: 15.50 }
+  - { date: 2026-11-30, status: live }

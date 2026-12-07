@@ -1,0 +1,32 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { paths } from '../../lib/links';
+---
+
+<Prose eyebrow="About" title="Privacy" lede="Unearthed doesn’t track you. Contributors control how they are credited.">
+  <h2>Visiting the site</h2>
+  <ul>
+    <li>No analytics, no advertising, no tracking cookies, no third-party scripts. Fonts are served from this site.</li>
+    <li>If you switch between light and dark mode, your choice is saved in your own browser (local storage). It is never sent anywhere.</li>
+    <li>The site is hosted on GitHub Pages. GitHub may keep standard server logs, such as IP addresses, for security.</li>
+    <li>Share buttons are plain links. Nothing loads from social networks until you click one.</li>
+  </ul>
+
+  <h2>Submitting evidence</h2>
+  <ul>
+    <li><strong>The submission route is public.</strong> Evidence is submitted through GitHub. Your GitHub username and anything you upload can be seen by anyone.</li>
+    <li>You can be credited on Unearthed as “anonymous”, or by a name or handle you choose.</li>
+    <li>
+      <strong>Photo metadata is removed automatically</strong>, including the GPS location many phones add. Our checks fail if any is left. Check the picture
+      itself doesn’t show anything personal, such as an address label.
+    </li>
+    <li>Hide your name, address, contact details and full order numbers in screenshots. See the <a href={paths.guide('evidence-standard')}>evidence standard</a>.</li>
+    <li>If you shared something by mistake, contact a maintainer and we will remove it from the site and ask GitHub to purge it from history where possible.</li>
+  </ul>
+
+  <h2>People named on the site</h2>
+  <p>
+    We name businesses (sellers, marketplaces, manufacturers and importers), using the details they publish on their marketplace profiles. We do not publish
+    information about private individuals. If you are a sole trader and think we have published something personal, contact us.
+  </p>
+</Prose>
