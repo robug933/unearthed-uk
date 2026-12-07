@@ -52,7 +52,7 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | Variable | Default | Purpose |
 |---|---|---|
 | `BASE_PATH` | `/` | Where the site is served, e.g. `/unearthed` for `https://<org>.github.io/unearthed/` |
-| `SITE_URL` | `https://unearthed.example` | Public origin, for canonical links, the feed and the sitemap |
+| `SITE_URL` | `https://unearthed.org.uk` | Public origin, for canonical links, the feed and the sitemap |
 | `REPO_URL` | – | GitHub repository URL. Turns on the "submit evidence" form links |
 | `CONTACT_EMAIL` | – | Address for right-of-reply and corrections |
 | `SHOW_DRAFTS` | off (on in `npm run dev`) | `1` to publish drafts and unreviewed reports in a build |
