@@ -21,6 +21,8 @@ export interface Env {
   /** Optional KV namespace for per-user daily limits. */
   RATE_LIMIT?: KVLike;
   DAILY_LIMIT?: string;
+  /** Submissions per hour across everyone, to stay clear of GitHub's content-creation limits. */
+  HOURLY_LIMIT?: string;
 }
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;

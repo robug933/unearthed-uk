@@ -10,12 +10,12 @@ import path from 'node:path';
 import type { z } from 'zod';
 import { checkbox, confirm, input, number, select } from '@inquirer/prompts';
 import { loadRawData, resolveDataDir } from '../src/lib/fs-data.ts';
-import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS, hazardSchema, listingSchema, marketplaceSchema, productSchema, sellerSchema } from '../src/lib/schema.ts';
+import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, hazardSchema, listingSchema, marketplaceSchema, productSchema, sellerSchema } from '../src/lib/schema.ts';
 import { isValidListingId, normaliseListingId, parseListingUrl, type MarketplaceRules } from '../src/lib/marketplaces.ts';
 import { todayIso } from '../src/lib/metrics.ts';
-import { photoFileName, productSlug, randomSuffix, scaffold, slugify, type ScaffoldAction, type ScaffoldInput, type ScaffoldPhoto } from './lib/scaffold.ts';
+import { productSlug, randomSuffix, scaffold, slugify, type ScaffoldAction, type ScaffoldInput, type ScaffoldPhoto } from './lib/scaffold.ts';
 import { fetchListingDetails, fetchSellerDetails, guessCategory, guessModelCodes, shortTitle, type ListingDetails, type SellerDetails } from './lib/listing-page.ts';
-import { findImages, importPhoto } from './lib/images.ts';
+import { askForPhotos, importPhotos } from './lib/photo-prompts.ts';
 import { validateData } from './lib/validate-data.ts';
 
 const dataDir = resolveDataDir();
@@ -35,9 +35,6 @@ const hazards = parseAll(raw.hazards, hazardSchema);
 const today = todayIso();
 const isDate = (v: string) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v) || 'Use YYYY-MM-DD, or leave blank';
 
-const INBOX = path.resolve('inbox');
-/** Paths dragged into a terminal arrive quoted or with escaped spaces. */
-const cleanPath = (v: string) => path.resolve(v.trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\\ /g, ' '));
 const blankToTodo = ' (blank to fill in later)';
 
 console.log('\nNew Unearthed report. Press Ctrl+C to stop at any time; nothing is written until the end.\n');
@@ -248,45 +245,9 @@ for (const h of found) {
 }
 
 // 3. Photos ---------------------------------------------------------------------------------------
-const inboxHasPhotos = findImages(INBOX).length > 0;
-console.log(`
-Photos
-  Put your photos in one folder: the easiest is inbox/ at the top of this project (drag them into
-  it in VS Code's file explorer). They are copied, shrunk, and stripped of location data; the
-  originals aren't changed.
-`);
-const photoDir = await input({
-  message: `Folder with your photos${inboxHasPhotos ? '' : ' (blank to add them later)'}:`,
-  default: inboxHasPhotos ? 'inbox' : undefined,
-  validate: (v) => {
-    if (!v.trim()) return true;
-    const p = cleanPath(v);
-    if (/^[a-z]:\\/i.test(v.trim())) return "That's a Windows path. Copy the photos into inbox/ in this project instead.";
-    if (!fs.existsSync(p)) return `Can't find ${v.trim()}`;
-    return findImages(p).length > 0 || 'No photos (.jpg, .png, .webp, .heic…) in that folder';
-  },
-});
-const sources = photoDir.trim() ? findImages(cleanPath(photoDir)) : [];
-const photos: (ScaffoldPhoto & { source: string })[] = [];
-if (sources.length) console.log(`\n  ${sources.length} photo(s). Open each one in VS Code to see it, then describe it. Blank caption to leave it out.\n`);
-for (const source of sources) {
-  console.log(`  ${path.relative(process.cwd(), source)}`);
-  const caption = await input({ message: '  What does it show?' });
-  if (!caption.trim()) continue;
-  const kind = await select({ message: '  Kind:', choices: PHOTO_KINDS.map((k) => ({ value: k })), default: 'product' });
-  const file = photoFileName(photos.length, kind, caption);
-  photos.push({ file, caption: caption.trim(), kind, source });
-  let shows: string[];
-  if (findings.length === 1) shows = kind === 'correspondence' ? [] : [found[0]!];
-  else {
-    shows = await checkbox({
-      message: '  Which problems does it show? (enter for none)',
-      choices: findings.map((f) => ({ name: hazardTitle(f.hazard), value: f.hazard })),
-    });
-  }
-  for (const f of findings) if (shows.includes(f.hazard)) f.photos!.push(file);
-  console.log('');
-}
+const picked = await askForPhotos(findings.map((f) => ({ hazard: f.hazard, title: hazardTitle(f.hazard) })));
+const photos: ScaffoldPhoto[] = picked.map(({ file, caption, kind }) => ({ file, caption, kind }));
+for (const p of picked) for (const f of findings) if (p.shows.includes(f.hazard)) f.photos!.push(p.file);
 
 // 4. Who you told ---------------------------------------------------------------------------------
 const actions: ScaffoldAction[] = [];
@@ -314,14 +275,14 @@ answers.report = {
   ...(price !== undefined && { priceGbp: price }),
   markings,
   findings,
-  photos: photos.map(({ source: _, ...p }) => p),
+  photos,
   actions,
   account,
   submittedBy,
 };
 
 // 6. Write ----------------------------------------------------------------------------------------
-const { files, reportDir } = scaffold(answers as ScaffoldInput);
+const { files, reportDir, reportId } = scaffold(answers as ScaffoldInput);
 for (const f of files) {
   const target = path.join(dataDir, f.path);
   if (fs.existsSync(target)) {
@@ -336,17 +297,10 @@ for (const f of files) {
   fs.writeFileSync(target, f.content);
   console.log(`  + ${path.relative(process.cwd(), target)}`);
 }
-const photosDir = path.join(dataDir, reportDir, 'photos');
-fs.mkdirSync(photosDir, { recursive: true });
-for (const p of photos) {
-  const r = await importPhoto(p.source, photosDir, p.file);
-  console.log(`  + ${path.relative(process.cwd(), r.to)}  (${Math.round(r.bytesAfter / 1000)} KB, location data removed)`);
-}
-
-const fromInbox = photos.filter((p) => path.dirname(p.source) === INBOX);
-if (fromInbox.length && (await confirm({ message: `Delete the ${fromInbox.length} original(s) from inbox/? (They may contain your location.)`, default: true }))) {
-  for (const p of fromInbox) fs.rmSync(p.source);
-}
+await importPhotos(picked, path.join(dataDir, reportDir, 'photos'), (n) =>
+  confirm({ message: `Delete the ${n} original(s) from inbox/? (They may contain your location.)`, default: true }),
+);
+fs.mkdirSync(path.join(dataDir, reportDir, 'photos'), { recursive: true });
 
 // 7. Check ----------------------------------------------------------------------------------------
 const rel = path.relative(process.cwd(), path.join(dataDir, reportDir));
@@ -360,7 +314,7 @@ if (problems.length) {
 
 const todos: string[] = [];
 const inReport = `in ${rel}/report.md`;
-if (!photos.length) todos.push(`Add your photos: see the comments at the top of ${rel}/report.md`);
+if (!photos.length) todos.push(`Add your photos: put them in inbox/ and run npm run add:photos -- ${reportId}`);
 if (findings.some((f) => !f.description?.trim())) todos.push(`Describe each problem (the TODO lines under findings) ${inReport}`);
 if (!account.trim()) todos.push(`Write your account (the TODO at the bottom) ${inReport}`);
 if (!actions.length) todos.push(`When you report it to someone, add it under actions: ${inReport}`);

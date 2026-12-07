@@ -1,0 +1,75 @@
+# Maintainers comment `/verify` on a submission pull request to set its verification level:
+#   /verify                 → verification: reviewed
+#   /verify corroborated Matches a second buyer's photos.   → level plus a verification_note
+# Levels: reviewed, corroborated, official, pending. Only people with write access can use it.
+#
+# Security: this runs with secrets on comments from anyone, so it never checks out or runs code
+# from the pull request. It runs scripts/verify-pr.ts from the default branch, which edits only the
+# report.md front matter through the API. Commits are made with the submission App's token so CI
+# runs again on them (commits made with GITHUB_TOKEN don't trigger workflows).
+name: Verify command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: verify-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/verify')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the commenter can write to the repository
+        id: auth
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.event.comment.user.login }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          permission=$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq .permission 2>/dev/null || echo none)
+          if [ "$permission" = admin ] || [ "$permission" = maintain ] || [ "$permission" = write ]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -f body="Only maintainers can use \`/verify\`." >/dev/null
+          fi
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.auth.outputs.allowed == 'true'
+        id: app
+        with:
+          client-id: ${{ vars.SUBMIT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.auth.outputs.allowed == 'true'
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.auth.outputs.allowed == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.auth.outputs.allowed == 'true'
+        run: npm ci
+      - name: Set verification
+        if: steps.auth.outputs.allowed == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          ACTOR: ${{ github.event.comment.user.login }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx tsx scripts/verify-pr.ts

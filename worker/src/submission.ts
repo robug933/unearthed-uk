@@ -30,6 +30,10 @@ export const submissionSchema = z.strictObject({
       fulfilledBy: z.enum(['marketplace', 'seller', 'unknown']),
       sellerName: line(200).optional(),
       sellerId: z.string().trim().regex(/^[A-Za-z0-9._-]{1,40}$/).optional(),
+      /** From the seller's profile page. */
+      sellerBusinessName: line(300).optional(),
+      sellerBusinessAddress: line(500).optional(),
+      sellerNotes: line(500).optional(),
     })
     .optional(),
   product: z
@@ -39,6 +43,7 @@ export const submissionSchema = z.strictObject({
       summary: line(300),
       modelCodes: z.array(line(40)).max(20).default([]),
       brands: z.array(line(60)).max(20).default([]),
+      eans: z.array(z.string().regex(/^\d{8,14}$/)).max(10).default([]),
     })
     .optional(),
   purchased: isoDate.optional(),
@@ -171,13 +176,24 @@ export async function planSubmission(
       const native = (l.sellerId || slugify(l.sellerName) || 'seller').replace(/[^A-Za-z0-9._-]/g, '-');
       const id = `${lookup.marketplace}/${native}`;
       const exists = (await ctx.repo.read(`${ctx.dataPath}/sellers/${id}.yaml`)) !== null;
-      answers.seller = exists ? { id } : { id, create: { name: l.sellerName, ...(l.sellerId && { marketplaceSellerId: l.sellerId }) } };
+      answers.seller = exists
+        ? { id }
+        : {
+            id,
+            create: {
+              name: l.sellerName,
+              ...(l.sellerId && { marketplaceSellerId: l.sellerId }),
+              ...(l.sellerBusinessName && { businessName: l.sellerBusinessName }),
+              ...(l.sellerBusinessAddress && { businessAddress: l.sellerBusinessAddress }),
+              ...(l.sellerNotes && { notes: l.sellerNotes }),
+            },
+          };
     }
     const p = input.product;
     const first = productSlug({ brands: p.brands, modelCodes: p.modelCodes, title: l.title }, () => false, ctx.suffix);
     const taken = (await ctx.repo.read(`${ctx.dataPath}/products/${first}.yaml`)) !== null;
     const slug = taken ? `${first}-${ctx.suffix}` : first;
-    answers.product = { slug, create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands } };
+    answers.product = { slug, create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands, eans: p.eans } };
     title = p.name;
   }
 
@@ -205,7 +221,7 @@ The photos were re-encoded in the submitter's browser and their metadata strippe
 - [ ] Photos show what the findings say, and nothing private (names, addresses, order numbers, faces, house interiors)
 - [ ] Findings are facts, not opinions; the account follows the [evidence standard](${siteUrl})
 - [ ] Not a duplicate product (if it is, point the listing at the existing product)
-- [ ] Set \`verification\` once checked
+- [ ] Once checked, comment \`/verify\` (sets \`verification: reviewed\`; add a note after it if useful), then merge when CI passes
 
 @${user.login}: a maintainer may ask questions here. You can also edit the files in this pull request.
 `;

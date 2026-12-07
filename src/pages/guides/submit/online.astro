@@ -4,7 +4,7 @@ import PageHeader from '../../../components/PageHeader.astro';
 import Callout from '../../../components/Callout.astro';
 import { getModel } from '../../../lib/site-data';
 import { paths } from '../../../lib/links';
-import { SITE } from '../../../lib/site';
+import { SITE, newIssueUrl } from '../../../lib/site';
 import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../../lib/schema';
 import { CATEGORY_LABEL } from '../../../lib/format';
 
@@ -42,7 +42,15 @@ const options = {
         </p>
       </div>
     ) : (
-      <div id="submit-app" class="max-w-[68ch]" data-api={api} data-options={JSON.stringify(options)}>
+      <div id="submit-app" class="max-w-[68ch]" data-api={api} data-fallback={newIssueUrl('submit-evidence.yml') ?? ''} data-options={JSON.stringify(options)}>
+        <div class="form-status mt-8" role="status" data-slot="service-status" data-tone="error" hidden>
+          <p data-slot="service-message" />
+          <p class="mt-2">
+            <a class="btn btn-primary" data-slot="fallback-link" href={newIssueUrl('submit-evidence.yml') ?? paths.guide('submit')}>
+              Use the GitHub form instead
+            </a>
+          </p>
+        </div>
         <section class="form-section" aria-labelledby="h-signin">
           <h2 id="h-signin">1. Sign in</h2>
           <p class="mt-2" data-when="signed-out">
@@ -91,6 +99,11 @@ const options = {
                 <label for="f-sellerid" class="mt-2">Seller ID (optional)</label>
                 <span class="hint">On Amazon: the part after “seller=” in the seller’s page address.</span>
                 <input id="f-sellerid" name="sellerId" pattern="[A-Za-z0-9._\-]{1,40}" />
+                <label for="f-bizname" class="mt-2">Business name on the seller’s profile (optional)</label>
+                <input id="f-bizname" name="sellerBusinessName" maxlength="300" />
+                <label for="f-bizaddr" class="mt-2">Business address on the seller’s profile (optional)</label>
+                <input id="f-bizaddr" name="sellerBusinessAddress" maxlength="500" />
+                <input type="hidden" name="sellerNotes" />
               </div>
               <div class="field">
                 <label for="f-fulfilled">Who stored and shipped it?</label>
@@ -102,7 +115,7 @@ const options = {
               </div>
               <div class="field">
                 <label for="f-pname">Short, neutral product name</label>
-                <span class="hint">e.g. Black metal desk lamp sold as “T1004”</span>
+                <span class="hint">Filled in from the listing title; shorten it if it’s still salesy.</span>
                 <input id="f-pname" name="productName" required maxlength="120" />
               </div>
               <div class="field">
@@ -262,6 +275,17 @@ const options = {
               </button>
             </p>
             <p class="form-status mt-4" role="status" aria-live="polite" data-slot="submit-status" hidden />
+            <div class="mt-4" data-slot="fallback" hidden>
+              <p>
+                <a class="btn btn-primary" data-slot="fallback-submit-link" href={newIssueUrl('submit-evidence.yml') ?? paths.guide('submit')}>
+                  Open the GitHub form
+                </a>
+                <button type="button" class="btn btn-secondary ml-2" data-action="copy-answers">Copy my answers</button>
+              </p>
+              <p class="mt-2 text-sm text-muted" data-slot="copy-status">
+                Your answers are still filled in here. Copy them, then paste them into the GitHub form and attach your photos there.
+              </p>
+            </div>
           </fieldset>
         </form>
       </div>

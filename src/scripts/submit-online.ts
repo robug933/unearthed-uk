@@ -3,7 +3,7 @@
  * sign-in comes back as `#session=…`, kept in sessionStorage and sent as a Bearer token.
  * Photos are re-encoded through a canvas here, which shrinks them and drops EXIF/GPS.
  */
-import { guessModelCodes } from '../../scripts/lib/listing-page';
+import { guessCategory, guessModelCodes, shortTitle } from '../../scripts/lib/listing-page';
 
 const SESSION_KEY = 'unearthed-session';
 const MAX_PHOTOS = 12;
@@ -24,7 +24,18 @@ interface Lookup {
   marketplaceName: string;
   listingId: string;
   existing?: { product: string; productName?: string };
-  details?: { title?: string; priceGbp?: number; sellerName?: string; sellerId?: string; soldBy?: string; fulfilledBy?: string };
+  details?: {
+    title?: string;
+    priceGbp?: number;
+    sellerName?: string;
+    sellerId?: string;
+    soldBy?: string;
+    fulfilledBy?: string;
+    brand?: string;
+    modelNumber?: string;
+    ean?: string;
+  };
+  seller?: { businessName?: string; businessAddress?: string; businessType?: string; vatNumber?: string; tradeRegisterNumber?: string };
   detailsError?: string;
 }
 
@@ -66,6 +77,7 @@ export function startSubmitForm() {
   const app = document.getElementById('submit-app');
   if (!app) return;
   const api = app.dataset.api!;
+  const fallbackDefault = app.dataset.fallback || '';
   const options = JSON.parse(app.dataset.options!) as Options;
   const form = document.getElementById('submit-form') as HTMLFormElement;
   const field = <T extends HTMLElement = HTMLInputElement>(name: string) => form.elements.namedItem(name) as T | null;
@@ -93,6 +105,21 @@ export function startSubmitForm() {
     showSignedIn(null);
   }
   $(app, '[data-action="sign-out"]')!.addEventListener('click', signOut);
+
+  // --- Can we take submissions right now? --------------------------------------------------------
+  const showServiceProblem = (message: string, fallbackUrl?: string) => {
+    const box = slot(app, 'service-status');
+    slot(app, 'service-message').textContent = `${message} You can still send your evidence through GitHub’s own form.`;
+    const link = $<HTMLAnchorElement>(box, '[data-slot="fallback-link"]')!;
+    if (fallbackUrl || fallbackDefault) link.href = fallbackUrl || fallbackDefault;
+    box.hidden = false;
+  };
+  fetch(`${api}/api/status`)
+    .then((r) => r.json() as Promise<{ open: boolean; message?: string; fallbackUrl?: string }>)
+    .then((s) => {
+      if (!s.open) showServiceProblem(s.message ?? 'Online submission isn’t available right now.', s.fallbackUrl);
+    })
+    .catch(() => showServiceProblem('The online submission service isn’t responding.'));
   if (token) {
     call('/api/me')
       .then((r) => (r.ok ? showSignedIn(String(r.body.login)) : signOut()))
@@ -104,6 +131,7 @@ export function startSubmitForm() {
   const lookupStatus = slot(form, 'lookup-status');
   const newListing = slot(form, 'new-listing');
   let looked: { url: string; data: Lookup } | null = null;
+  let eans: string[] = [];
   const setIfEmpty = (name: string, value: string | number | undefined) => {
     const el = field<HTMLInputElement | HTMLSelectElement>(name);
     if (el && value !== undefined && value !== '' && (!el.value || el instanceof HTMLSelectElement)) el.value = String(value);
@@ -139,7 +167,20 @@ export function startSubmitForm() {
       setIfEmpty('soldBy', d.soldBy);
       setIfEmpty('fulfilledBy', d.fulfilledBy);
       setIfEmpty('priceGbp', d.priceGbp);
-      if (d.title) setIfEmpty('modelCodes', guessModelCodes(d.title).join(', '));
+      if (d.title) {
+        const short = shortTitle(d.title);
+        setIfEmpty('productName', short);
+        setIfEmpty('category', guessCategory(d.title));
+        setIfEmpty('summary', `${short}, sold on ${data.marketplaceName}${d.brand ? ` under the ${d.brand} brand` : ''}.`);
+        setIfEmpty('modelCodes', [...new Set([d.modelNumber, ...guessModelCodes(d.title)].filter(Boolean))].join(', '));
+      }
+      setIfEmpty('brands', d.brand);
+      const s = data.seller;
+      setIfEmpty('sellerBusinessName', s?.businessName);
+      setIfEmpty('sellerBusinessAddress', s?.businessAddress);
+      const notes = [s?.businessType, s?.vatNumber && `VAT number ${s.vatNumber}`, s?.tradeRegisterNumber && `trade register number ${s.tradeRegisterNumber}`].filter(Boolean).join('; ');
+      field<HTMLInputElement>('sellerNotes')!.value = notes ? `From the seller profile on ${new Date().toISOString().slice(0, 10)}: ${notes}.` : '';
+      eans = d.ean ? [d.ean] : [];
       toggleSeller();
       status(
         lookupStatus,
@@ -253,6 +294,51 @@ export function startSubmitForm() {
       .filter(Boolean);
   const val = (name: string) => field<HTMLInputElement>(name)?.value.trim() ?? '';
 
+  // --- Fallback to the GitHub issue form ---------------------------------------------------------
+  function showFallback(url: string) {
+    const box = slot(form, 'fallback');
+    if (url) $<HTMLAnchorElement>(box, '[data-slot="fallback-submit-link"]')!.href = url;
+    box.hidden = !url;
+  }
+  /** The answers as plain text, to paste into the GitHub issue form. */
+  function answersAsText(): string {
+    const out: string[] = [];
+    const add = (label: string, v: string | undefined) => v && out.push(`${label}: ${v}`);
+    add('Listing', urlInput.value.trim());
+    add('Listing title', val('title'));
+    add('Sold by', val('sellerName'));
+    add('Seller ID', val('sellerId'));
+    add('Seller business name', val('sellerBusinessName'));
+    add('Seller business address', val('sellerBusinessAddress'));
+    add('Product', val('productName'));
+    add('Model codes', val('modelCodes'));
+    add('Brands', val('brands'));
+    add('Order date', val('purchased'));
+    add('Price paid', val('priceGbp') && `£${val('priceGbp')}`);
+    add('Markings', [...form.querySelectorAll<HTMLInputElement>('input[name="markings"]:checked')].map((i) => i.value).join(', '));
+    for (const h of chosenHazards()) {
+      out.push(`\nProblem: ${options.hazards.find((o) => o.value === h)?.label ?? h}`);
+      add('What I saw', (field<HTMLTextAreaElement>(`desc-${h}`)?.value ?? '').trim());
+    }
+    photos.forEach((p, i) => add(`Photo ${i + 1}`, $<HTMLInputElement>(p.el, 'input[name="ph-caption"]')!.value.trim()));
+    actionList.querySelectorAll<HTMLElement>('[data-action-row]').forEach((row) => {
+      const get = (n: string) => ($<HTMLInputElement>(row, `[name="${n}"]`)?.value ?? '').trim();
+      out.push(`\nReported to ${get('organisation')} (${get('to')}) on ${get('date')}: ${get('outcome')}`);
+      add('Their reply', get('quote'));
+    });
+    add('\nIn my own words', val('account'));
+    return out.join('\n');
+  }
+  $(form, '[data-action="copy-answers"]')!.addEventListener('click', async () => {
+    const note = slot(form, 'copy-status');
+    try {
+      await navigator.clipboard.writeText(answersAsText());
+      note.textContent = 'Copied. Paste them into the GitHub form, and attach your photos there.';
+    } catch {
+      note.textContent = 'Couldn’t copy automatically. Select the text in each box and copy it across.';
+    }
+  });
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitStatus = slot(form, 'submit-status');
@@ -288,6 +374,9 @@ export function startSubmitForm() {
             fulfilledBy: val('fulfilledBy'),
             ...(soldBy === 'third-party' && val('sellerName') && { sellerName: val('sellerName') }),
             ...(soldBy === 'third-party' && val('sellerId') && { sellerId: val('sellerId') }),
+            ...(soldBy === 'third-party' && val('sellerBusinessName') && { sellerBusinessName: val('sellerBusinessName') }),
+            ...(soldBy === 'third-party' && val('sellerBusinessAddress') && { sellerBusinessAddress: val('sellerBusinessAddress') }),
+            ...(soldBy === 'third-party' && val('sellerNotes') && { sellerNotes: val('sellerNotes') }),
           },
           product: {
             name: val('productName'),
@@ -295,6 +384,7 @@ export function startSubmitForm() {
             summary: val('summary'),
             modelCodes: list(val('modelCodes')),
             brands: list(val('brands')),
+            eans,
           },
         }),
         ...(val('purchased') && { purchased: val('purchased') }),
@@ -324,8 +414,10 @@ export function startSubmitForm() {
       status(submitStatus, 'Sending… this can take a minute with lots of photos.');
       const r = await call('/api/submit', { method: 'POST', body });
       if (!r.ok) {
-        if (r.body.error?.code === 'needs-listing-details') newListing.hidden = false;
-        return status(submitStatus, r.body.error?.message ?? `Something went wrong (${r.status}).`, 'error');
+        const err = r.body.error as { code?: string; message?: string; fallbackUrl?: string } | undefined;
+        if (err?.code === 'needs-listing-details') newListing.hidden = false;
+        if (err?.fallbackUrl) showFallback(err.fallbackUrl);
+        return status(submitStatus, err?.message ?? `Something went wrong (${r.status}).`, 'error');
       }
       const pr = String(r.body.pullRequest);
       status(
@@ -336,7 +428,8 @@ export function startSubmitForm() {
       );
       form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, select, textarea, button').forEach((el) => (el.disabled = true));
     } catch {
-      status(submitStatus, 'Couldn’t reach the submission service. Nothing was sent; please try again.', 'error');
+      showFallback(fallbackDefault);
+      status(submitStatus, 'Couldn’t reach the submission service. Nothing was sent. Try again, or use GitHub’s form.', 'error');
     } finally {
       if (!form.querySelector('[data-tone="ok"]:not([hidden])')) button.disabled = false;
     }

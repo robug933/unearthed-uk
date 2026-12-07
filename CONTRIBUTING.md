@@ -196,6 +196,11 @@ doesn't count as removed. Add an `archive_url` whenever you can.
   - `corroborated`: two or more independent buyers, or you reproduced it. Add a `verification_note`.
   - `official`: recall, Trading Standards action, or removal citing safety. Add a `verification_note` with the source.
 
+  Quickest: comment on the pull request. `/verify` sets `reviewed`; `/verify corroborated <note>` or
+  `/verify official <source>` sets the level and the note. It commits to the pull request's branch,
+  CI re-checks it, and you merge. It works for anyone with write access, on branches in this
+  repository (website submissions); for forks, edit the file.
+
 ### Merging duplicate products
 
 Set `merged_into: <surviving-slug>` on the duplicate and point its listings at the surviving

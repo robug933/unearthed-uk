@@ -16,6 +16,7 @@
     "check": "astro check",
     "validate": "tsx scripts/validate.ts",
     "new:report": "tsx scripts/new-report.ts",
+    "add:photos": "tsx scripts/add-photos.ts",
     "images:normalise": "tsx scripts/normalise-images.ts",
     "test": "vitest run",
     "test:watch": "vitest",

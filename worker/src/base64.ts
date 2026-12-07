@@ -1,4 +1,13 @@
+/**
+ * Native encoders first: a 1 MB photo takes ~25 ms of CPU in plain JavaScript, which is over the
+ * Workers free plan's 10 ms per request. `Uint8Array.prototype.toBase64` (newer runtimes) and
+ * `Buffer` (Workers with nodejs_compat, Node) do it in native code.
+ */
 export function bytesToBase64(bytes: Uint8Array): string {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (typeof native === 'function') return native.call(bytes);
+  const B = (globalThis as { Buffer?: { from(b: Uint8Array): { toString(enc: 'base64'): string } } }).Buffer;
+  if (B) return B.from(bytes).toString('base64');
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);

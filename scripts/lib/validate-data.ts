@@ -1,6 +1,7 @@
 /**
  * Everything `npm run validate` checks. Kept separate from the CLI so tests can call it.
  */
+import { TODO_ACCOUNT, TODO_DESCRIPTION } from './scaffold.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type Metadata } from 'sharp';
@@ -18,6 +19,9 @@ export interface Issue {
   file: string;
   message: string;
 }
+
+/** Distinctive phrases from the scaffolder's TODO text, caught even if "TODO" is deleted. */
+const PLACEHOLDERS = [TODO_DESCRIPTION, TODO_ACCOUNT.split('\n')[0]!].map((t) => t.replace(/^TODO:\s*/, '').replace(/\.$/, ''));
 
 export const PHOTO_LIMITS = {
   /** Larger files fail. Run `npm run images:normalise` to fix. */
@@ -306,6 +310,7 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
       if (!isPublishable(e.data)) continue;
       const text = JSON.stringify(e.data) + (e.body ?? '');
       if (/\bTODO\b/.test(text)) add('error', file(name, e.id), 'still contains "TODO". Fill it in, or mark the file draft: true.');
+      else if (PLACEHOLDERS.some((p) => text.includes(p))) add('error', file(name, e.id), 'still contains the example text from new:report. Replace it with your own words.');
     }
   }
 

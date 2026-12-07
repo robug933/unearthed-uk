@@ -68,13 +68,19 @@ export async function appJwt(appId: string, privateKeyPem: string, now = Date.no
   return `${unsigned}.${base64url(sig)}`;
 }
 
+/** Installation tokens last an hour; reuse one while the Worker instance is warm (saves 2 API calls and an RSA signature). */
+const tokenCache = new Map<string, { token: string; expires: number }>();
+
 export async function installationToken(appId: string, privateKeyPem: string, repo: string): Promise<string> {
+  const cached = tokenCache.get(repo);
+  if (cached && cached.expires > Date.now() + 5 * 60_000) return cached.token;
   const jwt = await appJwt(appId, privateKeyPem);
   const inst = await gh<{ id: number }>(jwt, 'GET', `/repos/${repo}/installation`);
-  const tok = await gh<{ token: string }>(jwt, 'POST', `/app/installations/${inst.id}/access_tokens`, {
+  const tok = await gh<{ token: string; expires_at: string }>(jwt, 'POST', `/app/installations/${inst.id}/access_tokens`, {
     repositories: [repo.split('/')[1]],
     permissions: { contents: 'write', pull_requests: 'write', issues: 'write' },
   });
+  tokenCache.set(repo, { token: tok.token, expires: Date.parse(tok.expires_at) || Date.now() + 30 * 60_000 });
   return tok.token;
 }
 

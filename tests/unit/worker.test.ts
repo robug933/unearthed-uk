@@ -11,6 +11,7 @@ import { appJwt, pemToPkcs8 } from '../../worker/src/github.ts';
 import { stripJpegMetadata } from '../../worker/src/jpeg.ts';
 import { planSubmission, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
 import { sign, verify } from '../../worker/src/tokens.ts';
+import { resetCapacityCache } from '../../worker/src/capacity.ts';
 import { fixtureWithOverlay } from './helpers.ts';
 
 const FIXTURE = path.resolve('tests/fixtures/valid');
@@ -148,7 +149,10 @@ describe('web submission', () => {
 });
 
 describe('worker HTTP handler', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetCapacityCache();
+  });
 
   it('opens a pull request authored as the signed-in user', async () => {
     const { default: worker } = await import('../../worker/src/index.ts');
@@ -170,7 +174,7 @@ describe('worker HTTP handler', () => {
       calls.push({ method, path: u.pathname, ...(body && { body }) });
       const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
       if (u.pathname.endsWith('/installation')) return ok({ id: 7 });
-      if (u.pathname.endsWith('/access_tokens')) return ok({ token: 'inst' });
+      if (u.pathname.endsWith('/access_tokens')) return ok({ token: 'inst', expires_at: new Date(Date.now() + 3600_000).toISOString() });
       if (u.pathname.includes('/contents/')) return ok({ message: 'Not Found' }, 404);
       if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'base' } });
       if (u.pathname.endsWith('/git/commits/base')) return ok({ tree: { sha: 'tree0' } });
@@ -180,6 +184,7 @@ describe('worker HTTP handler', () => {
       if (u.pathname.endsWith('/git/refs')) return ok({});
       if (u.pathname.endsWith('/pulls')) return ok({ html_url: 'https://github.com/unearthed-uk/unearthed/pull/9', number: 9 });
       if (u.pathname.endsWith('/labels')) return ok([]);
+      if (u.pathname === '/rate_limit') return ok({ resources: { core: { remaining: 4000 } } });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
     });
 
@@ -232,5 +237,82 @@ describe('worker HTTP handler', () => {
 
     const forged = await worker.fetch(new Request(`https://w.example/auth/callback?code=x&state=${loc.searchParams.get('state')}`), env);
     expect(forged.headers.get('Location')).toMatch(/^https:\/\/example\.org\/guides\/submit\/online\/#error=/);
+  });
+
+  it('reports capacity, enforces the daily limit, and points to the GitHub form when GitHub limits us', async () => {
+    const { default: worker } = await import('../../worker/src/index.ts');
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const store = new Map<string, string>();
+    const env = {
+      SUBMIT_PAGE: 'https://example.org/guides/submit/online/',
+      GITHUB_REPO: 'unearthed-uk/unearthed',
+      GITHUB_APP_ID: '1',
+      GITHUB_CLIENT_ID: 'cid',
+      GITHUB_CLIENT_SECRET: 'cs',
+      GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      SESSION_SECRET: 'sss',
+      DAILY_LIMIT: '1',
+      RATE_LIMIT: { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => void store.set(k, v) },
+    };
+    let remaining = 4000;
+    let prResponse: 'ok' | 'secondary-limit' = 'ok';
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const u = new URL(input);
+      const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+      if (u.pathname.endsWith('/installation')) return ok({ id: 7 });
+      if (u.pathname.endsWith('/access_tokens')) return ok({ token: 'inst', expires_at: new Date(Date.now() + 3600_000).toISOString() });
+      if (u.pathname === '/rate_limit') return ok({ resources: { core: { remaining } } });
+      if (u.pathname.includes('/contents/')) return ok({}, 404);
+      if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'base' } });
+      if (u.pathname.endsWith('/git/commits/base')) return ok({ tree: { sha: 't0' } });
+      if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
+      if (u.pathname.endsWith('/git/commits') && init.method === 'POST') return ok({ sha: 'c1' });
+      if (u.pathname.endsWith('/git/refs'))
+        return prResponse === 'ok' ? ok({}) : ok({ message: 'You have exceeded a secondary rate limit.' }, 403);
+      if (u.pathname.endsWith('/pulls')) return ok({ html_url: 'https://github.com/x/y/pull/1', number: 1 });
+      if (u.pathname.endsWith('/labels')) return ok([]);
+      return ok({ message: `unexpected ${u.pathname}` }, 500);
+    });
+    const form = () => {
+      const f = new FormData();
+      f.set('data', JSON.stringify({
+        listingUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
+        listing: { title: 'Web Lamp', soldBy: 'marketplace', fulfilledBy: 'marketplace' },
+        product: { name: 'Web lamp', category: 'lamp', summary: 'A lamp.' },
+        findings: [{ hazard: 'no-earth-connection', description: 'No earth.' }],
+        confirmPublic: true,
+      }));
+      return f;
+    };
+    const auth = { Authorization: `Bearer ${await sign(user, 'sss', 600)}` };
+    const submit = async () => {
+      const res = await worker.fetch(new Request('https://w.example/api/submit', { method: 'POST', body: form(), headers: auth }), env);
+      return { status: res.status, body: (await res.json()) as { error?: { code: string; fallbackUrl?: string } } };
+    };
+    const statusNow = async () => {
+      resetCapacityCache();
+      return (await (await worker.fetch(new Request('https://w.example/api/status'), env)).json()) as { open: boolean; reason?: string; fallbackUrl: string };
+    };
+
+    expect(await statusNow()).toMatchObject({ open: true, fallbackUrl: 'https://github.com/unearthed-uk/unearthed/issues/new?template=submit-evidence.yml' });
+    remaining = 10;
+    expect(await statusNow()).toMatchObject({ open: false, reason: 'github-limit' });
+    remaining = 4000;
+    resetCapacityCache();
+
+    prResponse = 'secondary-limit';
+    const limited = await submit();
+    expect(limited.status).toBe(503);
+    expect(limited.body.error).toMatchObject({ code: 'github-limit', fallbackUrl: expect.stringContaining('submit-evidence.yml') });
+
+    prResponse = 'ok';
+    expect((await submit()).status).toBe(200);
+    expect([...store.keys()].some((k) => k.startsWith('global:'))).toBe(true);
+    const second = await submit();
+    expect(second.status).toBe(429);
+    expect(second.body.error).toMatchObject({ code: 'account-limit', fallbackUrl: expect.stringContaining('submit-evidence.yml') });
+
+    store.set(`global:${new Date().toISOString().slice(0, 13)}`, '20');
+    expect(await statusNow()).toMatchObject({ open: false, reason: 'busy' });
   });
 });

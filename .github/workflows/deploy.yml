@@ -1,7 +1,8 @@
-# Builds the site from main and publishes it to GitHub Pages.
-# Enable in the repository settings: Pages → Build and deployment → Source: GitHub Actions.
-# The base path and URL come from the Pages configuration, so it works both at
-# https://<owner>.github.io/<repo>/ and on a custom domain.
+# Deploys from main:
+#   - the site to GitHub Pages, served on https://unearthed.org.uk (proxied and cached by Cloudflare)
+#   - the API Worker to https://api.unearthed.org.uk (sign-in and online submissions)
+# Pages: repository Settings → Pages → Source: GitHub Actions, custom domain unearthed.org.uk.
+# The Worker job stays off until the repository variable CLOUDFLARE_ACCOUNT_ID is set; see worker/README.md.
 name: Deploy
 
 on:
@@ -15,11 +16,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages
+  group: deploy
   cancel-in-progress: false
 
 env:
   ASTRO_TELEMETRY_DISABLED: '1'
+  SITE_URL: ${{ vars.SITE_URL || 'https://unearthed.org.uk' }}
+  API_URL: ${{ vars.API_URL || 'https://api.unearthed.org.uk' }}
 
 jobs:
   build:
@@ -33,23 +36,20 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - id: pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - run: npm ci
       - run: npm run validate
       - name: Build
         env:
-          BASE_PATH: ${{ steps.pages.outputs.base_path }}
-          SITE_URL: ${{ steps.pages.outputs.origin }}
+          BASE_PATH: /
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
-          SUBMIT_API: ${{ vars.SUBMIT_API }}
+          SUBMIT_API: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' && env.API_URL || '' }}
         run: npm run build
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
 
-  deploy:
+  pages:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -58,7 +58,65 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ env.SITE_URL }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      # Cloudflare caches the site in front of Pages; clear it so the new version shows at once.
+      # Needs the token's Zone → Cache Purge permission. A failure here doesn't fail the deploy.
+      - name: Clear Cloudflare's cache
+        if: vars.CLOUDFLARE_ACCOUNT_ID != ''
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ZONE_NAME: ${{ vars.CLOUDFLARE_ZONE || 'unearthed.org.uk' }}
+        run: |
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          zone=$(curl -sf -H "$auth" "https://api.cloudflare.com/client/v4/zones?name=$ZONE_NAME" | jq -r '.result[0].id // empty')
+          if [ -z "$zone" ]; then echo "::warning::Couldn't find the $ZONE_NAME zone (the token needs Zone → Zone: Read)."; exit 1; fi
+          curl -sf -X POST -H "$auth" -H 'Content-Type: application/json' \
+            "https://api.cloudflare.com/client/v4/zones/$zone/purge_cache" --data '{"purge_everything":true}' | jq -e '.success' >/dev/null
+          echo "Cache cleared."
+
+  worker:
+    # The daily run only refreshes the site.
+    if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: submission-worker
+      url: ${{ env.API_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Test the Worker and the code it shares
+        run: npx vitest run tests/unit/worker.test.ts tests/unit/listing-page.test.ts tests/unit/scaffold.test.ts tests/unit/marketplaces.test.ts
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          APP_ID: ${{ vars.SUBMIT_APP_ID }}
+          APP_CLIENT_ID: ${{ vars.SUBMIT_APP_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.SUBMIT_APP_CLIENT_SECRET }}
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
+          SESSION_SECRET: ${{ secrets.SUBMIT_SESSION_SECRET }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          for v in CLOUDFLARE_API_TOKEN APP_ID APP_CLIENT_ID GITHUB_CLIENT_SECRET GITHUB_APP_PRIVATE_KEY SESSION_SECRET; do
+            if [ -z "${!v}" ]; then echo "::error::$v is not set. See worker/README.md."; exit 1; fi
+          done
+          secrets="$RUNNER_TEMP/worker-secrets.json"
+          trap 'rm -f "$secrets"' EXIT
+          node -e 'const e = process.env; process.stdout.write(JSON.stringify({ GITHUB_CLIENT_SECRET: e.GITHUB_CLIENT_SECRET, GITHUB_APP_PRIVATE_KEY: e.GITHUB_APP_PRIVATE_KEY, SESSION_SECRET: e.SESSION_SECRET }))' > "$secrets"
+          npm run worker:data
+          npx wrangler deploy --config worker/wrangler.jsonc --secrets-file "$secrets" \
+            --var "SUBMIT_PAGE:$SITE_URL/guides/submit/online/" \
+            --var "GITHUB_REPO:$GITHUB_REPOSITORY" \
+            --var "GITHUB_BASE_BRANCH:$BASE_BRANCH" \
+            --var "GITHUB_APP_ID:$APP_ID" \
+            --var "GITHUB_CLIENT_ID:$APP_CLIENT_ID"

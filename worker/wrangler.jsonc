@@ -1,11 +1,18 @@
-// Unearthed submission Worker. Deployed by .github/workflows/worker.yml, which passes the vars
-// below from GitHub repository variables and syncs the secrets. See worker/README.md.
+// The Unearthed API Worker on api.unearthed.org.uk: GitHub sign-in and submissions for the site
+// (which GitHub Pages serves on unearthed.org.uk, proxied by Cloudflare). Deployed by
+// .github/workflows/deploy.yml, which passes the vars below from GitHub repository variables and
+// uploads the secrets. See worker/README.md.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "unearthed-submit",
+  "name": "unearthed",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // For Buffer: native base64 encoding of photos keeps CPU time low.
+  "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Wrangler creates the DNS record and certificate for this on deploy.
+  "routes": [{ "pattern": "api.unearthed.org.uk", "custom_domain": true }],
+  "workers_dev": false,
   "vars": {
     // Overridden at deploy time with --var. These defaults are for `npm run worker:dev`.
     "SUBMIT_PAGE": "http://localhost:4321/guides/submit/online/",
@@ -14,9 +21,10 @@
     "DATA_PATH": "data",
     "GITHUB_APP_ID": "",
     "GITHUB_CLIENT_ID": "",
-    "DAILY_LIMIT": "5"
-  }
-  // Optional per-user daily limit. Create a namespace (npx wrangler kv namespace create RATE_LIMIT)
-  // and uncomment:
-  // "kv_namespaces": [{ "binding": "RATE_LIMIT", "id": "<namespace id>" }]
+    "DAILY_LIMIT": "5",
+    "HOURLY_LIMIT": "20"
+  },
+  // Counters for the per-account daily limit and the hourly cap. No ID: wrangler creates the
+  // namespace on the first deploy and reuses it after that.
+  "kv_namespaces": [{ "binding": "RATE_LIMIT" }]
 }

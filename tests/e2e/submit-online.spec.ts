@@ -8,12 +8,21 @@ import { expect, test, type Page } from '@playwright/test';
 const API = 'https://submit.test';
 const PHOTO = 'tests/fixtures/valid/reports/2026/2026-11-02-test2/photos/01-plug-face.jpg';
 
-async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}) {
+async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}, opts: { open?: boolean; submitError?: boolean } = {}) {
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Content-Type': 'application/json' };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (path === '/api/status')
+      return route.fulfill({
+        headers,
+        body: JSON.stringify(
+          opts.open === false
+            ? { open: false, reason: 'github-limit', message: 'GitHub is limiting how many submissions we can send right now.', fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' }
+            : { open: true, fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' },
+        ),
+      });
     const signedIn = req.headers()['authorization'] === 'Bearer good-token';
     if (!signedIn) return route.fulfill({ status: 401, headers, body: JSON.stringify({ error: { code: 'signed-out', message: 'Please sign in.' } }) });
     if (path === '/api/me') return route.fulfill({ headers, body: JSON.stringify({ login: 'octo', name: 'Octo' }) });
@@ -25,11 +34,27 @@ async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}) 
           marketplaceName: 'Amazon UK',
           listingId: 'B0WEBLAMP1',
           canonicalUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
-          details: { title: 'Retro Lamp E27 40W T1004', sellerName: 'Lamp Shop', sellerId: 'A9LAMPSHOP', soldBy: 'third-party', priceGbp: 45.99 },
+          details: {
+            title: 'Retro Lamp E27 40W T1004, Industrial Desk Light',
+            sellerName: 'Lamp Shop',
+            sellerId: 'A9LAMPSHOP',
+            soldBy: 'third-party',
+            fulfilledBy: 'marketplace',
+            priceGbp: 45.99,
+            brand: 'Retrolux',
+            modelNumber: 'RL-100',
+          },
+          seller: { businessName: 'LAMP SHOP TRADING LTD', businessAddress: '1 Example Road, Hong Kong', vatNumber: 'GB123456789' },
         }),
       });
     if (path === '/api/submit') {
       onSubmit(req.postDataBuffer()!);
+      if (opts.submitError)
+        return route.fulfill({
+          status: 503,
+          headers,
+          body: JSON.stringify({ error: { code: 'github-limit', message: 'GitHub is limiting how many submissions we can send right now. Nothing was sent.', fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml' } }),
+        });
       return route.fulfill({ headers, body: JSON.stringify({ reportId: '2026-12-07-ab12', pullRequest: 'https://github.com/example/unearthed/pull/9' }) });
     }
     return route.fulfill({ status: 404, headers, body: '{}' });
@@ -64,12 +89,18 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
   await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
   await page.getByRole('button', { name: 'Look up' }).click();
   await expect(page.getByText('new to Unearthed. We filled in')).toBeVisible();
-  await expect(page.getByLabel('Listing title, exactly as shown')).toHaveValue('Retro Lamp E27 40W T1004');
+  await expect(page.getByLabel('Listing title, exactly as shown')).toHaveValue('Retro Lamp E27 40W T1004, Industrial Desk Light');
   await expect(page.getByLabel('Seller name, as shown after “Sold by”')).toHaveValue('Lamp Shop');
-  await expect(page.getByLabel('Model codes (optional, comma-separated)')).toHaveValue('T1004');
+  await expect(page.getByLabel('Business name on the seller’s profile (optional)')).toHaveValue('LAMP SHOP TRADING LTD');
+  await expect(page.getByLabel('Business address on the seller’s profile (optional)')).toHaveValue('1 Example Road, Hong Kong');
+  await expect(page.getByLabel('Who stored and shipped it?')).toHaveValue('marketplace');
+  await expect(page.getByLabel('Short, neutral product name')).toHaveValue('Retro Lamp E27 40W T1004');
+  await expect(page.getByLabel('Category')).toHaveValue('lamp');
+  await expect(page.getByLabel('One plain sentence describing it')).toHaveValue('Retro Lamp E27 40W T1004, sold on Amazon UK under the Retrolux brand.');
+  await expect(page.getByLabel('Model codes (optional, comma-separated)')).toHaveValue('RL-100, T1004');
+  await expect(page.getByLabel('Brand names (optional, comma-separated)')).toHaveValue('Retrolux');
   await expect(page.getByLabel('Price paid in £ (optional)')).toHaveValue('45.99');
   await page.getByLabel('Short, neutral product name').fill('Retro lamp sold as T1004');
-  await page.getByLabel('One plain sentence describing it').fill('A metal table lamp.');
 
   await page.getByRole('checkbox', { name: /No earth connection/i }).check();
   await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
@@ -91,8 +122,17 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
   const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
   expect(json).toMatchObject({
     listingUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
-    listing: { title: 'Retro Lamp E27 40W T1004', soldBy: 'third-party', sellerName: 'Lamp Shop', sellerId: 'A9LAMPSHOP' },
-    product: { name: 'Retro lamp sold as T1004', category: 'lamp', modelCodes: ['T1004'] },
+    listing: {
+      title: 'Retro Lamp E27 40W T1004, Industrial Desk Light',
+      soldBy: 'third-party',
+      fulfilledBy: 'marketplace',
+      sellerName: 'Lamp Shop',
+      sellerId: 'A9LAMPSHOP',
+      sellerBusinessName: 'LAMP SHOP TRADING LTD',
+      sellerBusinessAddress: '1 Example Road, Hong Kong',
+      sellerNotes: expect.stringContaining('VAT number GB123456789'),
+    },
+    product: { name: 'Retro lamp sold as T1004', category: 'lamp', modelCodes: ['RL-100', 'T1004'], brands: ['Retrolux'] },
     priceGbp: 45.99,
     findings: [{ hazard: 'no-earth-connection', description: 'The earth pin is plastic.', photos: [0] }],
     photos: [{ caption: 'The plug face.', kind: 'plug' }],
@@ -117,4 +157,32 @@ test('the signed-in form has no detectable accessibility violations', async ({ p
     const summary = results.violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
     expect(summary, summary.join('\n')).toEqual([]);
   }
+});
+
+test('when GitHub is busy, says so up front and links to the GitHub form', async ({ page }) => {
+  await stubApi(page, () => {}, { open: false });
+  await page.goto('guides/submit/online/#session=good-token');
+  await expect(page.getByText(/GitHub is limiting how many submissions/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Use the GitHub form instead' })).toHaveAttribute('href', /issues\/new\?template=submit-evidence\.yml/);
+});
+
+test('if a submission fails, offers the GitHub form and copies the answers', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'clipboard permissions');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await stubApi(page, () => {}, { submitError: true });
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByLabel('Short, neutral product name')).not.toHaveValue('');
+  await page.getByRole('checkbox', { name: /No earth connection/i }).check();
+  await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
+  await page.getByRole('checkbox', { name: /I understand this is published/ }).check();
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByText(/Nothing was sent/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the GitHub form' })).toHaveAttribute('href', /submit-evidence\.yml/);
+  await page.getByRole('button', { name: 'Copy my answers' }).click();
+  await expect(page.getByText(/^Copied\./)).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain('Listing: https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  expect(copied).toContain('What I saw: The earth pin is plastic.');
 });
