@@ -51,7 +51,14 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   All the changes go in one commit to the default branch, which redeploys the site; listings edited
   while it ran are left for the next day. `npm run check:listings` does the same from your own
   computer, which marketplaces block less often. Logs: Cloudflare dashboard → the Worker → Logs.
-- **Limits:** 12 photos per submission; 5 submissions per GitHub account per day (`DAILY_LIMIT`);
+- **Alerts:** the Worker opens GitHub issues for maintainers: `submission-failed` when a queued
+  submission can't become a pull request (the saved job stays in R2 for recovery), and
+  `listing-check` when the daily check finds listings removed, unavailable or back on sale, or when
+  every page it fetched was blocked (one standing issue until you close it). Problems a
+  contributor can fix (unknown problem, bad photo reference, missing listing details) are rejected
+  when they submit, before anything is queued.
+- **Limits:** listing lookups, 10 a minute per account (`LOOKUP_LIMIT`, a Workers rate-limit
+  binding), because each one fetches marketplace pages; 12 photos per submission; 5 submissions per GitHub account per day (`DAILY_LIMIT`);
   20 an hour overall (`HOURLY_LIMIT`). GitHub being down or limiting us only delays the pull
   request. The page asks `GET /api/status` before people start, and points them to the GitHub
   issue form (with a "Copy my answers" button) when a limit is reached.
@@ -107,7 +114,10 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
    deploys the Worker. The first Worker deploy creates `api.unearthed.org.uk` (DNS record and
    certificate), the KV namespaces, the R2 bucket `unearthed-photos` and the queues
    `unearthed-submissions` (and `-failed`). After that, every push to `main` deploys both;
-   the daily run refreshes only the site.
+   the daily run refreshes only the site. Deploys only what changed: the workflow compares the
+   commit with what's live (the last Pages deployment, and the commit the Worker reports at
+   `GET /api/version`), so data-only commits (merged reports, daily checks, photo moves) rebuild
+   the site but leave the Worker alone.
 
 ## Running it locally
 

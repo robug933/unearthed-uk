@@ -11,6 +11,7 @@
  *   GET  /api/submissions          → every submission still in progress (queued, waiting, failed, open pull request)
  *   GET  /api/submissions/<id>     → one submission's progress
  *   GET  /photos/<sha256>.jpg      → a full-size evidence photo
+ *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
  *
  * Queue consumer: opens the pull request for each submission (see jobs.ts).
  * Cron: hourly, refreshes the state of open submission pull requests; daily, checks every recorded
@@ -30,7 +31,7 @@ import { GitHubError, installationToken, pullRequestsBy, readFile } from './gith
 import { runListingChecks } from './checks.ts';
 import { acceptSubmission, photoKey, processSubmission } from './jobs.ts';
 import { stripJpegMetadata } from './jpeg.ts';
-import { LIMITS, SubmissionError, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
+import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, type Session } from './tokens.ts';
 import { activeRecords, getRecord, inProgressFor, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
 
@@ -149,6 +150,9 @@ const lookup: Handler = async (req, env) => {
   if (!user) return SIGNED_OUT();
   const body = (await req.json().catch(() => ({}))) as { url?: unknown };
   if (typeof body.url !== 'string' || body.url.length > 2000) return fail(400, 'invalid', 'Send { "url": "…" }.');
+  if (env.LOOKUP_LIMIT && !(await env.LOOKUP_LIMIT.limit({ key: `lookup:${user.id}` })).success) {
+    return fail(429, 'slow-down', 'That’s a lot of lookups in a minute. Wait a moment and try again.');
+  }
   // GitHub only tells us whether the listing is already recorded; carry on without it if it's down.
   const reader: RepoReader = await repoReader(env).catch(() => ({ read: async () => null }));
   const found = await lookupListing(body.url, DATA, reader, repoOf(env).dataPath);
@@ -199,8 +203,17 @@ const submit: Handler = async (req, env) => {
     return fail(400, 'invalid', `${i.path.join('.') || 'form'}: ${i.message}`);
   }
   const input = parsed.data;
-  const listing = listingKey(input.listingUrl);
-  if (!listing) return fail(400, 'unknown-listing', 'That isn’t a listing link we recognise.');
+  // Problems the contributor can fix are reported now, not after queueing.
+  checkSubmission(input, DATA);
+  const listing = listingKey(input.listingUrl)!;
+  if (!input.listing || !input.product) {
+    const found = await repoReader(env)
+      .then((reader) => lookupListing(input.listingUrl, DATA, reader, repoOf(env).dataPath))
+      .catch((e) => (e instanceof SubmissionError ? Promise.reject(e) : null)); // GitHub down: let the queue sort it out
+    if (found && !found.existing) {
+      throw new SubmissionError('needs-listing-details', "This listing isn't recorded yet, so we need its title, seller and a short product description.");
+    }
+  }
 
   const files = (name: string) => form.getAll(name).filter((f): f is File => typeof f !== 'string');
   const photos = files('photos');
@@ -286,6 +299,7 @@ const routes: Record<string, Handler> = {
   'GET /api/me': me,
   'GET /api/me/submissions': mySubmissions,
   'GET /api/status': status,
+  'GET /api/version': async (_req, env) => json({ commit: env.GIT_COMMIT || null }, 200, NO_STORE),
   'GET /api/submissions': submissionsList,
   'POST /api/lookup': lookup,
   'POST /api/submit': submit,
@@ -300,9 +314,12 @@ const SUBMISSION_PATH = /^\/api\/submissions\/(\d{4}-\d{2}-\d{2}-[a-z0-9]{4})$/;
 async function route(req: Request, env: Env, url: URL): Promise<Response> {
   const handler = routes[`${req.method} ${url.pathname}`];
   if (handler) return handler(req, env, url);
-  if (req.method === 'GET') {
+  if (req.method === 'GET' || req.method === 'HEAD') {
     const p = url.pathname.match(PHOTO_PATH);
-    if (p) return photo(req, env, p[1]!);
+    if (p) {
+      const res = await photo(new Request(req.url, { method: 'GET', headers: req.headers }), env, p[1]!);
+      return req.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    }
     const s = url.pathname.match(SUBMISSION_PATH);
     if (s) return oneSubmission(env, s[1]!);
   }

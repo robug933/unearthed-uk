@@ -32,6 +32,11 @@ export interface QueueLike<T> {
   send(body: T, opts?: { delaySeconds?: number }): Promise<void>;
 }
 
+/** Workers rate limiting binding. */
+export interface RateLimiterLike {
+  limit(opts: { key: string }): Promise<{ success: boolean }>;
+}
+
 /** A queued web submission: the report ID; everything else is in R2 at submissions/<id>.json. */
 export interface SubmissionMessage {
   id: string;
@@ -40,6 +45,8 @@ export interface SubmissionMessage {
 export interface Env {
   /** Full URL of the site's online submission page, e.g. https://unearthed.org.uk/guides/submit/online/ */
   SUBMIT_PAGE: string;
+  /** The git commit this Worker was deployed from (set by the deploy workflow). */
+  GIT_COMMIT?: string;
   /** This Worker's public origin, e.g. https://api.unearthed.org.uk (photo links in pull requests). */
   API_URL?: string;
   /** `owner/name` of the data repository. */
@@ -64,6 +71,8 @@ export interface Env {
   PHOTOS: R2Like;
   /** Queue that opens the pull requests. */
   SUBMISSIONS: QueueLike<SubmissionMessage>;
+  /** Listing lookups per account (they fetch marketplace pages for us). */
+  LOOKUP_LIMIT?: RateLimiterLike;
 }
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;

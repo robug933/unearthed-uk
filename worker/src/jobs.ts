@@ -10,7 +10,7 @@
  */
 import { sha256Hex } from './base64.ts';
 import { apiOrigin, type Env } from './env.ts';
-import { openPullRequest } from './github.ts';
+import { openIssueOnce, openPullRequest } from './github.ts';
 import { planSubmission, pullRequestBody, SubmissionError, type RepoReader, type Submission } from './submission.ts';
 import type { Session } from './tokens.ts';
 import { getRecord, saveRecord, updateRecord, type SubmissionRecord } from './tracking.ts';
@@ -133,15 +133,44 @@ export async function processSubmission(
     return { done: true };
   } catch (e) {
     if (e instanceof SubmissionError) {
-      await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message: e.message });
+      await failed(env, ctx, job, e.message, e.message);
       return { done: true };
     }
     console.error(`submission ${ctx.id}, attempt ${ctx.attempt}:`, e);
     if (ctx.attempt >= MAX_ATTEMPTS) {
-      await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message: 'We couldn’t open the pull request on GitHub. A maintainer will look at it.' });
+      await failed(env, ctx, job, 'We couldn’t open the pull request on GitHub. A maintainer will look at it.', String((e as Error).message ?? e));
       return { done: true };
     }
     await updateRecord(env.TRACKING, ctx.id, { state: 'waiting', message: 'GitHub didn’t accept it yet; we’ll try again shortly.' });
     return { done: false, retryInSeconds: retryDelay(ctx.attempt) };
+  }
+}
+
+export const FAILED_LABEL = 'submission-failed';
+
+/**
+ * Mark a submission failed and tell the maintainers with a GitHub issue. The saved job stays in R2
+ * (submissions/<id>.json) so it can be recovered. The issue is public: it names the contributor
+ * only if they chose to be credited.
+ */
+async function failed(env: Env, ctx: { id: string; token: () => Promise<string> }, job: Job, message: string, detail: string) {
+  const rec = await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message });
+  try {
+    const who = job.input.credit === 'github' ? `@${job.user.login}` : 'an anonymous contributor';
+    await openIssueOnce(await ctx.token(), env.GITHUB_REPO, {
+      title: `Web submission ${ctx.id} failed`,
+      label: FAILED_LABEL,
+      body: [
+        `A web submission from ${who} couldn’t be turned into a pull request.`,
+        '',
+        `- **Reference:** \`${ctx.id}\` (${rec?.title ?? 'untitled'}, listing \`${rec?.listing ?? '?'}\`)`,
+        `- **Shown to the contributor:** ${message}`,
+        `- **Error:** ${detail.slice(0, 500).replace(/`/g, "'")}`,
+        '',
+        `The submission is saved in R2 at \`submissions/${ctx.id}.json\`, with its photos under \`photos/\` and \`previews/\`. Close this issue once it’s dealt with.`,
+      ].join('\n'),
+    });
+  } catch (e) {
+    console.error(`couldn't open an issue for failed submission ${ctx.id}:`, e);
   }
 }

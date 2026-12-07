@@ -1,4 +1,6 @@
-# Validate data, run tests, and build the site on every pull request and push.
+# Validate data, run tests, and build the site on every pull request, and on pushes to main that
+# change code. Data-only pushes (merged reports, the daily listing checks, photo moves) are skipped:
+# their pull requests already ran CI, and the deploy workflow validates the data before publishing.
 # Runs with read-only permissions, so it is safe for pull requests from forks.
 # Results are posted on the PR by ci-comment.yml (a separate, privileged workflow_run job).
 name: CI
@@ -7,6 +9,13 @@ on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore:
+      - 'data/listings/**'
+      - 'data/products/**'
+      - 'data/reports/**'
+      - 'data/sellers/**'
+      - 'data/corrections.yaml'
+      - '*.md'
   workflow_dispatch:
 
 permissions:

@@ -126,6 +126,9 @@ export interface ListingCheckResult {
   /** `marketplace/listing-id` */
   id: string;
   outcome: 'recorded' | 'unchanged' | 'skipped' | 'not-due';
+  /** What the page showed, and the last recorded status before this check. */
+  status?: CheckStatus;
+  previousStatus?: CheckStatus;
   /** For people: what happened. */
   summary: string;
   /** The listing's new YAML when outcome is "recorded". */
@@ -158,7 +161,8 @@ export async function checkListing(id: string, yamlText: string, today: string, 
   if ('skip' in found) return { id, outcome: 'skipped', summary: found.skip };
   const next = nextCheck(checks, found, today);
   const describe = `${found.status}${found.priceGbp !== undefined ? ` £${found.priceGbp.toFixed(2)}` : ''}`;
-  if (!next) return { id, outcome: 'unchanged', summary: `${describe} (no change)` };
+  const statuses = { status: found.status, ...(latest(checks) && { previousStatus: latest(checks)!.status }) };
+  if (!next) return { id, outcome: 'unchanged', summary: `${describe} (no change)`, ...statuses };
   if (deps.archive && wantArchive(checks, next, today)) {
     const archived = await deps.archive(listing.url).catch(() => undefined);
     if (archived) next.check.archive_url = archived;
@@ -166,6 +170,7 @@ export async function checkListing(id: string, yamlText: string, today: string, 
   return {
     id,
     outcome: 'recorded',
+    ...statuses,
     summary: `${describe}${next.changed ? ' (changed)' : ''}${next.check.archive_url ? ', archived' : ''}`,
     newText: appendCheck(yamlText, next.check),
   };

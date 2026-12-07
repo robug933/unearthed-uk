@@ -25,7 +25,74 @@ env:
   API_URL: ${{ vars.API_URL || 'https://api.unearthed.org.uk' }}
 
 jobs:
+  # What needs deploying. Compares this commit with what's live (the last successful Pages
+  # deployment, and the commit the Worker reports at /api/version) rather than with the previous
+  # push, so a run GitHub dropped (it skips queued runs when a newer one arrives) can't hide a change.
+  # Data-only commits (reports, daily listing checks, photo moves) rebuild the site but not the Worker.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      site: ${{ steps.diff.outputs.site }}
+      worker: ${{ steps.diff.outputs.worker }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKER_ON: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          # Changes that never affect the site.
+          not_site='^(worker/|tests/|[^/]+\.md$|\.github/(ISSUE_TEMPLATE/|workflows/(ci|ci-comment|verify|photos)\.yml$))'
+          # What the Worker is built from: its own code, the shared code it imports, the hazard and
+          # marketplace lists bundled into it, and its dependencies.
+          worker_inputs='^(worker/|scripts/lib/|src/lib/|data/hazards\.yaml$|data/marketplaces/|package(-lock)?\.json$|\.github/workflows/deploy\.yml$)'
+          # Files changed since a commit, or ALL if it's unknown.
+          changed_since() {
+            if [ -n "$1" ] && git cat-file -e "$1^{commit}" 2>/dev/null; then git diff --name-only "$1" HEAD; else echo ALL; fi
+          }
+
+          # Site: always on scheduled and manual runs (published counters move with the date).
+          site=true
+          if [ "$EVENT" = push ]; then
+            live=""
+            for id in $(gh api "repos/$REPO/deployments?environment=github-pages&per_page=10" --jq '.[].id'); do
+              if [ "$(gh api "repos/$REPO/deployments/$id/statuses?per_page=1" --jq '.[0].state')" = success ]; then
+                live=$(gh api "repos/$REPO/deployments/$id" --jq .sha); break
+              fi
+            done
+            files=$(changed_since "$live")
+            # Rebuild unless every changed file is one the site doesn't use.
+            if [ "$files" != ALL ] && [ -z "$(echo "$files" | grep -vE "$not_site")" ]; then site=false; fi
+            echo "Site live at ${live:-unknown}."
+          fi
+
+          # Worker: never on the daily run; always on manual runs; on pushes, if its inputs changed.
+          worker=false
+          if [ "$WORKER_ON" = true ] && [ "$EVENT" != schedule ]; then
+            if [ "$EVENT" = workflow_dispatch ]; then worker=true
+            else
+              live=$(curl -sf "$API_URL/api/version" | jq -r '.commit // empty' || true)
+              echo "Worker live at ${live:-unknown}."
+              files=$(changed_since "$live")
+              if [ "$files" = ALL ] || [ -n "$(echo "$files" | grep -E "$worker_inputs")" ]; then worker=true; fi
+            fi
+          fi
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+          echo "worker=$worker" >> "$GITHUB_OUTPUT"
+          echo "Deploy the site: $site. Deploy the Worker: $worker."
+
   build:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -78,8 +145,8 @@ jobs:
           echo "Cache cleared."
 
   worker:
-    # The daily run only refreshes the site.
-    if: vars.CLOUDFLARE_ACCOUNT_ID != '' && github.event_name != 'schedule'
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -132,6 +199,7 @@ jobs:
           npx wrangler deploy --config worker/wrangler.jsonc --secrets-file "$secrets" \
             --var "SUBMIT_PAGE:$SITE_URL/guides/submit/online/" \
             --var "API_URL:$API_URL" \
+            --var "GIT_COMMIT:$GITHUB_SHA" \
             --var "GITHUB_REPO:$GITHUB_REPOSITORY" \
             --var "GITHUB_BASE_BRANCH:$BASE_BRANCH" \
             --var "GITHUB_APP_ID:$APP_ID" \

@@ -133,6 +133,17 @@ export interface Plan {
   lookup: ListingLookup;
 }
 
+/** Checks that need nothing but the form and the bundled data, so they can run before queueing. */
+export function checkSubmission(input: Submission, data: WorkerData): void {
+  const hazardIds = new Set(data.hazards.map((h) => h.id));
+  for (const f of input.findings) {
+    if (!hazardIds.has(f.hazard)) throw new SubmissionError('invalid', `unknown problem "${f.hazard}"`);
+    for (const i of f.photos) if (i >= input.photos.length) throw new SubmissionError('invalid', `finding refers to photo ${i + 1}, which wasn't sent`);
+  }
+  if (new Set(input.findings.map((f) => f.hazard)).size !== input.findings.length) throw new SubmissionError('invalid', 'each problem can only be listed once');
+  if (!parseListingUrl(input.listingUrl, data.marketplaces).ok) throw new SubmissionError('unknown-listing', 'That isn’t a listing link we recognise.');
+}
+
 export async function planSubmission(
   input: Submission,
   user: Session,
@@ -146,12 +157,7 @@ export async function planSubmission(
     photoHashes?: string[];
   },
 ): Promise<Plan> {
-  const hazardIds = new Set(ctx.data.hazards.map((h) => h.id));
-  for (const f of input.findings) {
-    if (!hazardIds.has(f.hazard)) throw new SubmissionError('invalid', `unknown problem "${f.hazard}"`);
-    for (const i of f.photos) if (i >= input.photos.length) throw new SubmissionError('invalid', `finding refers to photo ${i + 1}, which wasn't sent`);
-  }
-  if (new Set(input.findings.map((f) => f.hazard)).size !== input.findings.length) throw new SubmissionError('invalid', 'each problem can only be listed once');
+  checkSubmission(input, ctx.data);
 
   const lookup = await lookupListing(input.listingUrl, ctx.data, ctx.repo, ctx.dataPath);
   const photoNames = input.photos.map((p, i) => photoFileName(i, p.kind, p.caption));

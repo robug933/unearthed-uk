@@ -17,6 +17,7 @@
     // Overridden at deploy time with --var. These defaults are for `npm run worker:dev`.
     "SUBMIT_PAGE": "http://localhost:4321/guides/submit/online/",
     "API_URL": "http://localhost:8787",
+    "GIT_COMMIT": "",
     "GITHUB_REPO": "OWNER/REPO",
     "GITHUB_BASE_BRANCH": "main",
     "DATA_PATH": "data",
@@ -49,6 +50,8 @@
       }
     ]
   },
+  // Listing lookups fetch marketplace pages, so cap them per account: 10 a minute.
+  "ratelimits": [{ "name": "LOOKUP_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   // Hourly: notice merged or closed submission pull requests. Daily at 05:40 UTC: check every
   // recorded listing (LISTING_CHECKS_CRON in src/index.ts must match).
   "triggers": { "crons": ["17 * * * *", "40 5 * * *"] }

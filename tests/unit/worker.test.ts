@@ -187,7 +187,7 @@ describe('worker HTTP handler', () => {
   });
 
   /** In-memory KV, R2 and queue, and a fake GitHub that records calls. */
-  async function harness(opts: { dailyLimit?: string; github?: 'ok' | 'down' } = {}) {
+  async function harness(opts: { dailyLimit?: string; github?: 'ok' | 'down'; lookupsPerMinute?: number } = {}) {
     const { default: worker } = await import('../../worker/src/index.ts');
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const kv = (store = new Map<string, { value: string; metadata?: unknown }>()) => ({
@@ -220,6 +220,7 @@ describe('worker HTTP handler', () => {
       },
     };
     const queued: { id: string }[] = [];
+    let lookups = 0;
     const env = {
       SUBMIT_PAGE: 'https://example.org/unearthed/guides/submit/online/',
       API_URL: 'https://api.example.org',
@@ -234,6 +235,9 @@ describe('worker HTTP handler', () => {
       TRACKING: kv(),
       PHOTOS: r2,
       SUBMISSIONS: { send: async (m: { id: string }) => void queued.push(m) },
+      ...(opts.lookupsPerMinute !== undefined && {
+        LOOKUP_LIMIT: { limit: async () => ({ success: lookups++ < opts.lookupsPerMinute! }) },
+      }),
     };
     const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false };
     const calls: { method: string; path: string; body?: Record<string, unknown> }[] = [];
@@ -258,6 +262,8 @@ describe('worker HTTP handler', () => {
       if (u.pathname.endsWith('/pulls')) return ok({ html_url: 'https://github.com/unearthed-uk/unearthed/pull/9', number: 9 });
       if (u.pathname.endsWith('/pulls/9')) return ok({ state: gh.prState, merged_at: gh.merged ? '2026-12-08T00:00:00Z' : null });
       if (u.pathname.endsWith('/labels')) return ok([]);
+      if (u.pathname.startsWith('/repos/') && u.pathname.endsWith('/issues') && method === 'GET') return ok([]);
+      if (u.pathname.startsWith('/repos/') && u.pathname.endsWith('/issues') && method === 'POST') return ok({ html_url: 'https://github.com/unearthed-uk/unearthed/issues/50' });
       if (u.pathname === '/search/issues') return ok({ items: [{ number: 3, html_url: 'https://github.com/x/y/pull/3', title: 'Fix a typo', state: 'open', created_at: '2026-12-01T00:00:00Z', pull_request: { merged_at: null } }, { number: 9, html_url: 'https://github.com/unearthed-uk/unearthed/pull/9', title: 'dup', state: 'open', created_at: '2026-12-07T00:00:00Z', pull_request: { merged_at: null } }] });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
     });
@@ -414,6 +420,43 @@ describe('worker HTTP handler', () => {
     expect((await h.call('GET', '/api/status', undefined, {})).body).toMatchObject({ open: false, reason: 'busy' });
   });
 
+  it('rejects fixable problems before queueing, and opens an issue if a queued one fails', async () => {
+    const h = await harness();
+    const bad = h.form();
+    const data = JSON.parse(String(bad.get('data')));
+    bad.set('data', JSON.stringify({ ...data, findings: [{ ...data.findings[0], hazard: 'made-up' }] }));
+    const rejected = await h.call('POST', '/api/submit', bad);
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.error.message).toMatch(/unknown problem/);
+    expect(h.queued).toEqual([]);
+
+    // A queued submission that fails in the background (here: its saved preview went missing).
+    const sent = await h.call('POST', '/api/submit', h.form());
+    for (const k of [...h.r2store.keys()]) if (k.startsWith('previews/')) h.r2store.delete(k);
+    await h.drain();
+    expect((await h.call('GET', `/api/submissions/${sent.body.reportId}`, undefined, {})).body.submission.state).toBe('failed');
+    const issue = h.calls.find((c) => c.method === 'POST' && c.path.endsWith('/issues'))!;
+    expect(issue.body).toMatchObject({ title: `Web submission ${sent.body.reportId} failed`, labels: ['submission-failed'] });
+    expect(String(issue.body!.body)).toContain('from @octo');
+    expect(h.r2store.has(`submissions/${sent.body.reportId}.json`)).toBe(true);
+  });
+
+  it('limits lookups per account, and answers HEAD for photos', async () => {
+    const h = await harness({ lookupsPerMinute: 1 });
+    const look = () => h.call('POST', '/api/lookup', JSON.stringify({ url: 'https://www.amazon.co.uk/dp/B0WEBLAMP1' }) as never);
+    expect((await look()).status).toBe(200);
+    const second = await look();
+    expect(second.status).toBe(429);
+    expect(second.body.error.code).toBe('slow-down');
+
+    await h.call('POST', '/api/submit', h.form());
+    const key = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!;
+    const head = await h.call('HEAD', `/${key}`);
+    expect(head.status).toBe(200);
+    expect(head.res.headers.get('Content-Type')).toBe('image/jpeg');
+    expect((await h.call('HEAD', `/photos/${'0'.repeat(64)}.jpg`)).status).toBe(404);
+  });
+
   it('requires a preview for every photo', async () => {
     const h = await harness();
     const f = h.form();
@@ -507,5 +550,55 @@ describe('daily listing checks', () => {
     expect(message).toContain('amazon-uk/B0AAAAAAA1: live £12.50 (changed), archived');
     expect(message).not.toContain('B0AAAAAAA3');
     expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ sha: 'c1', force: false });
+  });
+});
+
+describe('daily listing check alerts', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function run(pages: Record<string, { status: number; html: string }>, openIssues: { title: string; html_url: string }[] = []) {
+    const { runListingChecks } = await import('../../worker/src/checks.ts');
+    const files = Object.fromEntries(
+      Object.keys(pages).map((id) => [`data/listings/amazon-uk/${id}.yaml`, `product: lamp\nurl: https://www.amazon.co.uk/dp/${id}\nchecks:\n  - date: 2026-12-01\n    status: live\n`]),
+    );
+    const calls: { method: string; path: string; body?: Record<string, unknown> }[] = [];
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const u = new URL(input);
+      const method = init.method ?? 'GET';
+      const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method, path: u.pathname, ...(body && { body }) });
+      const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+      if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'start' } });
+      if (u.pathname.includes('/git/trees/start')) return ok({ truncated: false, tree: Object.keys(files).map((path) => ({ path, type: 'blob' })) });
+      if (u.pathname.includes('/contents/')) return ok({ content: Buffer.from(files[decodeURIComponent(u.pathname.split('/contents/')[1]!)]!).toString('base64') });
+      if (u.pathname.endsWith('/git/commits/start')) return ok({ tree: { sha: 't0' } });
+      if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
+      if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
+      if (u.pathname.endsWith('/git/refs/heads/main')) return ok({});
+      if (u.pathname.endsWith('/issues') && method === 'GET') return ok(openIssues);
+      if (u.pathname.endsWith('/issues') && method === 'POST') return ok({ html_url: 'https://github.com/x/y/issues/1' });
+      return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
+    });
+    await runListingChecks({ GITHUB_REPO: 'unearthed-uk/unearthed' } as never, 'tok', {
+      today: '2026-12-10',
+      deps: { fetchPage: async (url) => ({ ok: true, ...pages[url.split('/dp/')[1]!]! }), archive: async () => undefined },
+    });
+    return calls.filter((c) => c.method === 'POST' && c.path.endsWith('/issues')).map((c) => c.body!);
+  }
+  const captcha = { status: 503, html: '<form action="/errors/validateCaptcha">' };
+
+  it('opens an issue when listings change status', async () => {
+    const issues = await run({ B0AAAAAAA1: { status: 404, html: '' }, B0AAAAAAA2: { status: 200, html: '<span id="productTitle">Lamp</span>' } });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ title: 'Listing checks 2026-12-10: 1 removed', labels: ['listing-check'] });
+    expect(String(issues[0]!.body)).toContain('`amazon-uk/B0AAAAAAA1`');
+    expect(String(issues[0]!.body)).not.toContain('B0AAAAAAA2');
+  });
+
+  it('opens one standing issue when every page is blocked', async () => {
+    const blocked = { B0AAAAAAA1: captcha, B0AAAAAAA2: captcha, B0AAAAAAA3: captcha };
+    expect((await run(blocked)).map((i) => i.title)).toEqual(['The daily listing check can’t read listing pages']);
+    expect(await run(blocked, [{ title: 'The daily listing check can’t read listing pages', html_url: 'x' }])).toEqual([]);
+    expect(await run({ ...blocked, B0AAAAAAA4: { status: 200, html: '<span id="productTitle">Lamp</span>' } })).toEqual([]);
   });
 });

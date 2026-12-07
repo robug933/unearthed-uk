@@ -219,3 +219,19 @@ export async function commitToBranch(
   await gh(token, 'PATCH', `${r}/git/refs/heads/${p.branch}`, { sha: commit.sha, force: false });
   return { sha: commit.sha, skipped };
 }
+
+/**
+ * Open an issue, unless an open one with the same title and label already exists (so a recurring
+ * problem doesn't open a new issue every day). Returns the issue's URL.
+ */
+export async function openIssueOnce(token: string, repo: string, p: { title: string; body: string; label: string }): Promise<string> {
+  const open = await gh<{ title: string; html_url: string; pull_request?: unknown }[]>(
+    token,
+    'GET',
+    `/repos/${repo}/issues?state=open&labels=${encodeURIComponent(p.label)}&per_page=100`,
+  );
+  const same = open.find((i) => !i.pull_request && i.title === p.title);
+  if (same) return same.html_url;
+  const made = await gh<{ html_url: string }>(token, 'POST', `/repos/${repo}/issues`, { title: p.title, body: p.body, labels: [p.label] });
+  return made.html_url;
+}
