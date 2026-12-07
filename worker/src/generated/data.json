@@ -274,6 +274,14 @@
       "title": "Plastic earth pin on a product that needs an earth"
     },
     {
+      "id": "class-ii-not-double-insulated",
+      "title": "Marked double insulated but not built that way"
+    },
+    {
+      "id": "parts-turn-and-twist-wiring",
+      "title": "Parts turn or unscrew by hand, twisting the wiring"
+    },
+    {
       "id": "plug-not-bs1363",
       "title": "Plug does not meet BS 1363"
     },

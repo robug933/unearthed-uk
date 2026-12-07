@@ -83,6 +83,8 @@ body:
         - label: No earth connection [no-earth-connection]
         - label: Poor earth continuity [earth-continuity-fail]
         - label: Plastic earth pin on a product that needs an earth [insulated-earth-pin-on-class-i]
+        - label: Marked double insulated but not built that way [class-ii-not-double-insulated]
+        - label: Parts turn or unscrew by hand, twisting the wiring [parts-turn-and-twist-wiring]
         - label: Plug does not meet BS 1363 [plug-not-bs1363]
         - label: Fuse missing, fake or wrongly rated [fuse-missing-or-wrong]
         - label: Live and neutral pins not sleeved [pin-sleeves-missing]

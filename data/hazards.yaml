@@ -67,6 +67,50 @@
       the "square inside a square" Class II symbol is present).
   regulations: [plugs-sockets-1994, bs-1363, eesr-2016]
 
+- id: class-ii-not-double-insulated
+  title: Marked double insulated but not built that way
+  severity: critical
+  summary: The product carries the Class II (double insulated) symbol, but bare metal sits against the flex or live parts.
+  why_dangerous: |
+    The "square inside a square" symbol means **Class II**: the product has no earth, and instead
+    two layers of insulation must separate everything live from anything you can touch. A metal
+    lamp can be Class II, but only if insulating parts keep the flex and lampholder away from the
+    metal: smooth bushes wherever the flex passes through metal, an insulated lampholder, and a
+    sheathed flex.
+
+    If the flex rubs on bare metal edges instead, one worn layer of insulation is all that stands
+    between mains and the metal body. There is no earth wire and no fuse to catch that fault, so the
+    metal simply becomes live.
+  how_to_check: |
+    Keep the product **unplugged**.
+
+    - Photograph the rating label with the Class II symbol.
+    - Photograph every place the flex enters, leaves or touches metal. Look for drilled holes or
+      threaded tubes with no plastic or rubber bush.
+    - Note whether the lampholder or other parts next to the flex are metal.
+    - If someone with a PAT tester can help, the Class II insulation test (live and neutral joined,
+      to the metal body) gives a reading you can photograph. Do not improvise this test.
+  regulations: [eesr-2016, bs-en-60598, gpsr-2005]
+
+- id: parts-turn-and-twist-wiring
+  title: Parts turn or unscrew by hand, twisting the wiring
+  severity: serious
+  summary: A lampholder, head or joint turns freely or unscrews by hand, twisting the flex inside.
+  why_dangerous: |
+    Lamps are moved, aimed and have bulbs screwed in and out. If the lampholder or a joint turns
+    with them, the flex inside twists each time. That strains the connections and wears the
+    insulation against metal edges, until a wire breaks or touches the body. BS EN 60598 expects
+    parts like lampholders to be fixed so they can't turn in normal use.
+  how_to_check: |
+    Keep the product **unplugged**, with the bulb removed.
+
+    - Hold the base and gently turn the lampholder or head as you would when fitting a bulb. Does it
+      turn with your hand? Does it keep turning, or unscrew completely?
+    - Note how much force it took (for example "turned easily by hand, no tools").
+    - Photograph or video it turning, and photograph the flex where it twists.
+    - Don't force anything, and don't take apart parts that aren't meant to be opened.
+  regulations: [eesr-2016, bs-en-60598]
+
 - id: plug-not-bs1363
   title: Plug does not meet BS 1363
   severity: serious
