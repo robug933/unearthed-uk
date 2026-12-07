@@ -13,7 +13,7 @@ photos:
     kind: product
 findings:
   - hazard: cable-abrasion-risk
-    description: "TODO: what you saw or measured, in plain facts."
+    description: "what you saw or measured, in plain facts."
     photos:
       - 01-product-sdfsdf.jpg
 actions: []
