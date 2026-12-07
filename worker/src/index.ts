@@ -26,12 +26,12 @@ import { randomSuffix } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import { parseListingUrl } from '../../src/lib/marketplaces.ts';
 import data from './generated/data.json' with { type: 'json' };
-import { siteOrigin, type Env, type SubmissionMessage } from './env.ts';
+import { apiOrigin, siteOrigin, type Env, type SubmissionMessage } from './env.ts';
 import { MESSAGES, capacity, fallbackUrl, recordSubmission, underAccountLimit } from './capacity.ts';
 import { GitHubError, installationToken, pullRequestsBy, readFile } from './github.ts';
 import { runListingChecks } from './checks.ts';
 import { removeUnpublishedPhotos } from './cleanup.ts';
-import { acceptSubmission, photoKey, processSubmission } from './jobs.ts';
+import { acceptSubmission, photoCacheKey, photoKey, processSubmission } from './jobs.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
@@ -262,9 +262,22 @@ const submit: Handler = async (req, env) => {
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
+/**
+ * Public and unauthenticated, and each fresh answer lists KV and may ask GitHub about up to 10 pull
+ * requests, so it's cached for 30 seconds (per Cloudflare data centre). KV lists lag by up to a
+ * minute anyway, and the /submissions/ page looks up a linked submission on its own if it's missing.
+ */
+const LIST_CACHE = 'public, max-age=30';
+
 const submissionsList: Handler = async (_req, env) => {
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+  const key = `${apiOrigin(env)}/api/submissions?cache=30s`;
+  const hit = await cache?.match(key);
+  if (hit) return hit;
   const recs = await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 10);
-  return json({ submissions: recs.filter((r) => r.state !== 'merged' && r.state !== 'closed').map(toPublic) }, 200, NO_STORE);
+  const res = json({ submissions: recs.filter((r) => r.state !== 'merged' && r.state !== 'closed').map(toPublic) }, 200, { 'Cache-Control': LIST_CACHE });
+  await cache?.put(key, res.clone());
+  return res;
 };
 
 const oneSubmission = async (env: Env, id: string) => {
@@ -299,9 +312,10 @@ const mySubmissions: Handler = async (req, env) => {
  */
 const PHOTO_CACHE = 'public, max-age=86400';
 
-const photo = async (req: Request, env: Env, sha: string): Promise<Response> => {
+const photo = async (env: Env, sha: string): Promise<Response> => {
   const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
-  const hit = await cache?.match(req);
+  const key = photoCacheKey(apiOrigin(env), sha);
+  const hit = await cache?.match(key);
   if (hit) return hit;
   const obj = await env.PHOTOS.get(photoKey(sha));
   if (!obj) return new Response('Not found.\n', { status: 404, headers: { 'Cache-Control': 'public, max-age=300' } });
@@ -313,7 +327,7 @@ const photo = async (req: Request, env: Env, sha: string): Promise<Response> => 
       'Access-Control-Allow-Origin': '*',
     },
   });
-  await cache?.put(req, res.clone());
+  await cache?.put(key, res.clone());
   return res;
 };
 
@@ -336,14 +350,19 @@ const PHOTO_PATH = /^\/photos\/([a-f0-9]{64})\.jpg$/;
 const SUBMISSION_PATH = /^\/api\/submissions\/(\d{4}-\d{2}-\d{2}-[a-z0-9]{4})$/;
 
 async function route(req: Request, env: Env, url: URL): Promise<Response> {
-  const handler = routes[`${req.method} ${url.pathname}`];
+  // HEAD gets what GET would, without the body (uptime checks, link checkers). Not for /auth/*,
+  // which has side effects.
+  const head = req.method === 'HEAD' && !url.pathname.startsWith('/auth/');
+  const res = await routeAs(head ? 'GET' : req.method, req, env, url);
+  return head ? new Response(null, { status: res.status, headers: res.headers }) : res;
+}
+
+async function routeAs(method: string, req: Request, env: Env, url: URL): Promise<Response> {
+  const handler = routes[`${method} ${url.pathname}`];
   if (handler) return handler(req, env, url);
-  if (req.method === 'GET' || req.method === 'HEAD') {
+  if (method === 'GET') {
     const p = url.pathname.match(PHOTO_PATH);
-    if (p) {
-      const res = await photo(new Request(req.url, { method: 'GET', headers: req.headers }), env, p[1]!);
-      return req.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
-    }
+    if (p) return photo(env, p[1]!);
     const s = url.pathname.match(SUBMISSION_PATH);
     if (s) return oneSubmission(env, s[1]!);
   }

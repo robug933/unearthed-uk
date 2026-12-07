@@ -6,6 +6,8 @@
  */
 import { byLastCheck, checkListing, archivePage, type CheckDeps, type ListingCheckResult } from '../../scripts/lib/listing-check.ts';
 import { fetchPage } from '../../scripts/lib/listing-page.ts';
+import type { WorkerData } from '../../scripts/lib/worker-data.ts';
+import data from './generated/data.json' with { type: 'json' };
 import type { Env } from './env.ts';
 import { commitToBranch, gh, listFiles, openIssueOnce, readFile } from './github.ts';
 
@@ -15,7 +17,7 @@ export interface CheckRunOptions {
   maxPages?: number;
   /** Wayback snapshots per run (slow, and rate-limited for anonymous use). */
   maxArchives?: number;
-  deps?: CheckDeps;
+  deps?: Partial<CheckDeps>;
 }
 
 export async function runListingChecks(env: Env, token: string, opts: CheckRunOptions): Promise<{ results: ListingCheckResult[]; commit: string | null; skipped: string[] }> {
@@ -40,6 +42,7 @@ export async function runListingChecks(env: Env, token: string, opts: CheckRunOp
   for (const f of byLastCheck(files)) {
     if (pages >= maxPages) break;
     const r = await checkListing(f.id, f.text, opts.today, {
+      marketplaces: opts.deps?.marketplaces ?? (data as WorkerData).marketplaces,
       fetchPage: async (url, timeout) => {
         pages++;
         return (opts.deps?.fetchPage ?? fetchPage)(url, timeout);

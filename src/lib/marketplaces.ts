@@ -25,6 +25,21 @@ export function findMarketplaceForHost(host: string, rules: MarketplaceRules[]):
   return rules.find((m) => m.data.domains.some((d) => hostMatches(h, d)));
 }
 
+/** Whether `input` is an https address on this marketplace's own domains (or its share-link domains). */
+export function isMarketplaceUrl(input: string, marketplaceId: string, rules: MarketplaceRules[]): boolean {
+  const m = rules.find((r) => r.id === marketplaceId);
+  if (!m) return false;
+  let url: URL;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return [...m.data.domains, ...m.data.short_link_domains].some((d) => hostMatches(host, d));
+}
+
 export function normaliseListingId(id: string, rules: MarketplaceRules): string {
   switch (rules.data.listing_id.case) {
     case 'upper':
