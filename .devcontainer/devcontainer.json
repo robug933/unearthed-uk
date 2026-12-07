@@ -1,0 +1,37 @@
+// Dev container for Unearthed: Linux Node 24 LTS + GitHub CLI + editor tooling.
+// Open in VS Code with "Dev Containers: Reopen in Container".
+{
+  "name": "Unearthed",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "24" },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "remoteUser": "vscode",
+  "containerEnv": {
+    // Keep Claude Code's login/settings in a named volume so they survive rebuilds.
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+    "ASTRO_TELEMETRY_DISABLED": "1"
+  },
+  "mounts": [
+    "source=unearthed-claude-config,target=/home/vscode/.claude,type=volume"
+  ],
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "forwardPorts": [4321],
+  "portsAttributes": {
+    "4321": { "label": "Astro (dev / preview)", "onAutoForward": "notify" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "anthropic.claude-code",
+        "astro-build.astro-vscode",
+        "bradlc.vscode-tailwindcss",
+        "redhat.vscode-yaml",
+        "ms-playwright.playwright",
+        "vitest.explorer",
+        "editorconfig.editorconfig"
+      ]
+    }
+  }
+}
