@@ -8,6 +8,7 @@ import { parseListingUrl } from '../../src/lib/marketplaces.ts';
 import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../src/lib/schema.ts';
 import { photoFileName, productSlug, scaffold, slugify, type ScaffoldInput } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
+import { mdText } from './markdown.ts';
 import type { Session } from './tokens.ts';
 
 export const LIMITS = {
@@ -233,16 +234,15 @@ export async function planSubmission(
 
 export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, photoUrls: string[] = []): string {
   const { lookup } = plan;
-  const md = (t: string) => t.replace(/[[\]()<>*_`|\\]/g, (c) => `\\${c}`);
   const gallery = photoUrls.length
     ? `\n### Photos\nFull size (the files in this pull request are small previews; the full images are stored by their SHA-256):\n\n${photoUrls
-        .map((u, i) => `${i + 1}. [${md(plan.photoCaptions[i] ?? `Photo ${i + 1}`)}](${u})`)
+        .map((u, i) => `${i + 1}. [${mdText(plan.photoCaptions[i] ?? `Photo ${i + 1}`)}](${u})`)
         .join('\n')}\n`
     : '';
   return `New evidence submitted through the website by @${user.login}.
 
 - **Listing:** ${lookup.marketplaceName} ${lookup.listingId} — ${lookup.canonicalUrl}
-- **${lookup.existing ? 'Adds a report to' : 'New product'}:** ${plan.title}
+- **${lookup.existing ? 'Adds a report to' : 'New product'}:** ${mdText(plan.title)}
 - **Report:** \`${plan.reportId}\` (verification: pending)
 
 The photos were re-encoded in the submitter's browser and their metadata stripped again by the submission service.
