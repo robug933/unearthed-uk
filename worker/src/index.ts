@@ -14,8 +14,9 @@
  *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
  *
  * Queue consumer: opens the pull request for each submission (see jobs.ts).
- * Cron: hourly, refreshes the state of open submission pull requests; daily, checks every recorded
- * listing and commits what changed (see checks.ts).
+ * Cron: hourly, refreshes the state of open submission pull requests and deletes the photos of
+ * ones closed without merging (see cleanup.ts); daily, checks every recorded listing and commits
+ * what changed (see checks.ts).
  *
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
  * opened by the GitHub App, with the commit authored as the user so they're credited.
@@ -29,6 +30,7 @@ import { siteOrigin, type Env, type SubmissionMessage } from './env.ts';
 import { MESSAGES, capacity, fallbackUrl, recordSubmission, underAccountLimit } from './capacity.ts';
 import { GitHubError, installationToken, pullRequestsBy, readFile } from './github.ts';
 import { runListingChecks } from './checks.ts';
+import { removeUnpublishedPhotos } from './cleanup.ts';
 import { acceptSubmission, photoKey, processSubmission } from './jobs.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
@@ -46,6 +48,22 @@ function json(body: unknown, status = 200, headers: HeadersInit = {}): Response 
 }
 const fail = (status: number, code: string, message: string, fallback?: string) =>
   json({ error: { code, message, ...(fallback && { fallbackUrl: fallback }) } }, status);
+
+/**
+ * On every response. The API serves JSON, redirects and photos, never pages, so it allows nothing
+ * to load or frame it. Photos may be embedded anywhere (reports are meant to be shared); the rest
+ * only by the site (same-site).
+ */
+function secure(res: Response, opts: { photo: boolean }): Response {
+  const h = new Headers(res.headers);
+  h.set('Strict-Transport-Security', 'max-age=31536000');
+  h.set('X-Content-Type-Options', 'nosniff');
+  h.set('Referrer-Policy', 'no-referrer');
+  h.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  h.set('X-Frame-Options', 'DENY');
+  h.set('Cross-Origin-Resource-Policy', opts.photo ? 'cross-origin' : 'same-site');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
 
 function cors(env: Env, res: Response): Response {
   const h = new Headers(res.headers);
@@ -275,6 +293,12 @@ const mySubmissions: Handler = async (req, env) => {
   );
 };
 
+/**
+ * A day, not a year, though the bytes never change: a photo can be deleted (a submission closed
+ * without merging, or a takedown), and the Worker can only clear its own data centre's cache.
+ */
+const PHOTO_CACHE = 'public, max-age=86400';
+
 const photo = async (req: Request, env: Env, sha: string): Promise<Response> => {
   const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
   const hit = await cache?.match(req);
@@ -284,7 +308,7 @@ const photo = async (req: Request, env: Env, sha: string): Promise<Response> => 
   const res = new Response(obj.body, {
     headers: {
       'Content-Type': 'image/jpeg',
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': PHOTO_CACHE,
       ETag: obj.httpEtag,
       'Access-Control-Allow-Origin': '*',
     },
@@ -337,10 +361,9 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     const isApi = url.pathname.startsWith('/api/');
-    if (req.method === 'OPTIONS' && isApi) return cors(env, new Response(null, { status: 204 }));
     let res: Response;
     try {
-      res = await route(req, env, url);
+      res = req.method === 'OPTIONS' && isApi ? new Response(null, { status: 204 }) : await route(req, env, url);
     } catch (e) {
       if (e instanceof SubmissionError) res = fail(400, e.code, e.message);
       else {
@@ -349,7 +372,7 @@ export default {
         res = fail(502, 'server', `Something went wrong on our side${gh}. Nothing was submitted. Try again later, or send it through GitHub’s form.`, fallbackUrl(env));
       }
     }
-    return isApi ? cors(env, res) : res;
+    return secure(isApi ? cors(env, res) : res, { photo: PHOTO_PATH.test(url.pathname) });
   },
 
   async queue(batch: { messages: readonly QueueMessage<SubmissionMessage>[] }, env: Env): Promise<void> {
@@ -369,6 +392,11 @@ export default {
   async scheduled(event: { cron: string }, env: Env): Promise<void> {
     // Hourly: notice merged or closed submission pull requests, so they leave the in-progress lists.
     await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 50, 0);
+    const cleanup = await removeUnpublishedPhotos(env, appToken(env)).catch((e: unknown) => ({ error: String(e) }));
+    if ('error' in cleanup) console.error('photo cleanup failed:', cleanup.error);
+    else if (cleanup.skipped) console.warn(`photo cleanup skipped: ${cleanup.skipped}`);
+    else if (cleanup.done.length || cleanup.cancelled.length)
+      console.log(`photo cleanup: ${cleanup.done.length} submissions, ${cleanup.removed.length} photos deleted, ${cleanup.kept.length} kept (still used), ${cleanup.cancelled.length} cancelled (reopened or merged)`);
     if (event.cron === LISTING_CHECKS_CRON) {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });

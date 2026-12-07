@@ -1,0 +1,78 @@
+# Delete one full-size photo (and its preview) from R2 straight away, for a takedown request or a
+# photo that shows something private. Actions → Remove a photo → Run workflow, with the photo's
+# SHA-256 (the 64 characters in its /photos/<sha256>.jpg link, or `sha256:` in the report).
+#
+# This only deletes the copy in R2 and clears Cloudflare's cache of it. If a report in the data uses
+# the photo, the run lists it: edit or remove that report too, or the site will show a preview whose
+# full-size link is broken. Old commits keep the preview; ask GitHub Support to purge them if needed.
+#
+# Submissions closed without merging have their photos deleted automatically a week later
+# (worker/src/cleanup.ts).
+name: Remove a photo
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: The photo's SHA-256 (64 lower-case hex characters)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: photos
+  cancel-in-progress: false
+
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: submission-worker
+    steps:
+      - name: Check the hash
+        env:
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          [[ "$SHA" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::Not a SHA-256: give the 64 lower-case hex characters."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Delete from R2
+        env:
+          SHA: ${{ inputs.sha256 }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler r2 object delete "unearthed-photos/photos/$SHA.jpg" --remote
+          npx wrangler r2 object delete "unearthed-photos/previews/$SHA.jpg" --remote || echo "No preview in R2 (fine for photos added through git)."
+      - name: Clear Cloudflare's cache of it
+        env:
+          SHA: ${{ inputs.sha256 }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ZONE_NAME: ${{ vars.CLOUDFLARE_ZONE || 'unearthed.org.uk' }}
+          PHOTOS_URL: ${{ vars.API_URL || 'https://api.unearthed.org.uk' }}/photos
+        run: |
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          zone=$(curl -sf -H "$auth" "https://api.cloudflare.com/client/v4/zones?name=$ZONE_NAME" | jq -r '.result[0].id // empty')
+          if [ -z "$zone" ]; then echo "::warning::Couldn't find the $ZONE_NAME zone; cached copies expire within a day."; exit 0; fi
+          curl -sf -X POST -H "$auth" -H 'Content-Type: application/json' "https://api.cloudflare.com/client/v4/zones/$zone/purge_cache" \
+            --data "{\"files\":[\"$PHOTOS_URL/$SHA.jpg\"]}" | jq -e '.success' >/dev/null \
+            && echo "Cache cleared." || echo "::warning::Couldn't clear the cache; cached copies expire within a day."
+      - name: Is it still in the data?
+        env:
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          if used=$(grep -rl --include=report.md "$SHA" data/reports); then
+            echo "::warning::These reports still use the photo; edit or remove them too: $used"
+            { echo "### Still used by"; echo; echo "$used" | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No report in the data uses it."
+          fi

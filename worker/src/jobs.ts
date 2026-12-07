@@ -14,7 +14,7 @@ import { openIssueOnce, openPullRequest } from './github.ts';
 import { planSubmission, pullRequestBody, SubmissionError, type RepoReader, type Submission } from './submission.ts';
 import { mdText } from './markdown.ts';
 import type { Session } from './tokens.ts';
-import { getRecord, saveRecord, updateRecord, type SubmissionRecord } from './tracking.ts';
+import { getRecord, rememberPhotos, saveRecord, updateRecord, type SubmissionRecord } from './tracking.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 
 export interface Job {
@@ -64,6 +64,7 @@ export async function acceptSubmission(
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
   };
+  await rememberPhotos(env.TRACKING, p.id, hashes);
   await saveRecord(env.TRACKING, rec);
   await env.SUBMISSIONS.send({ id: p.id });
   return rec;
