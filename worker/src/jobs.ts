@@ -29,6 +29,12 @@ export interface Job {
 }
 
 export const photoKey = (sha: string) => `photos/${sha}.jpg`;
+/**
+ * Where a photo is kept in the Workers cache. Versioned: bump it when the cached headers change, so
+ * copies stored under the old rules (which may last a year) are never used again. Client query
+ * strings are ignored, so they can't bypass the cache either.
+ */
+export const photoCacheKey = (apiOrigin: string, sha: string) => `${apiOrigin}/photos/${sha}.jpg?cache=v2`;
 export const previewKey = (sha: string) => `previews/${sha}.jpg`;
 const jobKey = (id: string) => `submissions/${id}.json`;
 

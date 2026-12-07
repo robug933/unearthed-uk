@@ -52,7 +52,9 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
 - **Tracking:** `GET /api/submissions` lists everything in progress (queued, waiting, failed, open
   pull request) for the site's [/submissions/](https://unearthed.org.uk/submissions/) page;
   `GET /api/submissions/<id>` follows one; `GET /api/me/submissions` lists the signed-in person's
-  submissions plus pull requests they opened on GitHub. Uncredited submissions show as
+  submissions plus pull requests they opened on GitHub. The public list is cached for 30 seconds
+  (each fresh answer lists KV and may ask GitHub). `HEAD` answers like `GET` (not on `/auth/*`).
+  Uncredited submissions show as
   "anonymous". One person can't send the same listing again while their first is queued or its
   pull request is open; the lookup warns them before they fill in the form.
 - **Listing lookup:** like `new:report`, it reads the listing page for the title, seller and
@@ -63,6 +65,7 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   price changed, or a week has passed; removed listings are looked at monthly. When something
   changed, or monthly while live, it asks the Wayback Machine for a snapshot (5 a day at most) and
   records `archive_url`. Captchas and pages it can't read are skipped, never recorded as removed.
+  It only fetches `https` addresses on the listing's own marketplace, whatever the YAML says.
   All the changes go in one commit to the default branch, which redeploys the site; listings edited
   while it ran are left for the next day. `npm run check:listings` does the same from your own
   computer, which marketplaces block less often. Logs: Cloudflare dashboard → the Worker → Logs.

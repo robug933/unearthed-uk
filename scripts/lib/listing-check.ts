@@ -6,6 +6,7 @@
  * (captchas, errors, layouts we can't read) are skipped, never recorded as removed.
  */
 import { isMap, isSeq, parse as parseYaml, parseDocument, YAMLSeq } from 'yaml';
+import { isMarketplaceUrl, type MarketplaceRules } from '../../src/lib/marketplaces.ts';
 import type { CheckStatus } from '../../src/lib/schema.ts';
 import { extractListingDetails, fetchPage, looksBlocked } from './listing-page.ts';
 
@@ -136,13 +137,15 @@ export interface ListingCheckResult {
 }
 
 export interface CheckDeps {
+  /** Only https addresses on the listing's own marketplace are fetched, whatever the YAML says. */
+  marketplaces: MarketplaceRules[];
   fetchPage?: typeof fetchPage;
   /** Undefined or returning undefined: no snapshot. */
   archive?: (url: string) => Promise<string | undefined>;
 }
 
 /** Check one listing, given its YAML. Never throws. */
-export async function checkListing(id: string, yamlText: string, today: string, deps: CheckDeps = {}, opts: { force?: boolean } = {}): Promise<ListingCheckResult> {
+export async function checkListing(id: string, yamlText: string, today: string, deps: CheckDeps, opts: { force?: boolean } = {}): Promise<ListingCheckResult> {
   let listing: { url?: string; draft?: boolean; checks?: CheckEntry[] };
   try {
     listing = (parseYaml(yamlText) ?? {}) as typeof listing;
@@ -155,6 +158,7 @@ export async function checkListing(id: string, yamlText: string, today: string, 
   if (!opts.force && !dueForCheck(checks, today)) return { id, outcome: 'not-due', summary: 'checked recently' };
 
   const marketplace = id.split('/')[0]!;
+  if (!isMarketplaceUrl(listing.url, marketplace, deps.marketplaces)) return { id, outcome: 'skipped', summary: `not fetched: the url isn't an https address on ${marketplace}` };
   const page = await (deps.fetchPage ?? fetchPage)(listing.url, 15_000);
   if (!page.ok) return { id, outcome: 'skipped', summary: page.message };
   const found = classifyListingPage(page.status, page.html, marketplace);

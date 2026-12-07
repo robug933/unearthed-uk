@@ -15,7 +15,7 @@
  */
 import { apiOrigin, type Env } from './env.ts';
 import { gh } from './github.ts';
-import { photoKey, previewKey } from './jobs.ts';
+import { photoCacheKey, photoKey, previewKey } from './jobs.ts';
 import { activeRecords, cleanupKey, getRecord, photosKey, photosOf, saveRecord, updateRecord, type State } from './tracking.ts';
 
 const SHA = /^[a-f0-9]{64}$/;
@@ -104,5 +104,5 @@ export async function removeUnpublishedPhotos(env: Env, token: () => Promise<str
 /** Drop this data centre's cached copy; others expire within a day (the photo route's cache lifetime). */
 async function forgetCached(env: Env, sha: string): Promise<void> {
   const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
-  await cache?.delete(`${apiOrigin(env)}/photos/${sha}.jpg`).catch(() => undefined);
+  await cache?.delete(photoCacheKey(apiOrigin(env), sha)).catch(() => undefined);
 }

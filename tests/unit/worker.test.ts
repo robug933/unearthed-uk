@@ -611,6 +611,42 @@ describe('worker HTTP handler', () => {
     expect(res.body.error.message).toMatch(/preview/);
   });
 
+  it('caches photos under a versioned key, and the public list for 30 seconds', async () => {
+    const stored = new Map<string, Response>();
+    const keyOf = (k: string | Request) => (typeof k === 'string' ? k : k.url);
+    vi.stubGlobal('caches', {
+      default: {
+        match: async (k: string | Request) => stored.get(keyOf(k))?.clone(),
+        put: async (k: string | Request, r: Response) => void stored.set(keyOf(k), r),
+        delete: async (k: string | Request) => stored.delete(keyOf(k)),
+      },
+    });
+    const h = await harness();
+    const sent = await h.call('POST', '/api/submit', h.form());
+    const sha = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!.slice('photos/'.length, -'.jpg'.length);
+
+    // A copy cached under the old rules (no version) is never served.
+    stored.set(`https://api.example.org/photos/${sha}.jpg`, new Response('old', { headers: { 'Cache-Control': 'public, max-age=31536000, immutable' } }));
+    const first = await h.call('GET', `/photos/${sha}.jpg?bust=1`, undefined, {});
+    expect(first.res.headers.get('Cache-Control')).toBe('public, max-age=86400');
+    expect([...stored.keys()]).toContain(`https://api.example.org/photos/${sha}.jpg?cache=v2`);
+    // Served from the cache even once R2 no longer has it (a query string doesn't get round it).
+    h.r2store.delete(`photos/${sha}.jpg`);
+    expect((await h.call('GET', `/photos/${sha}.jpg?other=2`, undefined, {})).status).toBe(200);
+
+    const list = await h.call('GET', '/api/submissions', undefined, {});
+    expect(list.res.headers.get('Cache-Control')).toBe('public, max-age=30');
+    expect(list.body.submissions.map((s: { id: string }) => s.id)).toEqual([sent.body.reportId]);
+    const kvLists = () => h.calls.length;
+    const before = kvLists();
+    h.env.TRACKING.store.clear();
+    // From the cache: same answer, no GitHub calls, though KV is now empty.
+    const again = await h.call('GET', '/api/submissions', undefined, {});
+    expect(again.body.submissions.map((s: { id: string }) => s.id)).toEqual([sent.body.reportId]);
+    expect(kvLists()).toBe(before);
+    expect(again.res.headers.get('Access-Control-Allow-Origin')).toBe('https://example.org');
+  });
+
   it('sends security headers on every response', async () => {
     const h = await harness();
     for (const [method, path] of [['GET', '/api/version'], ['GET', '/nope'], ['OPTIONS', '/api/submit'], ['GET', '/auth/login']] as const) {
@@ -621,6 +657,15 @@ describe('worker HTTP handler', () => {
       expect(res.headers.get('Content-Security-Policy'), path).toContain("frame-ancestors 'none'");
       expect(res.headers.get('Cross-Origin-Resource-Policy'), path).toBe('same-site');
     }
+    // HEAD answers like GET, without a body.
+    const head = (path: string) => h.worker.fetch(new Request(`https://w.example${path}`, { method: 'HEAD' }), h.env as never);
+    for (const path of ['/api/version', '/api/status', '/api/submissions']) {
+      const res = await head(path);
+      expect(res.status, path).toBe(200);
+      expect(await res.text(), path).toBe('');
+      expect(res.headers.get('X-Content-Type-Options'), path).toBe('nosniff');
+    }
+    expect((await head('/api/nope')).status).toBe(404);
     // CORS still applies on top.
     expect((await h.call('GET', '/api/version', undefined, {})).res.headers.get('Access-Control-Allow-Origin')).toBe('https://example.org');
   });

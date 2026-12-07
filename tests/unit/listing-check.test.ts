@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
+import { workerData } from '../../scripts/lib/worker-data.ts';
+import { SEED } from './helpers.ts';
 import { appendCheck, checkListing, classifyListingPage, dueForCheck, nextCheck, wantArchive, CHECKER } from '../../scripts/lib/listing-check.ts';
 
 const AMAZON = `<html><head><title>Lamp : Amazon.co.uk: Lighting</title></head><body>
@@ -67,9 +69,11 @@ describe('appendCheck', () => {
 });
 
 describe('checkListing', () => {
+  const { marketplaces } = workerData(SEED);
   const yaml = 'product: lamp\nurl: https://www.amazon.co.uk/dp/B0TEST0001\nchecks:\n  - date: 2026-12-01\n    status: live\n';
   it('fetches, records and archives a change', async () => {
     const r = await checkListing('amazon-uk/B0TEST0001', yaml, '2026-12-10', {
+      marketplaces,
       fetchPage: async () => ({ ok: true, status: 404, html: '' }),
       archive: async () => 'https://web.archive.org/web/20261210000000/x',
     });
@@ -78,7 +82,27 @@ describe('checkListing', () => {
     expect(parseYaml(r.newText!).checks.at(-1)).toEqual({ date: '2026-12-10', status: 'removed', by: CHECKER });
   });
   it('skips what it can’t read, and drafts', async () => {
-    expect(await checkListing('amazon-uk/B0TEST0001', yaml, '2026-12-10', { fetchPage: async () => ({ ok: false, message: 'timeout' }) })).toMatchObject({ outcome: 'skipped', summary: 'timeout' });
-    expect(await checkListing('amazon-uk/B0TEST0001', `draft: true\n${yaml}`, '2026-12-10')).toMatchObject({ outcome: 'not-due' });
+    expect(await checkListing('amazon-uk/B0TEST0001', yaml, '2026-12-10', { marketplaces, fetchPage: async () => ({ ok: false, message: 'timeout' }) })).toMatchObject({ outcome: 'skipped', summary: 'timeout' });
+    expect(await checkListing('amazon-uk/B0TEST0001', `draft: true\n${yaml}`, '2026-12-10', { marketplaces })).toMatchObject({ outcome: 'not-due' });
+  });
+  it('only fetches https addresses on the listing’s own marketplace', async () => {
+    const fetched: string[] = [];
+    const deps = { marketplaces, fetchPage: async (url: string) => (fetched.push(url), { ok: true as const, status: 404, html: '' }) };
+    for (const url of [
+      'http://www.amazon.co.uk/dp/B0TEST0001',
+      'https://www.ebay.co.uk/itm/123456789012',
+      'https://evil.example/www.amazon.co.uk/dp/B0TEST0001',
+      'https://www.amazon.co.uk.evil.example/dp/B0TEST0001',
+      'https://user:pw@www.amazon.co.uk/dp/B0TEST0001',
+      'file:///etc/passwd',
+      'not a url',
+    ]) {
+      const r = await checkListing('amazon-uk/B0TEST0001', yaml.replace(/url: .*/, `url: ${url}`), '2026-12-10', deps);
+      expect(r, url).toMatchObject({ outcome: 'skipped', summary: expect.stringMatching(/not fetched/) });
+    }
+    expect(fetched).toEqual([]);
+    // Its own domain is fine.
+    expect((await checkListing('amazon-uk/B0TEST0001', yaml, '2026-12-10', deps)).outcome).toBe('recorded');
+    expect(fetched).toEqual(['https://www.amazon.co.uk/dp/B0TEST0001']);
   });
 });
