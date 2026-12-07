@@ -6,7 +6,7 @@
  * Env: REPO, PR_NUMBER, COMMENT_BODY, COMMENT_ID, ACTOR, APP_TOKEN (contents: write), GITHUB_TOKEN (comments).
  * Runs code from the default branch only; nothing from the pull request is executed.
  */
-import { parseVerifyCommand, setVerification } from './lib/verify-command.ts';
+import { parseVerifyCommand, publishBlockers, setVerification } from './lib/verify-command.ts';
 
 const env = (k: string) => {
   const v = process.env[k];
@@ -62,16 +62,34 @@ if (!reports.length) {
 }
 
 const ref = encodeURIComponent(pull.head.ref);
+const current = await Promise.all(
+  reports.map(async (path) => {
+    const file = await gh<{ content: string; sha: string }>(app, 'GET', `/repos/${repo}/contents/${path}?ref=${ref}`);
+    return { path, sha: file.sha, text: Buffer.from(file.content, 'base64').toString('utf8') };
+  }),
+);
+
+// Publishing levels make the strict checks apply; don't commit something CI is bound to reject.
+if (cmd.level !== 'pending') {
+  const problems = current.flatMap((r) => publishBlockers(r.text).map((p) => `- \`${r.path}\`: ${p}`));
+  if (problems.length) {
+    await react('confused');
+    await reply(
+      `@${env('ACTOR')} Not verified yet, because it would fail the published-report checks:\n\n${problems.join('\n')}\n\n` +
+        'Ask the contributor to fix these (or edit the branch), then comment `/verify` again. Nothing was changed.',
+    );
+    process.exit(0);
+  }
+}
+
 const done: string[] = [];
-for (const path of reports) {
-  const file = await gh<{ content: string; sha: string }>(app, 'GET', `/repos/${repo}/contents/${path}?ref=${ref}`);
-  const before = Buffer.from(file.content, 'base64').toString('utf8');
+for (const { path, sha, text: before } of current) {
   const after = setVerification(before, cmd);
   if (after === before) continue;
   await gh(app, 'PUT', `/repos/${repo}/contents/${path}`, {
     message: `Set verification: ${cmd.level} on ${path.split('/')[3]}\n\nRequested by @${env('ACTOR')} in #${pr}.`,
     content: Buffer.from(after, 'utf8').toString('base64'),
-    sha: file.sha,
+    sha,
     branch: pull.head.ref,
   });
   done.push(path);

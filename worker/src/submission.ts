@@ -53,9 +53,9 @@ export const submissionSchema = z.strictObject({
     .array(
       z.strictObject({
         hazard: z.string(),
-        description: para(4000).default(''),
+        description: para(4000).min(1, 'describe what you saw or measured for each problem'),
         /** Indexes into `photos`. */
-        photos: z.array(z.number().int().nonnegative()).max(LIMITS.photos).default([]),
+        photos: z.array(z.number().int().nonnegative()).min(1, 'each problem needs at least one photo that shows it').max(LIMITS.photos),
       }),
     )
     .min(1, 'choose at least one problem')
@@ -74,7 +74,7 @@ export const submissionSchema = z.strictObject({
     )
     .max(20)
     .default([]),
-  account: para(20_000).default(''),
+  account: para(20_000).min(1, 'tell us in your own words what happened'),
   /** "github" to be credited by GitHub username, otherwise "anonymous". */
   credit: z.enum(['github', 'anonymous']).default('anonymous'),
   confirmPublic: z.literal(true, { error: 'please confirm you understand the submission is public' }),

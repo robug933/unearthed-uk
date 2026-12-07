@@ -117,6 +117,9 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
   await expect(page.getByText(/Please tick the box/)).toBeVisible();
   await page.getByRole('checkbox', { name: /I understand this is published/ }).check();
   await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByText(/in your own words \(section 7\)/)).toBeVisible();
+  await page.getByLabel('What you bought, what you found, and what happened next').fill('I bought it and opened the plug.');
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
 
   await expect(page.getByRole('link', { name: 'view your pull request on GitHub' })).toHaveAttribute('href', 'https://github.com/example/unearthed/pull/9');
   const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
@@ -177,6 +180,11 @@ test('if a submission fails, offers the GitHub form and copies the answers', asy
   await page.getByRole('checkbox', { name: /No earth connection/i }).check();
   await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
   await page.getByRole('checkbox', { name: /I understand this is published/ }).check();
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByText(/needs at least one photo/)).toBeVisible();
+  await page.getByLabel('Add photos').setInputFiles(PHOTO);
+  await page.getByLabel('What does it show?').fill('The plug face.');
+  await page.getByLabel('What you bought, what you found, and what happened next').fill('I bought it.');
   await page.getByRole('button', { name: 'Submit evidence' }).click();
   await expect(page.getByText(/Nothing was sent/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open the GitHub form' })).toHaveAttribute('href', /submit-evidence\.yml/);

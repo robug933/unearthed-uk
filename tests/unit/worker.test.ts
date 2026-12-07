@@ -138,10 +138,16 @@ describe('web submission', () => {
     ).rejects.toMatchObject({ code: 'needs-listing-details' });
   });
 
+  it('requires a description and a photo for every problem, and an account', () => {
+    expect(submissionSchema.safeParse({ ...base, findings: [{ hazard: 'no-earth-connection', description: 'x', photos: [] }] }).success).toBe(false);
+    expect(submissionSchema.safeParse({ ...base, findings: [{ hazard: 'no-earth-connection', description: ' ', photos: [0] }] }).success).toBe(false);
+    expect(submissionSchema.safeParse({ ...base, account: '' }).success).toBe(false);
+  });
+
   it('rejects unknown hazards, bad photo references and unknown marketplaces', async () => {
     const ctx = { data, repo: fixtureRepo(FIXTURE), dataPath: 'data', today: '2026-12-07', suffix: 'web4' };
-    await expect(planSubmission(submissionSchema.parse({ ...base, findings: [{ hazard: 'made-up', description: 'x' }] }), user, ctx)).rejects.toBeInstanceOf(SubmissionError);
-    await expect(planSubmission(submissionSchema.parse({ ...base, findings: [{ hazard: 'no-earth-connection', photos: [3] }] }), user, ctx)).rejects.toThrow(/photo 4/);
+    await expect(planSubmission(submissionSchema.parse({ ...base, findings: [{ hazard: 'made-up', description: 'x', photos: [0] }] }), user, ctx)).rejects.toBeInstanceOf(SubmissionError);
+    await expect(planSubmission(submissionSchema.parse({ ...base, findings: [{ hazard: 'no-earth-connection', description: 'x', photos: [3] }] }), user, ctx)).rejects.toThrow(/photo 4/);
     await expect(planSubmission(submissionSchema.parse({ ...base, listingUrl: 'https://example.com/x' }), user, ctx)).rejects.toMatchObject({ code: 'unknown-listing' });
     expect(submissionSchema.safeParse({ ...base, confirmPublic: false }).success).toBe(false);
     expect(submissionSchema.safeParse({ ...base, listing: { ...base.listing, title: 'two\nlines' } }).success).toBe(false);
@@ -198,6 +204,7 @@ describe('worker HTTP handler', () => {
         product: { name: 'Web lamp', category: 'lamp', summary: 'A lamp.' },
         findings: [{ hazard: 'no-earth-connection', description: 'No earth.', photos: [0] }],
         photos: [{ caption: 'The plug.', kind: 'plug' }],
+        account: 'I bought it and opened the plug.',
         credit: 'github',
         confirmPublic: true,
       }),
@@ -265,6 +272,7 @@ describe('worker HTTP handler', () => {
       if (u.pathname.includes('/contents/')) return ok({}, 404);
       if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'base' } });
       if (u.pathname.endsWith('/git/commits/base')) return ok({ tree: { sha: 't0' } });
+      if (u.pathname.endsWith('/git/blobs')) return ok({ sha: 'b1' });
       if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
       if (u.pathname.endsWith('/git/commits') && init.method === 'POST') return ok({ sha: 'c1' });
       if (u.pathname.endsWith('/git/refs'))
@@ -273,15 +281,19 @@ describe('worker HTTP handler', () => {
       if (u.pathname.endsWith('/labels')) return ok([]);
       return ok({ message: `unexpected ${u.pathname}` }, 500);
     });
+    const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#000' } }).jpeg().toBuffer();
     const form = () => {
       const f = new FormData();
       f.set('data', JSON.stringify({
         listingUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
         listing: { title: 'Web Lamp', soldBy: 'marketplace', fulfilledBy: 'marketplace' },
         product: { name: 'Web lamp', category: 'lamp', summary: 'A lamp.' },
-        findings: [{ hazard: 'no-earth-connection', description: 'No earth.' }],
+        findings: [{ hazard: 'no-earth-connection', description: 'No earth.', photos: [0] }],
+        photos: [{ caption: 'The plug.', kind: 'plug' }],
+        account: 'I bought it.',
         confirmPublic: true,
       }));
+      f.append('photos', new File([jpeg], 'p.jpg', { type: 'image/jpeg' }));
       return f;
     };
     const auth = { Authorization: `Bearer ${await sign(user, 'sss', 600)}` };

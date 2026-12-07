@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseVerifyCommand, setVerification } from '../../scripts/lib/verify-command.ts';
+import { parseVerifyCommand, publishBlockers, setVerification } from '../../scripts/lib/verify-command.ts';
+import { TODO_ACCOUNT } from '../../scripts/lib/scaffold.ts';
 
 const report = `---
 # Who you told: a help comment
@@ -35,5 +36,18 @@ describe('/verify command', () => {
 
   it('adds the field after submitted_by when missing', () => {
     expect(setVerification(report.replace('verification: pending\n', ''), { level: 'reviewed' })).toContain('submitted_by: anonymous\nverification: reviewed\n');
+  });
+});
+
+describe('publishBlockers', () => {
+  const report = (front: string, body = 'I bought it and found no earth.') => `---\n${front}\n---\n\n${body}\n`;
+  it('passes a complete report', () => {
+    expect(publishBlockers(report('findings:\n  - hazard: no-earth-connection\n    description: No earth.\n    photos: [01-plug.jpg]'))).toEqual([]);
+  });
+  it('lists findings without photos, TODO text and an empty account', () => {
+    const out = publishBlockers(report('findings:\n  - hazard: fuse-missing-or-wrong\n    description: x\n    photos: []', ''));
+    expect(out).toContain('the "fuse-missing-or-wrong" finding has no photos');
+    expect(out.some((p) => p.includes('empty'))).toBe(true);
+    expect(publishBlockers(report('findings: []', TODO_ACCOUNT))).toContain('it still has TODO or example text to replace');
   });
 });

@@ -351,6 +351,27 @@ export function startSubmitForm() {
       $<HTMLInputElement>(captionless.el, 'input')!.focus();
       return status(submitStatus, 'Every photo needs a description.', 'error');
     }
+    // The same rules a maintainer's /verify checks, so nothing comes back for fixing.
+    const hazardName = (h: string) =>
+      form.querySelector(`[data-hazard="${h}"] strong`)?.textContent?.trim() ?? h;
+    const undescribed = hazards.find((h) => !(field<HTMLTextAreaElement>(`desc-${h}`)?.value ?? '').trim());
+    if (undescribed) {
+      field(`desc-${undescribed}`)?.focus();
+      return status(submitStatus, `Say what you saw or measured for “${hazardName(undescribed)}” (section 4).`, 'error');
+    }
+    const unphotographed = hazards.find((h) => !photos.some((p) => $<HTMLInputElement>(p.el, `[data-slot="photo-hazards"] input[value="${h}"]:checked`)));
+    if (unphotographed) {
+      (photos[0] ? $<HTMLInputElement>(photos[0].el, '[data-slot="photo-hazards"] input') : photoInput)?.focus();
+      return status(
+        submitStatus,
+        `Every problem needs at least one photo that shows it. Tick “${hazardName(unphotographed)}” under a photo in section 5, or add one.`,
+        'error',
+      );
+    }
+    if (!val('account')) {
+      field('account')!.focus();
+      return status(submitStatus, 'Tell us what happened in your own words (section 7).', 'error');
+    }
 
     button.disabled = true;
     try {

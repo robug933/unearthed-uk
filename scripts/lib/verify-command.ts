@@ -2,7 +2,9 @@
  * The `/verify` pull-request comment: `/verify [reviewed|corroborated|official|pending] [note…]`.
  * Pure helpers; scripts/verify-pr.ts applies them through the GitHub API.
  */
+import { parse as parseYaml } from 'yaml';
 import { VERIFICATION_LEVELS, type Verification } from '../../src/lib/schema.ts';
+import { TODO_ACCOUNT, TODO_DESCRIPTION } from './scaffold.ts';
 
 export interface VerifyCommand {
   level: Verification;
@@ -40,4 +42,30 @@ export function setVerification(text: string, cmd: VerifyCommand): string {
   set('verification', cmd.level, 'submitted_by');
   if (cmd.note) set('verification_note', JSON.stringify(cmd.note), 'verification');
   return `${m[1]}${lines.join('\n')}${m[3]}${m[4]}`;
+}
+
+const PLACEHOLDERS = [TODO_DESCRIPTION, TODO_ACCOUNT.split('\n')[0]!].map((t) => t.replace(/^TODO:\s*/, '').replace(/\.$/, ''));
+
+/**
+ * Reasons a report.md can't be published yet: the checks that most often fail once `verification`
+ * leaves "pending". CI runs the full validator afterwards; this just stops `/verify` from committing
+ * something that is bound to fail.
+ */
+export function publishBlockers(text: string): string[] {
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!m) return ["it doesn't start with front matter"];
+  let front: { findings?: { hazard?: string; photos?: unknown[] }[]; draft?: boolean };
+  try {
+    front = (parseYaml(m[1]!) ?? {}) as typeof front;
+  } catch (e) {
+    return [`the front matter isn't valid YAML (${(e as Error).message.split('\n')[0]})`];
+  }
+  const out: string[] = [];
+  if (front.draft) out.push('it is marked `draft: true`');
+  for (const f of front.findings ?? []) {
+    if (!f.photos?.length) out.push(`the "${f.hazard}" finding has no photos`);
+  }
+  if (/\bTODO\b/.test(text) || PLACEHOLDERS.some((p) => text.includes(p))) out.push('it still has TODO or example text to replace');
+  if (!m[2]!.trim()) out.push('the account (the text under the front matter) is empty');
+  return out;
 }
