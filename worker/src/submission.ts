@@ -1,0 +1,211 @@
+/**
+ * A web submission → the same files `npm run new:report` writes. Pure apart from `repo.read`,
+ * so it can be tested without GitHub.
+ */
+import { parse as parseYaml } from 'yaml';
+import { z } from 'zod';
+import { parseListingUrl } from '../../src/lib/marketplaces.ts';
+import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../src/lib/schema.ts';
+import { photoFileName, scaffold, slugify, type ScaffoldInput } from '../../scripts/lib/scaffold.ts';
+import type { WorkerData } from '../../scripts/lib/worker-data.ts';
+import type { Session } from './tokens.ts';
+
+export const LIMITS = {
+  photos: 12,
+  /** Matches the validator's PHOTO_LIMITS.maxBytes. The browser shrinks photos well below this. */
+  photoBytes: 1_000_000,
+};
+
+const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\n\r]*$/, 'must be one line');
+const para = (max: number) => z.string().trim().max(max);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD');
+
+export const submissionSchema = z.strictObject({
+  listingUrl: z.string().trim().max(2000).pipe(z.url()),
+  /** Required when the listing isn't recorded yet. */
+  listing: z
+    .strictObject({
+      title: line(400),
+      soldBy: z.enum(['third-party', 'marketplace']),
+      fulfilledBy: z.enum(['marketplace', 'seller', 'unknown']),
+      sellerName: line(200).optional(),
+      sellerId: z.string().trim().regex(/^[A-Za-z0-9._-]{1,40}$/).optional(),
+    })
+    .optional(),
+  product: z
+    .strictObject({
+      name: line(120),
+      category: z.enum(CATEGORIES),
+      summary: line(300),
+      modelCodes: z.array(line(40)).max(20).default([]),
+      brands: z.array(line(60)).max(20).default([]),
+    })
+    .optional(),
+  purchased: isoDate.optional(),
+  priceGbp: z.number().nonnegative().max(100_000).optional(),
+  markings: z.array(z.enum(MARKINGS)).max(MARKINGS.length).default([]),
+  findings: z
+    .array(
+      z.strictObject({
+        hazard: z.string(),
+        description: para(4000).default(''),
+        /** Indexes into `photos`. */
+        photos: z.array(z.number().int().nonnegative()).max(LIMITS.photos).default([]),
+      }),
+    )
+    .min(1, 'choose at least one problem')
+    .max(20),
+  photos: z.array(z.strictObject({ caption: line(500), kind: z.enum(PHOTO_KINDS) })).max(LIMITS.photos).default([]),
+  actions: z
+    .array(
+      z.strictObject({
+        date: isoDate,
+        to: z.enum(ACTION_TARGETS),
+        organisation: line(200),
+        outcome: z.enum(ACTION_OUTCOMES),
+        reference: line(100).optional(),
+        quote: para(4000).optional(),
+      }),
+    )
+    .max(20)
+    .default([]),
+  account: para(20_000).default(''),
+  /** "github" to be credited by GitHub username, otherwise "anonymous". */
+  credit: z.enum(['github', 'anonymous']).default('anonymous'),
+  confirmPublic: z.literal(true, { error: 'please confirm you understand the submission is public' }),
+});
+export type Submission = z.output<typeof submissionSchema>;
+
+export class SubmissionError extends Error {
+  constructor(
+    readonly code: 'invalid' | 'unknown-listing' | 'needs-listing-details',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface RepoReader {
+  /** Path relative to the repository root; null when the file doesn't exist. */
+  read(path: string): Promise<string | null>;
+}
+
+export interface ListingLookup {
+  marketplace: string;
+  marketplaceName: string;
+  listingId: string;
+  canonicalUrl: string;
+  /** Set when the listing is already recorded. */
+  existing?: { product: string; productName?: string };
+}
+
+export async function lookupListing(url: string, data: WorkerData, repo: RepoReader, dataPath: string): Promise<ListingLookup> {
+  const r = parseListingUrl(url, data.marketplaces);
+  if (!r.ok) throw new SubmissionError('unknown-listing', r.message);
+  const mp = data.marketplaces.find((m) => m.id === r.marketplace)!;
+  const out: ListingLookup = { marketplace: r.marketplace, marketplaceName: mp.data.name, listingId: r.id, canonicalUrl: r.canonicalUrl };
+  const listingYaml = await repo.read(`${dataPath}/listings/${r.marketplace}/${r.id}.yaml`);
+  if (listingYaml) {
+    const product = String((parseYaml(listingYaml) as { product?: unknown })?.product ?? '');
+    const productYaml = product ? await repo.read(`${dataPath}/products/${product}.yaml`) : null;
+    const productName = productYaml ? (parseYaml(productYaml) as { name?: string })?.name : undefined;
+    out.existing = { product, ...(productName && { productName }) };
+  }
+  return out;
+}
+
+export interface Plan {
+  reportId: string;
+  /** Text files, paths relative to the repository root. */
+  files: { path: string; content: string }[];
+  /** Photo file paths, in the order the photos were sent. */
+  photoPaths: string[];
+  title: string;
+  lookup: ListingLookup;
+}
+
+export async function planSubmission(
+  input: Submission,
+  user: Session,
+  ctx: { data: WorkerData; repo: RepoReader; dataPath: string; today: string; suffix: string },
+): Promise<Plan> {
+  const hazardIds = new Set(ctx.data.hazards.map((h) => h.id));
+  for (const f of input.findings) {
+    if (!hazardIds.has(f.hazard)) throw new SubmissionError('invalid', `unknown problem "${f.hazard}"`);
+    for (const i of f.photos) if (i >= input.photos.length) throw new SubmissionError('invalid', `finding refers to photo ${i + 1}, which wasn't sent`);
+  }
+  if (new Set(input.findings.map((f) => f.hazard)).size !== input.findings.length) throw new SubmissionError('invalid', 'each problem can only be listed once');
+
+  const lookup = await lookupListing(input.listingUrl, ctx.data, ctx.repo, ctx.dataPath);
+  const photoNames = input.photos.map((p, i) => photoFileName(i, p.kind, p.caption));
+  const answers: ScaffoldInput = {
+    today: ctx.today,
+    suffix: ctx.suffix,
+    marketplace: lookup.marketplace,
+    listingId: lookup.listingId,
+    listingUrl: lookup.canonicalUrl,
+    product: { slug: lookup.existing?.product ?? '' },
+    report: {
+      ...(input.purchased && { purchased: input.purchased }),
+      ...(input.priceGbp !== undefined && { priceGbp: input.priceGbp }),
+      markings: input.markings,
+      findings: input.findings.map((f) => ({ hazard: f.hazard, description: f.description, photos: f.photos.map((i) => photoNames[i]!) })),
+      photos: input.photos.map((p, i) => ({ file: photoNames[i]!, caption: p.caption, kind: p.kind })),
+      actions: input.actions.map((a) => ({ ...a, ...(a.quote ? { quote: a.quote } : {}) })),
+      account: input.account,
+      submittedBy: input.credit === 'github' ? `@${user.login}` : 'anonymous',
+    },
+  };
+
+  let title: string;
+  if (lookup.existing) {
+    answers.existingListing = true;
+    title = lookup.existing.productName ?? lookup.existing.product;
+  } else {
+    if (!input.listing || !input.product) {
+      throw new SubmissionError('needs-listing-details', "This listing isn't recorded yet, so we need its title, seller and a short product description.");
+    }
+    const l = input.listing;
+    answers.newListing = { title: l.title, soldBy: l.soldBy, fulfilledBy: l.fulfilledBy };
+    if (l.soldBy === 'third-party' && l.sellerName) {
+      const native = (l.sellerId || slugify(l.sellerName) || 'seller').replace(/[^A-Za-z0-9._-]/g, '-');
+      const id = `${lookup.marketplace}/${native}`;
+      const exists = (await ctx.repo.read(`${ctx.dataPath}/sellers/${id}.yaml`)) !== null;
+      answers.seller = exists ? { id } : { id, create: { name: l.sellerName, ...(l.sellerId && { marketplaceSellerId: l.sellerId }) } };
+    }
+    const p = input.product;
+    let slug = slugify(p.name) || `product-${ctx.suffix}`;
+    if ((await ctx.repo.read(`${ctx.dataPath}/products/${slug}.yaml`)) !== null) slug = `${slug}-${ctx.suffix}`;
+    answers.product = { slug, create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands } };
+    title = p.name;
+  }
+
+  const { files, reportId, reportDir } = scaffold(answers);
+  return {
+    reportId,
+    files: files.map((f) => ({ path: `${ctx.dataPath}/${f.path}`, content: f.content })),
+    photoPaths: photoNames.map((n) => `${ctx.dataPath}/${reportDir}/photos/${n}`),
+    title,
+    lookup,
+  };
+}
+
+export function pullRequestBody(plan: Plan, user: Session, siteUrl: string): string {
+  const { lookup } = plan;
+  return `New evidence submitted through the website by @${user.login}.
+
+- **Listing:** ${lookup.marketplaceName} ${lookup.listingId} — ${lookup.canonicalUrl}
+- **${lookup.existing ? 'Adds a report to' : 'New product'}:** ${plan.title}
+- **Report:** \`${plan.reportId}\` (verification: pending)
+
+The photos were re-encoded in the submitter's browser and their metadata stripped again by the submission service.
+
+### Maintainer checklist
+- [ ] Photos show what the findings say, and nothing private (names, addresses, order numbers, faces, house interiors)
+- [ ] Findings are facts, not opinions; the account follows the [evidence standard](${siteUrl})
+- [ ] Not a duplicate product (if it is, point the listing at the existing product)
+- [ ] Set \`verification\` once checked
+
+@${user.login}: a maintainer may ask questions here. You can also edit the files in this pull request.
+`;
+}

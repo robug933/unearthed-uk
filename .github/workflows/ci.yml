@@ -84,6 +84,7 @@ jobs:
           DATA_DIR: tests/fixtures/valid
           BUILD_DATE: '2026-12-01'
           BASE_PATH: /unearthed
+          SUBMIT_API: https://submit.test
         run: |
           npm run build
           npm run linkcheck
@@ -93,6 +94,7 @@ jobs:
           DATA_DIR: tests/fixtures/valid
           BUILD_DATE: '2026-12-01'
           BASE_PATH: /
+          SUBMIT_API: https://submit.test
         run: |
           npm run build
           npm run linkcheck

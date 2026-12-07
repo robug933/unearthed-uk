@@ -3,7 +3,11 @@
  * Pure: takes answers, returns files. scripts/new-report.ts asks the questions and writes them.
  */
 import { stringify } from 'yaml';
-import type { Category, Listing } from '../../src/lib/schema.ts';
+import type { z } from 'zod';
+import type { Category, Listing, actionSchema, photoSchema } from '../../src/lib/schema.ts';
+
+export type ScaffoldPhoto = z.input<typeof photoSchema> & { kind: NonNullable<z.input<typeof photoSchema>['kind']> };
+export type ScaffoldAction = z.input<typeof actionSchema>;
 
 export interface ScaffoldInput {
   today: string;
@@ -26,7 +30,12 @@ export interface ScaffoldInput {
     purchased?: string;
     priceGbp?: number;
     markings: string[];
-    hazards: string[];
+    /** One per hazard found. A blank description becomes a TODO for the contributor to fill in. */
+    findings: { hazard: string; description?: string; photos?: string[] }[];
+    photos?: ScaffoldPhoto[];
+    actions?: ScaffoldAction[];
+    /** The contributor's account (the report body). Blank becomes a TODO. */
+    account?: string;
     submittedBy: string;
   };
 }
@@ -46,6 +55,16 @@ export function slugify(s: string): string {
     .slice(0, 60)
     .replace(/-+$/, '');
 }
+
+/** `01-plug-no-earth-wire.jpg`: numbered so they sort in the order taken, named so they're findable. */
+export function photoFileName(index: number, kind: string, caption: string): string {
+  const words = slugify(caption).split('-').slice(0, 5).join('-').slice(0, 40).replace(/-+$/, '');
+  return `${String(index + 1).padStart(2, '0')}-${[kind, words].filter(Boolean).join('-')}.jpg`;
+}
+
+export const TODO_DESCRIPTION = 'TODO: what you saw or measured, in plain facts.';
+export const TODO_ACCOUNT = `TODO: In your own words: what you bought, what you found, and what happened when you reported it.
+Stick to facts you can show. See the evidence standard: /guides/evidence-standard/`;
 
 export function randomSuffix(): string {
   return Math.random().toString(36).slice(2, 6).padEnd(4, '0');
@@ -111,25 +130,29 @@ export function scaffold(input: ScaffoldInput): { files: ScaffoldFile[]; reportI
     submitted: input.today,
     submitted_by: r.submittedBy || 'anonymous',
     verification: 'pending',
-    photos: [],
-    findings: r.hazards.map((h) => ({
-      hazard: h,
-      description: 'TODO: what you saw or measured, in plain facts.',
-      photos: [],
+    photos: (r.photos ?? []).map((p) => ({ file: p.file, caption: p.caption, kind: p.kind })),
+    findings: r.findings.map((f) => ({
+      hazard: f.hazard,
+      description: f.description?.trim() || TODO_DESCRIPTION,
+      photos: f.photos ?? [],
     })),
-    actions: [],
+    actions: r.actions ?? [],
   };
-  const body = `TODO: In your own words: what you bought, what you found, and what happened when you reported it.
-Stick to facts you can show. See the evidence standard: /guides/evidence-standard/
-`;
-  const help = `# Photos: copy them into photos/ in this folder, run
+  const body = `${r.account?.trim() || TODO_ACCOUNT}\n`;
+  let help = '';
+  if (!r.photos?.length) {
+    help += `# Photos: copy them into photos/ in this folder, run
 #   npm run images:normalise -- data/${reportDir}/photos
 # and list each one under photos: with a caption, e.g.
 #   - { file: 03-plug-opened.jpg, caption: The plug opened. Nothing is connected to the earth terminal., kind: plug }
 # Then add the file names to each finding's photos: list.
-# Who you told: add an entry under actions: for each report you made, e.g.
+`;
+  }
+  if (!r.actions?.length) {
+    help += `# Who you told: add an entry under actions: for each report you made, e.g.
 #   - { date: ${input.today}, to: marketplace, organisation: Amazon UK customer service, outcome: declined, quote: 'their reply word for word' }
 `;
+  }
   files.push({ path: `${reportDir}/report.md`, content: `---\n${help}${yaml(front)}---\n\n${body}` });
 
   return { files, reportId, reportDir };

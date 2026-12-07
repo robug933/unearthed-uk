@@ -21,6 +21,9 @@ export default defineConfig({
   base,
   trailingSlash: 'ignore',
   build: { format: 'directory' },
+  // Listen on IPv4 localhost: the dev container's port forwarding connects to 127.0.0.1, and
+  // Node otherwise may bind only to IPv6 ::1, which shows up as ERR_EMPTY_RESPONSE in the browser.
+  server: { host: '127.0.0.1', port: 4321 },
   integrations: [sitemap(), pruneUnreferencedImages()],
   vite: {
     plugins: [tailwindcss()],

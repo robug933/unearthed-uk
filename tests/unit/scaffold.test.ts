@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { scaffold, slugify } from '../../scripts/lib/scaffold.ts';
+import { photoFileName, scaffold, slugify } from '../../scripts/lib/scaffold.ts';
+import { placeholderImage } from '../../scripts/lib/images.ts';
 import { validateData } from '../../scripts/lib/validate-data.ts';
 import { fixtureWithOverlay } from './helpers.ts';
 
@@ -23,7 +24,7 @@ describe('new:report scaffolder', () => {
       newListing: { title: 'New Lamp, Metal, UK Plug', soldBy: 'third-party', fulfilledBy: 'marketplace' },
       seller: { id: 'amazon-uk/A2NEWSELLER', create: { name: 'New Seller', marketplaceSellerId: 'A2NEWSELLER' } },
       product: { slug: 'new-metal-lamp', create: { name: 'New metal lamp', category: 'lamp', summary: 'A metal lamp.', modelCodes: ['N1'], brands: [] } },
-      report: { markings: ['CE'], hazards: ['no-earth-connection'], submittedBy: 'anonymous', priceGbp: 12.5 },
+      report: { markings: ['CE'], findings: [{ hazard: 'no-earth-connection' }], submittedBy: 'anonymous', priceGbp: 12.5 },
     });
     expect(reportId).toBe('2026-11-30-ab12');
     expect(files.map((f) => f.path).sort()).toEqual([
@@ -53,7 +54,7 @@ describe('new:report scaffolder', () => {
       listingUrl: 'https://www.amazon.co.uk/dp/B0TEST0001',
       existingListing: true,
       product: { slug: 'example-metal-desk-lamp' },
-      report: { markings: [], hazards: ['no-earth-connection'], submittedBy: 'anonymous' },
+      report: { markings: [], findings: [{ hazard: 'no-earth-connection' }], submittedBy: 'anonymous' },
     });
     expect(files.map((f) => f.path)).toEqual(['reports/2026/2026-11-30-cd34/report.md']);
   });
@@ -61,5 +62,44 @@ describe('new:report scaffolder', () => {
   it('slugifies names', () => {
     expect(slugify('Black metal desk lamp sold as "T1004"')).toBe('black-metal-desk-lamp-sold-as-t1004');
     expect(slugify('Lámpara  ÜBER')).toBe('lampara-uber');
+  });
+
+  it('writes photos, descriptions, actions and the account so nothing is left TODO', async () => {
+    const { files, reportDir } = scaffold({
+      today: '2026-11-30',
+      suffix: 'ef56',
+      marketplace: 'amazon-uk',
+      listingId: 'B0TEST0001',
+      listingUrl: 'https://www.amazon.co.uk/dp/B0TEST0001',
+      existingListing: true,
+      product: { slug: 'example-metal-desk-lamp' },
+      report: {
+        markings: ['CE'],
+        findings: [{ hazard: 'no-earth-connection', description: 'The earth pin is plastic.', photos: ['01-plug-earth-pin.jpg'] }],
+        photos: [{ file: '01-plug-earth-pin.jpg', caption: 'The plug, opened.', kind: 'plug' }],
+        actions: [{ date: '2026-11-30', to: 'marketplace', organisation: 'Amazon UK customer service', outcome: 'pending' }],
+        account: 'I bought it and opened the plug.',
+        submittedBy: 'anonymous',
+      },
+    });
+    const report = files.find((f) => f.path.endsWith('report.md'))!.content;
+    expect(report).not.toContain('TODO');
+    expect(report).not.toContain('# Photos:');
+    const dir = fixtureWithOverlay();
+    try {
+      writeAll(dir, files);
+      fs.mkdirSync(path.join(dir, reportDir, 'photos'), { recursive: true });
+      fs.writeFileSync(path.join(dir, reportDir, 'photos', '01-plug-earth-pin.jpg'), await placeholderImage());
+      const r = await validateData(dir, { checkPhotos: false });
+      expect(r.issues.filter((i) => i.level === 'error' && i.file.includes(reportDir))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names photos so they sort and are findable', () => {
+    expect(photoFileName(0, 'plug', 'The plug, opened. Nothing is connected to the earth terminal.')).toBe('01-plug-the-plug-opened-nothing-is.jpg');
+    expect(photoFileName(11, 'other', '')).toBe('12-other.jpg');
+    expect(photoFileName(2, 'label', 'Ünïcode “quotes”')).toMatch(/^[a-z0-9][a-z0-9-]*\.jpg$/);
   });
 });

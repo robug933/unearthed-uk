@@ -37,6 +37,9 @@ function formatZodIssues(err: z.ZodError): string[] {
   return err.issues.map((i) => {
     const where = i.path.length ? i.path.map((p) => (typeof p === 'number' ? `[${p}]` : `.${String(p)}`)).join('').replace(/^\./, '') : '(top level)';
     let msg = i.message;
+    if (i.code === 'invalid_type' && i.path[0] === 'photos' && i.path.length === 2 && i.expected === 'object') {
+      msg = 'each photo needs a file name and a caption, written like: - { file: photo1.jpg, caption: What the photo shows., kind: plug }';
+    }
     if (i.code === 'unrecognized_keys') msg = `unknown field(s): ${i.keys.join(', ')} (check the spelling)`;
     if (i.code === 'invalid_value' && 'values' in i) msg = `must be one of: ${(i.values as unknown[]).join(', ')}`;
     return `${where}: ${msg}`;

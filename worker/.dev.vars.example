@@ -1,0 +1,6 @@
+# Copy to worker/.dev.vars for `npm run worker:dev` (never commit .dev.vars).
+GITHUB_CLIENT_SECRET=
+# The App's private key; newlines may be written as \n on one line.
+GITHUB_APP_PRIVATE_KEY=
+# Any long random string: openssl rand -base64 48
+SESSION_SECRET=

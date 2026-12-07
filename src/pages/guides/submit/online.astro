@@ -1,0 +1,275 @@
+---
+import Base from '../../../layouts/Base.astro';
+import PageHeader from '../../../components/PageHeader.astro';
+import Callout from '../../../components/Callout.astro';
+import { getModel } from '../../../lib/site-data';
+import { paths } from '../../../lib/links';
+import { SITE } from '../../../lib/site';
+import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../../lib/schema';
+import { CATEGORY_LABEL } from '../../../lib/format';
+
+const model = await getModel();
+const hazards = [...model.hazards].sort((a, b) => a.data.title.localeCompare(b.data.title));
+const api = SITE.submitApi;
+const label = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/-/g, ' ');
+const options = {
+  kinds: PHOTO_KINDS.map((k) => ({ value: k, label: label(k) })),
+  hazards: hazards.map((h) => ({ value: h.id, label: h.data.title })),
+};
+---
+
+<Base title="Submit evidence online" description="Send photos and details of a dangerous electrical product you bought online.">
+  <PageHeader
+    eyebrow="Guides"
+    title="Submit evidence online"
+    lede="Sign in with GitHub, fill in the form, and we open a pull request for you. A maintainer checks it before anything is published."
+  />
+
+  <div class="prose">
+    <Callout tone="warning" title="Submissions are public">
+      <p>
+        Your submission becomes a public pull request on GitHub straight away, under your GitHub username. Hide names, addresses, order numbers and faces in
+        photos and screenshots before you add them. Location data is removed from photos automatically. See <a href={paths.about('privacy')}>privacy</a>.
+      </p>
+    </Callout>
+  </div>
+
+  {
+    !api ? (
+      <div class="prose mt-8">
+        <p>
+          <strong>Online submission isn’t switched on yet.</strong> Please use one of the <a href={paths.guide('submit')}>other ways to submit evidence</a>.
+        </p>
+      </div>
+    ) : (
+      <div id="submit-app" class="max-w-[68ch]" data-api={api} data-options={JSON.stringify(options)}>
+        <section class="form-section" aria-labelledby="h-signin">
+          <h2 id="h-signin">1. Sign in</h2>
+          <p class="mt-2" data-when="signed-out">
+            You need a free GitHub account, so we can credit you and a maintainer can ask you questions.
+          </p>
+          <p class="mt-3" data-when="signed-out">
+            <a class="btn btn-primary" href={`${api}/auth/login`}>
+              Sign in with GitHub
+            </a>
+          </p>
+          <p class="mt-2" data-when="signed-in" hidden>
+            Signed in as <strong data-slot="login" />. <button type="button" class="underline" data-action="sign-out">Sign out</button>
+          </p>
+          <p class="form-status mt-3" role="alert" data-slot="auth-error" data-tone="error" hidden />
+        </section>
+
+        <form id="submit-form" novalidate data-when="signed-in" hidden>
+          <fieldset class="form-section">
+            <legend>2. The listing</legend>
+            <div class="field">
+              <label for="f-url">Listing link</label>
+              <span class="hint" id="f-url-hint">Copy it from your browser’s address bar on the product page, or from your order.</span>
+              <div class="flex gap-2">
+                <input id="f-url" name="listingUrl" type="url" required aria-describedby="f-url-hint" autocomplete="off" />
+                <button type="button" class="btn btn-secondary shrink-0" data-action="lookup">Look up</button>
+              </div>
+            </div>
+            <p class="form-status mt-3" role="status" data-slot="lookup-status" hidden />
+
+            <div data-slot="new-listing" hidden>
+              <p class="mt-4">This listing isn’t on Unearthed yet. Check these details against the page.</p>
+              <div class="field">
+                <label for="f-title">Listing title, exactly as shown</label>
+                <input id="f-title" name="title" required />
+              </div>
+              <div class="field">
+                <label for="f-soldby">Sold by</label>
+                <select id="f-soldby" name="soldBy">
+                  <option value="third-party">A third-party seller (“Sold by …”)</option>
+                  <option value="marketplace">The marketplace itself</option>
+                </select>
+              </div>
+              <div class="field" data-slot="seller-fields">
+                <label for="f-seller">Seller name, as shown after “Sold by”</label>
+                <input id="f-seller" name="sellerName" />
+                <label for="f-sellerid" class="mt-2">Seller ID (optional)</label>
+                <span class="hint">On Amazon: the part after “seller=” in the seller’s page address.</span>
+                <input id="f-sellerid" name="sellerId" pattern="[A-Za-z0-9._\-]{1,40}" />
+              </div>
+              <div class="field">
+                <label for="f-fulfilled">Who stored and shipped it?</label>
+                <select id="f-fulfilled" name="fulfilledBy">
+                  <option value="unknown">Don’t know</option>
+                  <option value="marketplace">The marketplace (e.g. “Fulfilled by Amazon”)</option>
+                  <option value="seller">The seller</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-pname">Short, neutral product name</label>
+                <span class="hint">e.g. Black metal desk lamp sold as “T1004”</span>
+                <input id="f-pname" name="productName" required maxlength="120" />
+              </div>
+              <div class="field">
+                <label for="f-category">Category</label>
+                <select id="f-category" name="category">
+                  {CATEGORIES.map((c) => <option value={c}>{CATEGORY_LABEL[c] ?? label(c)}</option>)}
+                </select>
+              </div>
+              <div class="field">
+                <label for="f-summary">One plain sentence describing it</label>
+                <input id="f-summary" name="summary" required maxlength="300" />
+              </div>
+              <div class="field">
+                <label for="f-models">Model codes (optional, comma-separated)</label>
+                <input id="f-models" name="modelCodes" />
+              </div>
+              <div class="field">
+                <label for="f-brands">Brand names (optional, comma-separated)</label>
+                <input id="f-brands" name="brands" />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="form-section">
+            <legend>3. Your purchase</legend>
+            <div class="grid gap-x-4 sm:grid-cols-2">
+              <div class="field">
+                <label for="f-date">Order date (optional)</label>
+                <input id="f-date" name="purchased" type="date" />
+              </div>
+              <div class="field">
+                <label for="f-price">Price paid in £ (optional)</label>
+                <input id="f-price" name="priceGbp" type="number" min="0" step="0.01" inputmode="decimal" />
+              </div>
+            </div>
+            <div class="field">
+              <span class="label" id="l-markings">Markings on the product or its label</span>
+              <div role="group" aria-labelledby="l-markings" class="flex flex-wrap gap-x-6">
+                {
+                  MARKINGS.map((m) => (
+                    <label class="choice">
+                      <input type="checkbox" name="markings" value={m} /> {m === 'none' ? 'None' : m}
+                    </label>
+                  ))
+                }
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="form-section">
+            <legend>4. What’s wrong</legend>
+            <p class="mt-2">
+              Tick each problem you found. Say what you saw or measured, in plain facts. The{' '}
+              <a href={paths.guide('check-your-product')}>unplugged checks</a> explain what to look for.
+            </p>
+            {
+              hazards.map((h) => (
+                <div class="mt-3" data-hazard={h.id}>
+                  <label class="choice">
+                    <input type="checkbox" name="hazard" value={h.id} />
+                    <span>
+                      <strong>{h.data.title}</strong>
+                      <span class="block text-muted text-sm">{h.data.summary}</span>
+                    </span>
+                  </label>
+                  <div class="field ml-7" hidden>
+                    <label for={`f-desc-${h.id}`}>
+                      What you saw or measured<span class="sr-only">: {h.data.title}</span>
+                    </label>
+                    <textarea id={`f-desc-${h.id}`} name={`desc-${h.id}`} rows="3" />
+                  </div>
+                </div>
+              ))
+            }
+          </fieldset>
+
+          <fieldset class="form-section">
+            <legend>5. Photos</legend>
+            <p class="mt-2">
+              Photos of the product, its plug and label, anything opened up, and screenshots of the listing and replies. Up to 12. They’re shrunk and cleaned in your
+              browser before they’re sent.
+            </p>
+            <div class="field">
+              <label for="f-photos">Add photos</label>
+              <input id="f-photos" type="file" accept="image/*" multiple />
+            </div>
+            <ol class="mt-4 grid gap-4" data-slot="photos" />
+          </fieldset>
+
+          <fieldset class="form-section">
+            <legend>6. Who you told</legend>
+            <p class="mt-2">Each time you reported it: to the marketplace, the seller, Trading Standards. Skip this if you haven’t yet.</p>
+            <div data-slot="actions" />
+            <button type="button" class="btn btn-secondary mt-4" data-action="add-action">Add someone you told</button>
+            <template id="action-template">
+              <div class="card mt-4 p-4" data-action-row>
+                <div class="grid gap-x-4 sm:grid-cols-2">
+                  <label class="field">
+                    <span class="label">Who</span>
+                    <select name="to">{ACTION_TARGETS.map((t) => <option value={t}>{label(t)}</option>)}</select>
+                  </label>
+                  <label class="field">
+                    <span class="label">When</span>
+                    <input name="date" type="date" required />
+                  </label>
+                </div>
+                <label class="field">
+                  <span class="label">Organisation</span>
+                  <input name="organisation" required placeholder="e.g. Amazon UK customer service" />
+                </label>
+                <label class="field">
+                  <span class="label">What happened</span>
+                  <select name="outcome">{ACTION_OUTCOMES.map((o) => <option value={o}>{label(o)}</option>)}</select>
+                </label>
+                <label class="field">
+                  <span class="label">Their reply, word for word (optional)</span>
+                  <textarea name="quote" rows="3" />
+                </label>
+                <button type="button" class="mt-2 underline" data-action="remove-action">Remove</button>
+              </div>
+            </template>
+          </fieldset>
+
+          <fieldset class="form-section">
+            <legend>7. In your own words</legend>
+            <div class="field">
+              <label for="f-account">What you bought, what you found, and what happened next</label>
+              <span class="hint">Stick to facts you can show. See the <a href={paths.guide('evidence-standard')}>evidence standard</a>.</span>
+              <textarea id="f-account" name="account" rows="8" />
+            </div>
+          </fieldset>
+
+          <fieldset class="form-section">
+            <legend>8. Send</legend>
+            <div class="field">
+              <span class="label" id="l-credit">Credit me on Unearthed as</span>
+              <div role="radiogroup" aria-labelledby="l-credit">
+                <label class="choice">
+                  <input type="radio" name="credit" value="anonymous" checked /> Anonymous
+                </label>
+                <label class="choice">
+                  <input type="radio" name="credit" value="github" /> My GitHub username
+                </label>
+              </div>
+              <span class="hint">Either way, the pull request on GitHub shows your username.</span>
+            </div>
+            <label class="choice mt-4">
+              <input type="checkbox" name="confirmPublic" required />
+              <span>
+                I understand this is published on GitHub straight away. The photos are mine and I agree to publish them and my account under{' '}
+                <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+              </span>
+            </label>
+            <p class="mt-6">
+              <button type="submit" class="btn btn-primary">
+                Submit evidence
+              </button>
+            </p>
+            <p class="form-status mt-4" role="status" aria-live="polite" data-slot="submit-status" hidden />
+          </fieldset>
+        </form>
+      </div>
+    )
+  }
+</Base>
+
+<script>
+  import { startSubmitForm } from '../../../scripts/submit-online';
+  startSubmitForm();
+</script>

@@ -11,3 +11,12 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+
+# Drop photos here for npm run new:report (never committed)
+/inbox/*
+!/inbox/README.md
+
+# Worker local secrets
+worker/.dev.vars
+.wrangler/
+worker/.wrangler/

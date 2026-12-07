@@ -1,0 +1,120 @@
+/**
+ * The online submission form, against a stubbed submission Worker at https://submit.test
+ * (build with SUBMIT_API=https://submit.test).
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+const API = 'https://submit.test';
+const PHOTO = 'tests/fixtures/valid/reports/2026/2026-11-02-test2/photos/01-plug-face.jpg';
+
+async function stubApi(page: Page, onSubmit: (body: Buffer) => void = () => {}) {
+  await page.route(`${API}/**`, async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Content-Type': 'application/json' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const signedIn = req.headers()['authorization'] === 'Bearer good-token';
+    if (!signedIn) return route.fulfill({ status: 401, headers, body: JSON.stringify({ error: { code: 'signed-out', message: 'Please sign in.' } }) });
+    if (path === '/api/me') return route.fulfill({ headers, body: JSON.stringify({ login: 'octo', name: 'Octo' }) });
+    if (path === '/api/lookup')
+      return route.fulfill({
+        headers,
+        body: JSON.stringify({
+          marketplace: 'amazon-uk',
+          marketplaceName: 'Amazon UK',
+          listingId: 'B0WEBLAMP1',
+          canonicalUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
+          details: { title: 'Retro Lamp E27 40W T1004', sellerName: 'Lamp Shop', sellerId: 'A9LAMPSHOP', soldBy: 'third-party', priceGbp: 45.99 },
+        }),
+      });
+    if (path === '/api/submit') {
+      onSubmit(req.postDataBuffer()!);
+      return route.fulfill({ headers, body: JSON.stringify({ reportId: '2026-12-07-ab12', pullRequest: 'https://github.com/example/unearthed/pull/9' }) });
+    }
+    return route.fulfill({ status: 404, headers, body: '{}' });
+  });
+}
+
+test.beforeEach(async ({ request }) => {
+  // Checked without loading the page: a later goto to `#session=…` would only change the fragment.
+  const html = await (await request.get('guides/submit/online/')).text();
+  test.skip(!html.includes('id="submit-app"'), 'built without SUBMIT_API');
+});
+
+test('signed out: offers GitHub sign-in and hides the form', async ({ page }) => {
+  await page.goto('guides/submit/online/');
+  await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute('href', `${API}/auth/login`);
+  await expect(page.locator('#submit-form')).toBeHidden();
+});
+
+test('shows a sign-in error from the Worker and clears the URL fragment', async ({ page }) => {
+  await page.goto('guides/submit/online/#error=Sign-in%20expired.');
+  await expect(page.getByRole('alert')).toHaveText('Sign-in expired.');
+  expect(new URL(page.url()).hash).toBe('');
+});
+
+test('fills in from the listing and submits evidence with a cleaned photo', async ({ page }) => {
+  let sent = '';
+  await stubApi(page, (b) => (sent = b.toString('latin1')));
+  await page.goto('guides/submit/online/#session=good-token');
+  await expect(page.getByText('Signed in as octo')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByText('new to Unearthed. We filled in')).toBeVisible();
+  await expect(page.getByLabel('Listing title, exactly as shown')).toHaveValue('Retro Lamp E27 40W T1004');
+  await expect(page.getByLabel('Seller name, as shown after “Sold by”')).toHaveValue('Lamp Shop');
+  await expect(page.getByLabel('Model codes (optional, comma-separated)')).toHaveValue('T1004');
+  await expect(page.getByLabel('Price paid in £ (optional)')).toHaveValue('45.99');
+  await page.getByLabel('Short, neutral product name').fill('Retro lamp sold as T1004');
+  await page.getByLabel('One plain sentence describing it').fill('A metal table lamp.');
+
+  await page.getByRole('checkbox', { name: /No earth connection/i }).check();
+  await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
+
+  await page.getByLabel('Add photos').setInputFiles(PHOTO);
+  await expect(page.getByText(/location data removed/)).toBeVisible();
+  await page.getByLabel('What does it show?').fill('The plug face.');
+  await page.getByLabel('Kind').selectOption('plug');
+
+  await page.getByRole('button', { name: 'Add someone you told' }).click();
+  await page.getByLabel('Organisation').fill('Amazon UK customer service');
+
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByText(/Please tick the box/)).toBeVisible();
+  await page.getByRole('checkbox', { name: /I understand this is published/ }).check();
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+
+  await expect(page.getByRole('link', { name: 'view your pull request on GitHub' })).toHaveAttribute('href', 'https://github.com/example/unearthed/pull/9');
+  const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
+  expect(json).toMatchObject({
+    listingUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
+    listing: { title: 'Retro Lamp E27 40W T1004', soldBy: 'third-party', sellerName: 'Lamp Shop', sellerId: 'A9LAMPSHOP' },
+    product: { name: 'Retro lamp sold as T1004', category: 'lamp', modelCodes: ['T1004'] },
+    priceGbp: 45.99,
+    findings: [{ hazard: 'no-earth-connection', description: 'The earth pin is plastic.', photos: [0] }],
+    photos: [{ caption: 'The plug face.', kind: 'plug' }],
+    actions: [{ to: 'marketplace', organisation: 'Amazon UK customer service', outcome: 'declined' }],
+    credit: 'anonymous',
+    confirmPublic: true,
+  });
+  expect(sent).toContain('filename="photo-1.jpg"');
+  expect(sent).not.toContain('Exif');
+});
+
+test('the signed-in form has no detectable accessibility violations', async ({ page }) => {
+  await stubApi(page);
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await page.getByRole('checkbox', { name: /No earth connection/i }).check();
+  await page.getByRole('button', { name: 'Add someone you told' }).click();
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    const summary = results.violations.map((v) => `${v.id}: ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+    expect(summary, summary.join('\n')).toEqual([]);
+  }
+});

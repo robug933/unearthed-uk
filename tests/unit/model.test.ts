@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel } from '../../src/lib/model.ts';
-import { fixtureModel, parsedFixture, SEED, TODAY } from './helpers.ts';
+import { fixtureModel, parsedFixture, TODAY } from './helpers.ts';
 
 describe('model built from the fixture', async () => {
   const m = await fixtureModel();
@@ -69,12 +69,20 @@ describe('model built from the fixture', async () => {
 
 describe('publishing rules', () => {
   it('hides drafts and unreviewed reports unless showDrafts is on', async () => {
-    const seed = await parsedFixture(SEED);
-    const live = buildModel(seed, { showDrafts: false, today: TODAY });
+    const parsed = await parsedFixture();
+    // Make the adaptor a draft product and every lamp report unreviewed.
+    const drafts = {
+      ...parsed,
+      products: parsed.products.map((p) => (p.id === 'example-travel-adaptor' ? { ...p, data: { ...p.data, draft: true } } : p)),
+      reports: parsed.reports.map((r) =>
+        r.data.listing === 'amazon-uk/B0TEST0002' ? r : { ...r, data: { ...r.data, verification: 'pending' as const } },
+      ),
+    };
+    const live = buildModel(drafts, { showDrafts: false, today: TODAY });
     expect(live.stats.products).toBe(0);
     expect(live.products.every((p) => !p.public)).toBe(true);
-    const preview = buildModel(seed, { showDrafts: true, today: TODAY });
-    expect(preview.stats.products).toBe(3);
+    const preview = buildModel(drafts, { showDrafts: true, today: TODAY });
+    expect(preview.stats.products).toBe(2);
   });
 
   it('hides a pending report but keeps reviewed ones on the same product', async () => {

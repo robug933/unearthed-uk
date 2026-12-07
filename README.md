@@ -27,11 +27,12 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 
 | Command | What it does |
 |---|---|
-| `npm run new:report` | Interactive: paste a listing URL, answer questions, get the files for a new report |
+| `npm run new:report` | Paste a listing URL; it reads the listing page, takes your photos from `inbox/` (cleaning them), and writes a report that passes validation |
 | `npm run images:normalise -- <folder>` | Rotate, resize to ≤2000px and strip all metadata (including GPS) from photos |
 | `npm run validate` | Check every data file: schema, references, IDs, duplicates, photo privacy and size |
 | `npm run build` | Build the static site into `dist/` and index it for search |
 | `npm run serve` | Serve `dist/` the way GitHub Pages does (respects `BASE_PATH`) |
+| `npm run stop` | Stop every dev, preview or serve process for this project, including ones left in the background |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:e2e` | Playwright smoke tests against a built site |
 | `npm run linkcheck` | Follow every internal link in `dist/` |
@@ -39,6 +40,8 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | `npm run forms` | Regenerate the GitHub issue forms from `data/` |
 | `npm run images:placeholders` | Create placeholder photos for drafts |
 | `npm run og:image` | Regenerate the social preview image `public/og.png` |
+| `npm run worker:dev` / `worker:deploy` | Run or deploy the submission Worker behind "Submit evidence online" (see [worker/README.md](worker/README.md)) |
+| `npm run worker:data` | Regenerate the Worker's bundled marketplace and hazard list from `data/` |
 
 ### Build settings (environment variables)
 

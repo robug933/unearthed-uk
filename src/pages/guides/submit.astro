@@ -31,7 +31,24 @@ const formUrl = newIssueUrl('submit-evidence.yml');
     </p>
   </Callout>
 
-  <h2>The easy way: fill in a form</h2>
+  {
+    SITE.submitApi && (
+      <>
+        <h2>The easy way: submit online</h2>
+        <p>
+          Sign in with GitHub, fill in one form with the listing link, what’s wrong and your photos, and we open the pull request for you. Your photos are shrunk
+          and cleaned in your browser before they’re sent.
+        </p>
+        <p>
+          <a href={paths.guide('submit/online')} class="btn btn-primary">
+            Submit evidence online
+          </a>
+        </p>
+      </>
+    )
+  }
+
+  <h2>{SITE.submitApi ? 'Or: fill in a GitHub form' : 'The easy way: fill in a form'}</h2>
   {
     formUrl ? (
       <p>

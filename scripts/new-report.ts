@@ -1,18 +1,22 @@
 /**
  * npm run new:report
  *
- * Asks for the listing URL, works out the marketplace and listing ID, reuses an existing
- * listing/product/seller when there is one, and creates the files for a new report.
+ * Asks for the listing URL, works out the marketplace and listing ID, looks up the listing page
+ * for its title, seller and price, reuses an existing listing/product/seller when there is one,
+ * imports and cleans the photos, and writes a report that passes validation.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import type { z } from 'zod';
 import { checkbox, confirm, input, number, select } from '@inquirer/prompts';
 import { loadRawData, resolveDataDir } from '../src/lib/fs-data.ts';
-import { CATEGORIES, MARKINGS, hazardSchema, listingSchema, marketplaceSchema, productSchema, sellerSchema } from '../src/lib/schema.ts';
+import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS, hazardSchema, listingSchema, marketplaceSchema, productSchema, sellerSchema } from '../src/lib/schema.ts';
 import { isValidListingId, normaliseListingId, parseListingUrl, type MarketplaceRules } from '../src/lib/marketplaces.ts';
 import { todayIso } from '../src/lib/metrics.ts';
-import { randomSuffix, scaffold, slugify, type ScaffoldInput } from './lib/scaffold.ts';
+import { photoFileName, randomSuffix, scaffold, slugify, type ScaffoldAction, type ScaffoldInput, type ScaffoldPhoto } from './lib/scaffold.ts';
+import { fetchListingDetails, guessModelCodes, type ListingDetails } from './lib/listing-page.ts';
+import { findImages, importPhoto } from './lib/images.ts';
+import { validateData } from './lib/validate-data.ts';
 
 const dataDir = resolveDataDir();
 const { data: raw } = loadRawData(dataDir);
@@ -30,6 +34,11 @@ const hazards = parseAll(raw.hazards, hazardSchema);
 
 const today = todayIso();
 const isDate = (v: string) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v) || 'Use YYYY-MM-DD, or leave blank';
+
+const INBOX = path.resolve('inbox');
+/** Paths dragged into a terminal arrive quoted or with escaped spaces. */
+const cleanPath = (v: string) => path.resolve(v.trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\\ /g, ' '));
+const blankToTodo = ' (blank to fill in later)';
 
 console.log('\nNew Unearthed report. Press Ctrl+C to stop at any time; nothing is written until the end.\n');
 
@@ -64,6 +73,7 @@ const existing = listings.find((l) => l.id.toLowerCase() === `${marketplace}/${l
 console.log(`\n  ${mp.data.name}, ${mp.data.listing_id.label} ${listingId}`);
 
 const answers: Partial<ScaffoldInput> = { today, suffix: randomSuffix(), marketplace, listingId, listingUrl };
+let details: ListingDetails = {};
 
 if (existing) {
   const prod = products.find((p) => p.id === existing.data.product);
@@ -72,10 +82,26 @@ if (existing) {
   answers.listingId = existing.id.split('/')[1]!;
   answers.product = { slug: existing.data.product };
 } else {
-  console.log('  New listing.\n');
-  const title = await input({ message: 'Listing title, exactly as shown:', required: true });
+  console.log('  New listing.');
+  if (await confirm({ message: `Look up the listing on ${mp.data.name} to fill in the title, seller and price?`, default: true })) {
+    process.stdout.write('  Fetching… ');
+    const r = await fetchListingDetails(listingUrl, marketplace);
+    if (r.ok) {
+      details = r.details;
+      console.log('found:');
+      if (details.title) console.log(`    Title:  ${details.title}`);
+      if (details.sellerName) console.log(`    Seller: ${details.sellerName}${details.sellerId ? ` (${details.sellerId})` : ''}`);
+      if (details.priceGbp !== undefined) console.log(`    Price:  £${details.priceGbp.toFixed(2)}`);
+      console.log('  Check each one below; press Enter to accept it.\n');
+    } else {
+      console.log(`no luck: ${r.message}.\n  You'll need to copy the details from the page yourself.\n`);
+    }
+  } else console.log('');
+
+  const title = await input({ message: 'Listing title, exactly as shown:', required: true, default: details.title });
   const soldBy = await select({
     message: 'Who is it sold by?',
+    default: details.soldBy,
     choices: [
       { name: 'A third-party seller ("Sold by …")', value: 'third-party' as const },
       { name: `${mp.data.name} itself`, value: 'marketplace' as const },
@@ -83,6 +109,7 @@ if (existing) {
   });
   const fulfilledBy = await select({
     message: 'Who stored and shipped it?',
+    default: details.fulfilledBy,
     choices: [
       { name: `${mp.data.name} (e.g. "Fulfilled by Amazon")`, value: 'marketplace' as const },
       { name: 'The seller', value: 'seller' as const },
@@ -94,8 +121,14 @@ if (existing) {
   // Seller
   if (soldBy === 'third-party') {
     const onMp = sellers.filter((s) => s.id.startsWith(`${marketplace}/`));
+    const known = onMp.find(
+      (s) =>
+        (details.sellerId && s.data.marketplace_seller_id?.toUpperCase() === details.sellerId) ||
+        (details.sellerName && s.data.name.toLowerCase() === details.sellerName.toLowerCase()),
+    );
     const choice = await select({
       message: 'Seller:',
+      default: known?.id ?? '__new',
       choices: [
         { name: 'A new seller', value: '__new' },
         ...onMp.map((s) => ({ name: s.data.name, value: s.id })),
@@ -103,9 +136,10 @@ if (existing) {
       ],
     });
     if (choice === '__new') {
-      const name = await input({ message: 'Seller name, as shown after "Sold by":', required: true });
+      const name = await input({ message: 'Seller name, as shown after "Sold by":', required: true, default: details.sellerName });
       const sellerId = await input({
         message: `${mp.data.name} seller ID, if you can find it (on Amazon: the "seller=" part of the seller's page address). Blank to use the name:`,
+        default: details.sellerId,
       });
       const businessName = await input({ message: 'Business name on the seller profile (blank if none):' });
       const businessAddress = await input({ message: 'Business address on the seller profile (blank if none):' });
@@ -124,6 +158,7 @@ if (existing) {
   }
 
   // Product
+  const guessed = guessModelCodes(title);
   const words = new Set(title.toLowerCase().split(/\W+/).filter((w) => w.length > 2));
   const score = (p: (typeof products)[number]) =>
     [...p.data.identifiers.model_codes, ...p.data.identifiers.brands, ...p.data.name.split(/\W+/)].filter((w) => words.has(w.toLowerCase())).length;
@@ -139,7 +174,10 @@ if (existing) {
     const name = await input({ message: 'Short, neutral product name (e.g. Black metal desk lamp sold as "T1004"):', required: true });
     const category = await select({ message: 'Category:', choices: CATEGORIES.map((c) => ({ value: c })) });
     const summary = await input({ message: 'One plain sentence describing it:', required: true });
-    const modelCodes = await input({ message: 'Model codes on the product or box, comma-separated (blank if none):' });
+    const modelCodes = await input({
+      message: 'Model codes on the product, box or listing, comma-separated (blank if none):',
+      default: guessed.join(', ') || undefined,
+    });
     const brands = await input({ message: 'Brand names it is sold under, comma-separated (blank if none):' });
     let slug = slugify(name) || `product-${answers.suffix}`;
     if (products.some((p) => p.id === slug)) slug = `${slug}-${answers.suffix}`;
@@ -148,10 +186,10 @@ if (existing) {
   } else answers.product = { slug: prodChoice };
 }
 
-// 2. Report ---------------------------------------------------------------------------------------
+// 2. Purchase and findings ------------------------------------------------------------------------
 console.log('\nYour purchase\n');
 const purchased = await input({ message: 'Order date (YYYY-MM-DD, blank if unsure):', validate: isDate });
-const price = await number({ message: 'Price paid in £ (blank if unsure):', required: false, min: 0, step: 'any' });
+const price = await number({ message: 'Price paid in £ (blank if unsure):', required: false, min: 0, step: 'any', default: details.priceGbp });
 const markings = await checkbox({ message: 'Markings on the product or its label:', choices: MARKINGS.map((m) => ({ value: m })) });
 const found = await checkbox({
   message: "What's wrong? (space to select, enter when done)",
@@ -159,17 +197,89 @@ const found = await checkbox({
   required: true,
   pageSize: 15,
 });
+const hazardTitle = (id: string) => hazards.find((h) => h.id === id)?.data.title ?? id;
+
+console.log('\nFor each problem, say what you saw or measured, in plain facts (e.g. "The earth pin is plastic. Nothing is connected to it.").\n');
+const findings: ScaffoldInput['report']['findings'] = [];
+for (const h of found) {
+  const description = await input({ message: `${hazardTitle(h)}:${blankToTodo}` });
+  findings.push({ hazard: h, description, photos: [] });
+}
+
+// 3. Photos ---------------------------------------------------------------------------------------
+const inboxHasPhotos = findImages(INBOX).length > 0;
+console.log(`
+Photos
+  Put your photos in one folder: the easiest is inbox/ at the top of this project (drag them into
+  it in VS Code's file explorer). They are copied, shrunk, and stripped of location data; the
+  originals aren't changed.
+`);
+const photoDir = await input({
+  message: `Folder with your photos${inboxHasPhotos ? '' : ' (blank to add them later)'}:`,
+  default: inboxHasPhotos ? 'inbox' : undefined,
+  validate: (v) => {
+    if (!v.trim()) return true;
+    const p = cleanPath(v);
+    if (/^[a-z]:\\/i.test(v.trim())) return "That's a Windows path. Copy the photos into inbox/ in this project instead.";
+    if (!fs.existsSync(p)) return `Can't find ${v.trim()}`;
+    return findImages(p).length > 0 || 'No photos (.jpg, .png, .webp, .heic…) in that folder';
+  },
+});
+const sources = photoDir.trim() ? findImages(cleanPath(photoDir)) : [];
+const photos: (ScaffoldPhoto & { source: string })[] = [];
+if (sources.length) console.log(`\n  ${sources.length} photo(s). Open each one in VS Code to see it, then describe it. Blank caption to leave it out.\n`);
+for (const source of sources) {
+  console.log(`  ${path.relative(process.cwd(), source)}`);
+  const caption = await input({ message: '  What does it show?' });
+  if (!caption.trim()) continue;
+  const kind = await select({ message: '  Kind:', choices: PHOTO_KINDS.map((k) => ({ value: k })), default: 'product' });
+  const file = photoFileName(photos.length, kind, caption);
+  photos.push({ file, caption: caption.trim(), kind, source });
+  let shows: string[];
+  if (findings.length === 1) shows = kind === 'correspondence' ? [] : [found[0]!];
+  else {
+    shows = await checkbox({
+      message: '  Which problems does it show? (enter for none)',
+      choices: findings.map((f) => ({ name: hazardTitle(f.hazard), value: f.hazard })),
+    });
+  }
+  for (const f of findings) if (shows.includes(f.hazard)) f.photos!.push(file);
+  console.log('');
+}
+
+// 4. Who you told ---------------------------------------------------------------------------------
+const actions: ScaffoldAction[] = [];
+const defaultOrg: Partial<Record<(typeof ACTION_TARGETS)[number], string>> = {
+  marketplace: `${mp.data.name} customer service`,
+  'trading-standards': 'Citizens Advice consumer helpline',
+};
+let another = await confirm({ message: 'Have you reported it to anyone yet (the marketplace, seller, Trading Standards…)?', default: false });
+while (another) {
+  const to = await select({ message: 'Who did you tell?', choices: ACTION_TARGETS.map((t) => ({ value: t })) });
+  const organisation = await input({ message: 'Organisation (who exactly):', required: true, default: defaultOrg[to] });
+  const date = await input({ message: 'When (YYYY-MM-DD):', default: today, validate: (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) || 'Use YYYY-MM-DD' });
+  const outcome = await select({ message: 'What happened?', choices: ACTION_OUTCOMES.map((o) => ({ value: o })) });
+  const quote = await input({ message: 'Their reply, word for word (blank if none):' });
+  actions.push({ date, to, organisation, outcome, ...(quote.trim() && { quote: quote.trim() }) });
+  another = await confirm({ message: 'Anyone else?', default: false });
+}
+
+// 5. Account and credit ---------------------------------------------------------------------------
+const account = await input({ message: `In a few sentences: what you bought, what you found, what happened next${blankToTodo}:` });
 const submittedBy = await input({ message: 'Credit you as (a name or handle, or "anonymous"):', default: 'anonymous' });
 
 answers.report = {
   ...(purchased && { purchased }),
   ...(price !== undefined && { priceGbp: price }),
   markings,
-  hazards: found,
+  findings,
+  photos: photos.map(({ source: _, ...p }) => p),
+  actions,
+  account,
   submittedBy,
 };
 
-// 3. Write ----------------------------------------------------------------------------------------
+// 6. Write ----------------------------------------------------------------------------------------
 const { files, reportDir } = scaffold(answers as ScaffoldInput);
 for (const f of files) {
   const target = path.join(dataDir, f.path);
@@ -178,21 +288,40 @@ for (const f of files) {
     process.exit(1);
   }
 }
+console.log('');
 for (const f of files) {
   const target = path.join(dataDir, f.path);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, f.content);
   console.log(`  + ${path.relative(process.cwd(), target)}`);
 }
-fs.mkdirSync(path.join(dataDir, reportDir, 'photos'), { recursive: true });
+const photosDir = path.join(dataDir, reportDir, 'photos');
+fs.mkdirSync(photosDir, { recursive: true });
+for (const p of photos) {
+  const r = await importPhoto(p.source, photosDir, p.file);
+  console.log(`  + ${path.relative(process.cwd(), r.to)}  (${Math.round(r.bytesAfter / 1000)} KB, location data removed)`);
+}
 
+const fromInbox = photos.filter((p) => path.dirname(p.source) === INBOX);
+if (fromInbox.length && (await confirm({ message: `Delete the ${fromInbox.length} original(s) from inbox/? (They may contain your location.)`, default: true }))) {
+  for (const p of fromInbox) fs.rmSync(p.source);
+}
+
+// 7. Check ----------------------------------------------------------------------------------------
 const rel = path.relative(process.cwd(), path.join(dataDir, reportDir));
-console.log(`
-Next:
-  1. Copy your photos into ${rel}/photos/
-  2. npm run images:normalise -- ${rel}/photos
-  3. Edit ${rel}/report.md: list the photos with captions, describe each finding, add who you told
-  4. npm run validate
-  5. npm run dev, and check the page at http://localhost:4321/
-  6. Open a pull request
-`);
+const result = await validateData(dataDir, { checkPhotos: true });
+const ours = result.issues.filter((i) => i.file.includes(reportDir) || files.some((f) => i.file.endsWith(f.path)));
+const problems = ours.filter((i) => i.level !== 'notice');
+if (problems.length) {
+  console.log('\nThe checker found:');
+  for (const i of problems) console.log(`  ${i.level === 'error' ? '✖' : '▲'} ${i.file}: ${i.message}`);
+} else console.log('\n✔ Your report passes the checks.');
+
+const todos: string[] = [];
+const inReport = `in ${rel}/report.md`;
+if (!photos.length) todos.push(`Add your photos: see the comments at the top of ${rel}/report.md`);
+if (findings.some((f) => !f.description?.trim())) todos.push(`Describe each problem (the TODO lines under findings) ${inReport}`);
+if (!account.trim()) todos.push(`Write your account (the TODO at the bottom) ${inReport}`);
+if (!actions.length) todos.push(`When you report it to someone, add it under actions: ${inReport}`);
+todos.push('npm run validate', 'npm run dev, and check the page at http://localhost:4321/', 'Open a pull request');
+console.log(`\nNext:\n${todos.map((t, n) => `  ${n + 1}. ${t}`).join('\n')}\n`);

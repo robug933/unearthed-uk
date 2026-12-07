@@ -86,3 +86,26 @@ export async function ensurePlaceholders(photosDir: string, files: string[]): Pr
   }
   return made;
 }
+
+/** Image files in a folder (sorted), or the file itself. Ignores anything that isn't a photo. */
+export function findImages(target: string): string[] {
+  if (!fs.existsSync(target)) return [];
+  if (fs.statSync(target).isDirectory()) {
+    return fs
+      .readdirSync(target)
+      .filter((f) => INPUT_EXTENSIONS.test(f) && !f.startsWith('.'))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+      .map((f) => path.join(target, f));
+  }
+  return INPUT_EXTENSIONS.test(target) ? [target] : [];
+}
+
+/** Normalise a photo into `destDir/name`, leaving the original where it is. */
+export async function importPhoto(source: string, destDir: string, name: string): Promise<NormaliseResult> {
+  const input = fs.readFileSync(source);
+  const output = await normaliseImage(input);
+  fs.mkdirSync(destDir, { recursive: true });
+  const target = path.join(destDir, name);
+  fs.writeFileSync(target, output);
+  return { from: source, to: target, bytesBefore: input.length, bytesAfter: output.length };
+}

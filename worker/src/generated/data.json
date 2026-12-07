@@ -1,0 +1,325 @@
+{
+  "marketplaces": [
+    {
+      "id": "aliexpress",
+      "data": {
+        "name": "AliExpress",
+        "domains": [
+          "aliexpress.com"
+        ],
+        "short_link_domains": [
+          "a.aliexpress.com",
+          "s.click.aliexpress.com"
+        ],
+        "listing_id": {
+          "label": "item ID",
+          "pattern": "^\\d{8,20}$",
+          "url_patterns": [
+            "/item/(?<id>\\d{8,20})\\.html",
+            "[?&]productIds?=(?<id>\\d{8,20})"
+          ],
+          "case": "as-is",
+          "canonical_url": "https://www.aliexpress.com/item/{id}.html"
+        }
+      }
+    },
+    {
+      "id": "amazon-uk",
+      "data": {
+        "name": "Amazon UK",
+        "domains": [
+          "amazon.co.uk"
+        ],
+        "short_link_domains": [
+          "amzn.eu",
+          "amzn.to",
+          "a.co"
+        ],
+        "listing_id": {
+          "label": "ASIN",
+          "pattern": "^[A-Z0-9]{10}$",
+          "url_patterns": [
+            "/(?:dp|gp/product|gp/aw/d|exec/obidos/ASIN|o/ASIN)/(?<id>[A-Z0-9]{10})(?:[/?#]|$)"
+          ],
+          "case": "upper",
+          "canonical_url": "https://www.amazon.co.uk/dp/{id}"
+        }
+      }
+    },
+    {
+      "id": "bandq-marketplace",
+      "data": {
+        "name": "B&Q Marketplace",
+        "domains": [
+          "diy.com"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "product number",
+          "pattern": "^\\d{6,14}$",
+          "url_patterns": [
+            "/(?<id>\\d{6,14})_BQ\\.prd"
+          ],
+          "case": "as-is"
+        }
+      }
+    },
+    {
+      "id": "debenhams",
+      "data": {
+        "name": "Debenhams",
+        "domains": [
+          "debenhams.com"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "product code",
+          "pattern": "^[a-z0-9-]{6,30}$",
+          "url_patterns": [
+            "/product/[^/?#]*?_(?<id>[a-z0-9-]{6,30})(?:[/?#]|$)"
+          ],
+          "case": "lower"
+        }
+      }
+    },
+    {
+      "id": "ebay-uk",
+      "data": {
+        "name": "eBay UK",
+        "domains": [
+          "ebay.co.uk"
+        ],
+        "short_link_domains": [
+          "ebay.us"
+        ],
+        "listing_id": {
+          "label": "item number",
+          "pattern": "^\\d{9,15}$",
+          "url_patterns": [
+            "/itm/(?:[^/?#]+/)?(?<id>\\d{9,15})(?:[/?#]|$)",
+            "[?&]item=(?<id>\\d{9,15})"
+          ],
+          "case": "as-is",
+          "canonical_url": "https://www.ebay.co.uk/itm/{id}"
+        }
+      }
+    },
+    {
+      "id": "etsy",
+      "data": {
+        "name": "Etsy",
+        "domains": [
+          "etsy.com"
+        ],
+        "short_link_domains": [
+          "etsy.me"
+        ],
+        "listing_id": {
+          "label": "listing ID",
+          "pattern": "^\\d{6,12}$",
+          "url_patterns": [
+            "/listing/(?<id>\\d{6,12})(?:[/?#]|$)"
+          ],
+          "case": "as-is",
+          "canonical_url": "https://www.etsy.com/uk/listing/{id}"
+        }
+      }
+    },
+    {
+      "id": "fruugo",
+      "data": {
+        "name": "Fruugo",
+        "domains": [
+          "fruugo.co.uk"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "product and SKU ID",
+          "pattern": "^\\d{5,12}-\\d{5,12}$",
+          "url_patterns": [
+            "/p-(?<id>\\d{5,12}-\\d{5,12})(?:[/?#]|$)"
+          ],
+          "case": "as-is"
+        }
+      }
+    },
+    {
+      "id": "manomano",
+      "data": {
+        "name": "ManoMano",
+        "domains": [
+          "manomano.co.uk"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "product ID",
+          "pattern": "^\\d{5,12}$",
+          "url_patterns": [
+            "/p/[^/?#]*?-(?<id>\\d{5,12})(?:[/?#]|$)"
+          ],
+          "case": "as-is"
+        }
+      }
+    },
+    {
+      "id": "onbuy",
+      "data": {
+        "name": "OnBuy",
+        "domains": [
+          "onbuy.com"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "product code",
+          "pattern": "^p\\d{5,12}$",
+          "url_patterns": [
+            "~(?<id>p\\d{5,12})(?:[/?#]|$)"
+          ],
+          "case": "lower"
+        }
+      }
+    },
+    {
+      "id": "shein",
+      "data": {
+        "name": "Shein",
+        "domains": [
+          "shein.co.uk",
+          "shein.com"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "product ID",
+          "pattern": "^\\d{5,12}$",
+          "url_patterns": [
+            "-p-(?<id>\\d{5,12})(?:-cat-\\d+)?\\.html"
+          ],
+          "case": "as-is"
+        }
+      }
+    },
+    {
+      "id": "temu",
+      "data": {
+        "name": "Temu",
+        "domains": [
+          "temu.com"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "goods ID",
+          "pattern": "^\\d{6,20}$",
+          "url_patterns": [
+            "-g-(?<id>\\d{6,20})\\.html",
+            "[?&]goods_id=(?<id>\\d{6,20})"
+          ],
+          "case": "as-is"
+        }
+      }
+    },
+    {
+      "id": "tiktok-shop",
+      "data": {
+        "name": "TikTok Shop",
+        "domains": [
+          "tiktok.com"
+        ],
+        "short_link_domains": [
+          "vm.tiktok.com",
+          "vt.tiktok.com"
+        ],
+        "listing_id": {
+          "label": "product ID",
+          "pattern": "^\\d{10,25}$",
+          "url_patterns": [
+            "/view/product/(?<id>\\d{10,25})",
+            "/pdp/[^/?#]+/(?<id>\\d{10,25})",
+            "/product/(?<id>\\d{10,25})"
+          ],
+          "case": "as-is"
+        }
+      }
+    },
+    {
+      "id": "wish",
+      "data": {
+        "name": "Wish",
+        "domains": [
+          "wish.com"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "product ID",
+          "pattern": "^[a-f0-9]{24}$",
+          "url_patterns": [
+            "/(?:product|c)/(?<id>[a-f0-9]{24})(?:[/?#]|$)",
+            "[?&]cid=(?<id>[a-f0-9]{24})"
+          ],
+          "case": "lower"
+        }
+      }
+    }
+  ],
+  "hazards": [
+    {
+      "id": "no-earth-connection",
+      "title": "No earth connection"
+    },
+    {
+      "id": "earth-continuity-fail",
+      "title": "Poor earth continuity"
+    },
+    {
+      "id": "insulated-earth-pin-on-class-i",
+      "title": "Plastic earth pin on a product that needs an earth"
+    },
+    {
+      "id": "plug-not-bs1363",
+      "title": "Plug does not meet BS 1363"
+    },
+    {
+      "id": "fuse-missing-or-wrong",
+      "title": "Fuse missing, fake or wrongly rated"
+    },
+    {
+      "id": "pin-sleeves-missing",
+      "title": "Live and neutral pins not sleeved"
+    },
+    {
+      "id": "live-parts-accessible",
+      "title": "Live parts can be touched"
+    },
+    {
+      "id": "no-cord-anchorage",
+      "title": "No cord anchorage"
+    },
+    {
+      "id": "cable-abrasion-risk",
+      "title": "Flex runs over sharp metal"
+    },
+    {
+      "id": "undersized-or-cca-conductors",
+      "title": "Undersized or copper-clad aluminium wire"
+    },
+    {
+      "id": "overheating",
+      "title": "Overheating"
+    },
+    {
+      "id": "missing-trader-markings",
+      "title": "No UK importer or manufacturer details"
+    },
+    {
+      "id": "suspect-conformity-marking",
+      "title": "Suspect CE or UKCA marking"
+    },
+    {
+      "id": "no-safety-instructions",
+      "title": "No safety instructions in English"
+    },
+    {
+      "id": "listing-misleading",
+      "title": "Listing makes misleading safety claims"
+    }
+  ]
+}

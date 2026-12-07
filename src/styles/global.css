@@ -141,6 +141,70 @@
     color: var(--ink);
   }
 
+  /* Forms (the online submission form). */
+  .form-section {
+    border-top: 2px solid var(--ink);
+    padding-top: 1.25rem;
+    margin-top: 2.5rem;
+  }
+  .form-section > legend,
+  .form-section > h2 {
+    font-family: var(--font-display);
+    text-transform: uppercase;
+    font-size: 1.4rem;
+    line-height: 1.1;
+  }
+  .field {
+    display: grid;
+    gap: 0.3rem;
+    margin-top: 1rem;
+  }
+  .field > label,
+  .field > .label {
+    font-weight: 650;
+  }
+  .field .hint {
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+  .field input:not([type='checkbox'], [type='radio'], [type='file']),
+  .field select,
+  .field textarea {
+    width: 100%;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--muted);
+    border-radius: 3px;
+    padding: 0.55rem 0.7rem;
+    font: inherit;
+  }
+  .field textarea {
+    min-height: 6rem;
+  }
+  .choice {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    margin-top: 0.45rem;
+  }
+  .choice input {
+    margin-top: 0.3rem;
+    accent-color: var(--ink);
+  }
+  .form-status {
+    border-left: 4px solid var(--hazard);
+    background: var(--sunken);
+    padding: 0.75rem 1rem;
+  }
+  .form-status[data-tone='error'] {
+    border-color: var(--alert);
+    background: var(--alert-soft);
+  }
+  .form-status[data-tone='ok'] {
+    border-color: var(--ok);
+    background: var(--ok-soft);
+  }
+
   /* Long-form text: guides, about pages, report accounts. */
   .prose {
     max-width: 68ch;

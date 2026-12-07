@@ -1,0 +1,22 @@
+// Unearthed submission Worker. Deployed by .github/workflows/worker.yml, which passes the vars
+// below from GitHub repository variables and syncs the secrets. See worker/README.md.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "unearthed-submit",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "vars": {
+    // Overridden at deploy time with --var. These defaults are for `npm run worker:dev`.
+    "SUBMIT_PAGE": "http://localhost:4321/guides/submit/online/",
+    "GITHUB_REPO": "OWNER/REPO",
+    "GITHUB_BASE_BRANCH": "main",
+    "DATA_PATH": "data",
+    "GITHUB_APP_ID": "",
+    "GITHUB_CLIENT_ID": "",
+    "DAILY_LIMIT": "5"
+  }
+  // Optional per-user daily limit. Create a namespace (npx wrangler kv namespace create RATE_LIMIT)
+  // and uncomment:
+  // "kv_namespaces": [{ "binding": "RATE_LIMIT", "id": "<namespace id>" }]
+}
