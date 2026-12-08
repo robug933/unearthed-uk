@@ -1,4 +1,5 @@
-# Validate data, run tests, and build the site on every pull request, and on pushes to main that
+# Validate data, run tests, and build the site on every pull request, on each merge queue group
+# (the pull requests combined with main, tested before they are merged), and on pushes to main that
 # change code. Data-only pushes (merged reports, the daily listing checks, photo moves) are skipped:
 # their pull requests already ran CI, and the deploy workflow validates the data before publishing.
 # Runs with read-only permissions, so it is safe for pull requests from forks.
@@ -7,6 +8,8 @@ name: CI
 
 on:
   pull_request:
+  # The merge queue: the required checks must run here too, or queued pull requests never merge.
+  merge_group:
   push:
     branches: [main]
     paths-ignore:
@@ -31,7 +34,9 @@ env:
 
 jobs:
   # A pull request changes evidence data or code, not both; website submission branches only data.
-  # A required check on main (see CONTRIBUTING.md, "Branches and pull requests").
+  # A required check on main (see CONTRIBUTING.md, "Branches and pull requests"). Only on the pull
+  # request itself: in the merge queue it is skipped, which counts as passing (a queue group can
+  # hold a data pull request and a code one together, each already checked on its own).
   scope:
     name: Pull request scope
     if: github.event_name == 'pull_request'

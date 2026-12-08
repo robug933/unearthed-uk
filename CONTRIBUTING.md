@@ -222,6 +222,12 @@ can be merged: **Validate data**, **Test and build** and **Pull request scope**.
 is required (maintainers can merge their own pull requests once the checks pass), and force pushes
 and deleting `main` are blocked.
 
+Pull requests are merged through a **merge queue**, always as merge commits (no squash or rebase,
+so branches built on each other keep working). "Merge when ready" adds a pull request to the
+queue; GitHub then tests it combined with `main` and anything queued ahead of it, and merges it
+only if that passes. Nobody has to bring their branch up to date first, and two pull requests that
+each pass alone but break together never reach `main`.
+
 - **Evidence and code go in separate pull requests.** A pull request either changes evidence data
   (`data/reports`, `data/listings`, `data/products`, `data/sellers`, `data/corrections.yaml`) or
   everything else: the site, the API Worker, tooling, and the hazard, marketplace and regulation
