@@ -1,0 +1,17 @@
+# Documentation
+
+Where to find out how Unearthed works. Pages for the public (methodology, legal, privacy) are on
+the site itself, under [src/pages/](../src/pages/).
+
+| Read this | For |
+|---|---|
+| [README.md](../README.md) | what Unearthed is, commands, and how the parts fit together |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | sending evidence, the data format, branches and pull requests, who reviews what |
+| [PLAN.md](../PLAN.md) | the plan and the decisions behind it |
+| [worker/README.md](../worker/README.md) | the API Worker: every endpoint, and its one-time setup |
+| [infra/README.md](../infra/README.md) | Cloudflare and GitHub settings as code, and the bootstrap |
+| [apps/](apps/README.md) | the two GitHub Apps: what each does, its permissions and its keys |
+| [scripts/lib/marketplaces/README.md](../scripts/lib/marketplaces/README.md) | adding a marketplace |
+| [brand/README.md](../brand/README.md) | the name, logo and colours |
+| [SECURITY.md](../SECURITY.md) | reporting a security problem |
+| [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | how we treat each other |

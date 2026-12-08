@@ -75,6 +75,8 @@ BASE_PATH=/unearthed npm run test:e2e
 
 ## How it fits together
 
+All the documentation is listed in [docs/](docs/README.md).
+
 ```
 data/                     the database (YAML + Markdown + photos)
 src/lib/schema.ts         Zod schemas: the data contract, also published as JSON Schema
@@ -91,6 +93,7 @@ tests/unit/               Vitest; tests/fixtures/valid is a small fictional publ
 tests/e2e/                Playwright smoke tests
 worker/                   the API Worker: sign-in, online submissions, lookups, daily listing checks
 infra/                    Cloudflare and GitHub settings as code (OpenTofu); envs/<name>.tfvars per environment
+docs/                     the index of all documentation, and a page for each GitHub App
 brand/                    logo, symbol and banners (npm run brand)
 .github/                  CI, deploy, infrastructure, photo moves, PR comment, issue forms, CODEOWNERS
 ```
@@ -105,7 +108,7 @@ by Cloudflare); sign-in and online submissions are a Cloudflare Worker at
 https://api.unearthed.org.uk. [`deploy.yml`](.github/workflows/deploy.yml) deploys both; setup is in
 [worker/README.md](worker/README.md). Everything around them (DNS, rules, the AI Gateway, the
 repository's rulesets, teams and environments) is code in [infra/](infra/README.md), applied on
-merge. Actions
+merge. Two GitHub Apps do the work on GitHub: see [docs/apps/](docs/apps/README.md). Actions
 are pinned by commit SHA; CI runs read-only, and PR comments come from a separate
 `workflow_run` job that never runs PR code.
 
