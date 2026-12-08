@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { workerData } from '../../scripts/lib/worker-data.ts';
-import { checkListingLink, listingAnchor, type ListingIndex } from '../../src/lib/already-reported.ts';
+import { checkListingLink, listingAnchor, submitLinkFor, type ListingIndex } from '../../src/lib/already-reported.ts';
 
 const index: ListingIndex = {
   marketplaces: workerData(path.resolve('tests/fixtures/valid')).marketplaces,
@@ -19,12 +19,18 @@ describe('is a listing already on Unearthed?', () => {
       '  https://amazon.co.uk/dp/b0test0001  ',
     ]) {
       const r = checkListingLink(link, index);
-      expect(r, link).toMatchObject({ kind: 'recorded', host: expect.stringMatching(/amazon\.co\.uk$/), key: 'amazon-uk/B0TEST0001', marketplace: 'Amazon UK', listingId: 'B0TEST0001', entry: { product: 'retro-lamp', reports: 2 } });
+      expect(r, link).toMatchObject({ canonicalUrl: 'https://www.amazon.co.uk/dp/B0TEST0001', kind: 'recorded', host: expect.stringMatching(/amazon\.co\.uk$/), key: 'amazon-uk/B0TEST0001', marketplace: 'Amazon UK', listingId: 'B0TEST0001', entry: { product: 'retro-lamp', reports: 2 } });
     }
   });
 
   it('says when a listing on a marketplace we cover isn’t recorded', () => {
     expect(checkListingLink('https://www.ebay.co.uk/itm/999999999999', index)).toMatchObject({ kind: 'new', key: 'ebay-uk/999999999999', marketplace: 'eBay UK' });
+  });
+
+  it('hands the form the clean link only, in the fragment', () => {
+    const r = checkListingLink('https://www.amazon.co.uk/Lamp/dp/B0TEST0002/ref=sr_1_1?tag=someone-21&order=203-1234567', index);
+    expect(r).toMatchObject({ kind: 'new', canonicalUrl: 'https://www.amazon.co.uk/dp/B0TEST0002' });
+    expect(submitLinkFor('/guides/submit/online/', 'https://www.amazon.co.uk/dp/B0TEST0002')).toBe('/guides/submit/online/#url=https%3A%2F%2Fwww.amazon.co.uk%2Fdp%2FB0TEST0002');
   });
 
   it('explains links it can’t use', () => {

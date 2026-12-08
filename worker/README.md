@@ -93,22 +93,24 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   and the listing is added to that product with no new product file (the Worker checks it exists
   before queueing). Pull requests that create a new product list **possible matches** for the
   maintainer, and `npm run validate` warns when two products share an EAN or model code.
-- **AI suggestions** ([src/ai.ts](src/ai.ts)), optional: `POST /api/suggest { title }` → a plain
-  product name and category (Workers AI, `llama-3.2-3b-instruct`) and products with a similar
+- **AI suggestions** ([src/ai.ts](src/ai.ts)), optional: `/api/lookup` adds a `suggestion` for a
+  new listing, made from the title on the marketplace's own page (never text from the browser): a
+  plain product name and category (Workers AI, `llama-3.2-3b-instruct`) and products with a similar
   description (`bge-small-en-v1.5` embeddings, made for every product by the hourly cron and kept
   in the `AI_INDEX` KV namespace, so a request embeds only its own title). Pull requests list
   "similar description" matches too. The rules:
   - **Nothing depends on it.** Every call has a 2.5-second timeout; a rate limit (429), an error,
     the budget running out, a slow answer or an answer that doesn't check out all mean "no
-    suggestion", and the form, queue and cron carry on as without AI. `/api/suggest` always
-    answers 200 (empty when there's nothing).
-  - **It can't be used for anything else.** The model only sees a cleaned listing title (300
+    suggestion", and the form, queue and cron carry on as without AI.  A lookup without
+    a suggestion is just a lookup.
+  - **It can't be used for anything else.** The model only sees a cleaned listing title, read from
+    the marketplace page by the Worker, (300
     characters at most) inside a fixed instruction, and nothing it writes reaches anyone as text:
     the name must be 2 to 8 words almost all taken from the title, the category one of ours, and
     similar products are slugs from our own index. So it can't be used as a free chatbot or to put
     words on the site. No photos go to AI: people check those themselves.
-  - **It can't run up a bill.** Only signed-in accounts old enough to submit, 10 a minute each
-    (`SUGGEST_LIMIT`); at most `AI_DAILY_CALLS` (3000) calls a day across everyone; and every call
+  - **It can't run up a bill.** Only signed-in accounts old enough to submit, 10 suggestions a minute
+    each (`SUGGEST_LIMIT`); at most `AI_DAILY_CALLS` (3000) calls a day across everyone; and every call
     goes through the AI Gateway `unearthed`, which caches answers for a day and has a **$1 a day
     budget** (Workers AI's free 10,000 neurons a day cover about 4,000 suggestions). Calls ask the
     gateway not to log the title.

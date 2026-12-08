@@ -6,7 +6,7 @@
  * With an API, each check is counted (worker/src/events.ts): the outcome, the website's name and,
  * on marketplaces we cover, the listing. Never the link itself.
  */
-import { checkListingLink, type CheckResult, type ListingIndex } from '../lib/already-reported';
+import { checkListingLink, submitLinkFor, type CheckResult, type ListingIndex } from '../lib/already-reported';
 
 interface PendingSubmission {
   id: string;
@@ -120,12 +120,13 @@ function setUp(root: HTMLElement) {
           'p',
           { className: 'mt-3 flex flex-wrap gap-2' },
           ...(page ? [el('a', { className: 'btn btn-primary', href: page, textContent: 'See the evidence' })] : []),
-          el('a', { className: 'btn btn-secondary', href: d.submit!, textContent: 'Add your evidence' }),
+          el('a', { className: 'btn btn-secondary', href: submitLinkFor(d.submit!, r.canonicalUrl), textContent: 'Add your evidence' }),
         ),
         el('p', { className: 'mt-2 text-sm', textContent: 'Bought one too? Your photos and what the seller told you still help: more reports are harder to ignore.' }),
       );
     }
 
+    const submitHere = submitLinkFor(d.submit!, r.canonicalUrl);
     show(
       null,
       el('p', {}, el('strong', { textContent: 'Not on Unearthed yet.' }), ` We haven’t recorded ${what}.`),
@@ -137,8 +138,13 @@ function setUp(root: HTMLElement) {
         '.',
       ),
       d.next === 'checks'
-        ? el('p', { className: 'mt-2' }, 'Do the checks below. If it fails any of them, please ', el('a', { href: d.submit!, textContent: 'send your evidence' }), '.')
-        : el('p', { className: 'mt-2' }, 'Haven’t checked it yet? ', el('a', { href: d.checks!, textContent: 'Do the unplugged checks' }), ' first, then send your evidence below.'),
+        ? el('p', { className: 'mt-2' }, 'Do the checks below. If it fails any of them, please ', el('a', { href: submitHere, textContent: 'send your evidence' }), '.')
+        : el('p', { className: 'mt-2' }, 'Haven’t checked it yet? ', el('a', { href: d.checks!, textContent: 'Do the unplugged checks' }), ' first.'),
+      el(
+        'p',
+        { className: 'mt-3 flex flex-wrap gap-2' },
+        el('a', { className: d.next === 'checks' ? 'btn btn-secondary' : 'btn btn-primary', href: submitHere, textContent: d.online ? 'Submit evidence online' : 'Send your evidence' }),
+      ),
     );
     const waiting = await pending(r.key);
     if (waiting && thisRun === run) {

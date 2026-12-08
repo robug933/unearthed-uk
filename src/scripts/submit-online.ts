@@ -12,6 +12,8 @@ import { findProductMatches, withSimilar, type ProductCandidate } from '../lib/p
 import { isPending, list as listOf, pullRequestItem, STATE_LABEL, STATE_TONE, submissionItem, type OwnPullRequest, type PublicSubmission } from './submissions';
 
 const SESSION_KEY = 'unearthed-session';
+/** A listing link handed over by the "Is it already on Unearthed?" check (`#url=`), kept through sign-in. */
+const LINK_KEY = 'unearthed-listing-link';
 const MAX_PHOTOS = 12;
 const MAX_EDGE = 2000;
 const MAX_BYTES = 950_000;
@@ -48,6 +50,8 @@ interface Lookup {
   };
   seller?: { businessName?: string; businessAddress?: string; businessType?: string; vatNumber?: string; tradeRegisterNumber?: string };
   detailsError?: string;
+  /** Optional AI help from the page's title (worker/src/ai.ts): only ever replaces our own guesses. */
+  suggestion?: { name?: unknown; category?: unknown; similar?: unknown };
   /** This person already has a submission in progress for the listing. */
   yourSubmission?: PublicSubmission;
 }
@@ -107,9 +111,12 @@ export function startSubmitForm() {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('session')) sessionStorage.setItem(SESSION_KEY, hash.get('session')!);
   if (hash.get('error')) status(slot(app, 'auth-error'), hash.get('error')!, 'error');
-  if (hash.has('session') || hash.has('error')) history.replaceState(null, '', location.pathname + location.search);
+  if (hash.has('session') || hash.has('error') || hash.has('url')) history.replaceState(null, '', location.pathname + location.search);
 
   let token = sessionStorage.getItem(SESSION_KEY);
+  // A link from the check: remember it, as GitHub sign-in comes back to this page without it.
+  const handedOver = hash.get('url');
+  if (handedOver && handedOver.length <= 2000 && /^https:\/\//.test(handedOver)) sessionStorage.setItem(LINK_KEY, handedOver);
   const call = async (path: string, init: RequestInit = {}) => {
     const res = await fetch(`${api}${path}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: { code: string; message: string } };
@@ -146,6 +153,8 @@ export function startSubmitForm() {
       .then((r) => {
         if (!r.ok) return signOut();
         showSignedIn(String(r.body.login));
+        // Came from the check with a link: look it up straight away.
+        if (sessionStorage.getItem(LINK_KEY) && urlInput.value.trim()) void lookup();
         // e.g. an account too new to submit online: say so before they fill in the form.
         const notice = r.body.notice as { message?: string; fallbackUrl?: string } | undefined;
         if (notice?.message) showServiceProblem(notice.message, notice.fallbackUrl);
@@ -155,6 +164,8 @@ export function startSubmitForm() {
 
   // --- Listing lookup -----------------------------------------------------------------------------
   const urlInput = field('listingUrl')!;
+  const linkHandedOver = sessionStorage.getItem(LINK_KEY);
+  if (linkHandedOver && !urlInput.value) urlInput.value = linkHandedOver;
   const lookupStatus = slot(form, 'lookup-status');
   const newListing = slot(form, 'new-listing');
   let looked: { url: string; data: Lookup } | null = null;
@@ -169,8 +180,18 @@ export function startSubmitForm() {
   const toggleSeller = () => (slot(form, 'seller-fields').hidden = field<HTMLSelectElement>('soldBy')!.value !== 'third-party');
   field<HTMLSelectElement>('soldBy')!.addEventListener('change', toggleSeller);
 
-  async function lookup(): Promise<Lookup | null> {
+  /** The lookup under way: leaving the link box and clicking "Look up" both ask, but only once. */
+  let inFlight: { url: string; result: Promise<Lookup | null> } | null = null;
+  function lookup(): Promise<Lookup | null> {
     const url = urlInput.value.trim();
+    if (inFlight?.url === url) return inFlight.result;
+    const result = lookUp(url).finally(() => {
+      if (inFlight?.result === result) inFlight = null;
+    });
+    inFlight = { url, result };
+    return result;
+  }
+  async function lookUp(url: string): Promise<Lookup | null> {
     if (!url) {
       status(lookupStatus, 'Paste the listing link first.', 'error');
       urlInput.focus();
@@ -185,6 +206,7 @@ export function startSubmitForm() {
     }
     const data = r.body as unknown as Lookup;
     looked = { url, data };
+    sessionStorage.removeItem(LINK_KEY);
     showYourSubmission(data.yourSubmission);
     if (data.existing) {
       newListing.hidden = true;
@@ -229,8 +251,8 @@ export function startSubmitForm() {
       field<HTMLInputElement>('sellerNotes')!.value = notes ? `From the seller profile on ${new Date().toISOString().slice(0, 10)}: ${notes}.` : '';
       eans = d.ean ? [d.ean] : [];
       toggleSeller();
+      if (d.title) useSuggestion(d.title, data.suggestion);
       void updateMatches();
-      if (d.title) void askAi(d.title);
       status(
         lookupStatus,
         d.title
@@ -294,17 +316,11 @@ export function startSubmitForm() {
   }
 
   // --- Optional AI help (worker/src/ai.ts) --------------------------------------------------------
-  // A plainer product name and category than our own guess, and products described alike. If it
-  // doesn't answer, or answers nothing, the form simply keeps what it has.
+  // A plainer product name and category than our own guess, and products described alike, sent
+  // with the lookup. If there's none, the form simply keeps what it has.
   let aiSimilar: { title: string; slugs: string[] } = { title: '', slugs: [] };
-  let aiAsked = '';
-  async function askAi(title: string) {
-    title = title.trim();
-    if (title.length < 3 || title === aiAsked) return;
-    aiAsked = title;
-    const r = await call('/api/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.slice(0, 1000) }) }).catch(() => null);
-    if (!r?.ok || val('title') !== title) return;
-    const s = r.body as { name?: unknown; category?: unknown; similar?: unknown };
+  function useSuggestion(title: string, s: Lookup['suggestion']) {
+    if (!s) return;
     const g = guessed;
     if (g && typeof s.name === 'string' && s.name && g.productName !== undefined && val('productName') === g.productName) {
       field('productName')!.value = g.productName = s.name.slice(0, 120);
@@ -315,11 +331,9 @@ export function startSubmitForm() {
       category.value = g.category = s.category;
     }
     if (Array.isArray(s.similar)) {
-      aiSimilar = { title, slugs: s.similar.filter((x): x is string => typeof x === 'string').slice(0, 5) };
-      void updateMatches();
+      aiSimilar = { title: title.trim(), slugs: s.similar.filter((x): x is string => typeof x === 'string').slice(0, 5) };
     }
   }
-  field('title')!.addEventListener('change', () => void askAi(val('title')));
 
   let matchTimer: ReturnType<typeof setTimeout> | undefined;
   for (const name of ['title', 'productName', 'modelCodes', 'brands']) {

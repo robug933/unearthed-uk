@@ -112,7 +112,7 @@ export interface Env {
   AI_DAILY_CALLS?: string;
   /** KV: product embeddings for "similar products" (ai.ts). */
   AI_INDEX?: KVLike;
-  /** /api/suggest calls per account. */
+  /** AI suggestions per account (in /api/lookup). */
   SUGGEST_LIMIT?: RateLimiterLike;
 }
 

@@ -95,11 +95,11 @@ async function stubApi(
             modelNumber: 'RL-100',
           },
           seller: { businessName: 'LAMP SHOP TRADING LTD', businessAddress: '1 Example Road, Hong Kong', vatNumber: 'GB123456789' },
+          // Optional AI help comes with the lookup; without `suggest` there's none, and the form carries on.
+          ...(opts.suggest && { suggestion: opts.suggest }),
           ...(opts.alreadySubmitted && { yourSubmission: OPENED }),
         }),
       });
-    // Optional AI help; without `suggest` it's "not found", like any failure, and the form carries on.
-    if (path === '/api/suggest' && opts.suggest) return route.fulfill({ headers, body: JSON.stringify(opts.suggest) });
     if (path === '/api/submit') {
       onSubmit(req.postDataBuffer()!);
       if (opts.submitError)
@@ -332,12 +332,13 @@ test('takes AI suggestions in place of its own guesses only, and similar product
   await expect(group.getByRole('radio')).toHaveCount(2); // that one and "No, it's a different product"
 });
 
-test('keeps what you changed yourself when it asks again', async ({ page }) => {
+test('keeps what you changed yourself, and never asks the AI from the browser', async ({ page }) => {
   const suggest = { name: 'Oil filled warmer', category: 'heater', similar: [] };
   await stubApi(page, () => {}, { details: { title: 'Portable Oil Filled Warmer 2kW, 7 Fins', soldBy: 'marketplace', fulfilledBy: 'seller' }, suggest });
-  const asked: string[] = [];
+  const calls: string[] = [];
   page.on('request', (r) => {
-    if (r.url().endsWith('/api/suggest') && r.method() === 'POST') asked.push(JSON.parse(r.postData()!).title);
+    const url = new URL(r.url());
+    if (url.origin === API && r.method() === 'POST') calls.push(url.pathname);
   });
   await page.goto('guides/submit/online/#session=good-token');
   await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
@@ -345,10 +346,12 @@ test('keeps what you changed yourself when it asks again', async ({ page }) => {
   await expect(page.getByLabel('Short, neutral product name')).toHaveValue('Oil filled warmer');
   await page.getByLabel('Short, neutral product name').fill('My own name');
   await page.getByLabel('Category').selectOption('other');
-  // Editing the title asks again; what was changed by hand stays.
   await page.getByLabel('Listing title, exactly as shown').fill('Portable Oil Filled Warmer 2kW, 9 Fins');
   await page.getByLabel('Listing title, exactly as shown').blur();
-  await expect.poll(() => asked).toEqual(['Portable Oil Filled Warmer 2kW, 7 Fins', 'Portable Oil Filled Warmer 2kW, 9 Fins']);
+  // Another lookup brings the same suggestion; what was changed by hand stays.
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP2');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect.poll(() => calls).toEqual(['/api/lookup', '/api/lookup']);
   await page.waitForTimeout(200);
   await expect(page.getByLabel('Short, neutral product name')).toHaveValue('My own name');
   await expect(page.getByLabel('Category')).toHaveValue('other');
@@ -382,6 +385,19 @@ test('the listing check mentions evidence for it that’s waiting to be checked,
   await expect.poll(() => events.length).toBe(1);
   expect(JSON.parse(events[0]!)).toEqual({ outcome: 'new', host: 'www.amazon.co.uk', listing: 'amazon-uk/B0WEBLAMP1' });
   expect(events[0]).not.toMatch(/https|tag=|order/);
+
+  // Sending evidence: the form gets the clean link (in the fragment, never sent to a server), keeps
+  // it through sign-in, and looks it up.
+  const send = result.getByRole('link', { name: 'Submit evidence online' });
+  await expect(send).toHaveAttribute('href', /guides\/submit\/online\/#url=https%3A%2F%2Fwww\.amazon\.co\.uk%2Fdp%2FB0WEBLAMP1$/);
+  await send.click();
+  await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+  await expect(page).toHaveURL(/guides\/submit\/online\/$/);
+  await page.goto('about:blank');
+  await page.goto('guides/submit/online/#session=good-token'); // back from GitHub
+  await expect(page.getByLabel('Listing link')).toHaveValue('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await expect(page.getByText('Amazon UK B0WEBLAMP1: new to Unearthed.', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('Seller name')).toHaveValue('Lamp Shop');
 });
 
 test('lists submissions in progress, highlighting one linked by reference', async ({ page }) => {
