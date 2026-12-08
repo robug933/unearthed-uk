@@ -62,7 +62,8 @@ resource "github_repository_dependabot_security_updates" "site" {
   enabled    = true
 }
 
-# main: pull requests only, merge commits only, through the merge queue, with CI passing.
+# main: pull requests only, merge commits only, through the merge queue, with CI passing and no new
+# serious code scanning alerts.
 resource "github_repository_ruleset" "main" {
   name        = "main"
   repository  = github_repository.site.name
@@ -110,6 +111,14 @@ resource "github_repository_ruleset" "main" {
           context        = required_check.value
           integration_id = 15368 # GitHub Actions
         }
+      }
+    }
+
+    required_code_scanning {
+      required_code_scanning_tool {
+        tool                      = var.code_scanning.tool
+        alerts_threshold          = var.code_scanning.alerts_threshold
+        security_alerts_threshold = var.code_scanning.security_alerts_threshold
       }
     }
 

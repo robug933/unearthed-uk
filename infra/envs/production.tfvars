@@ -28,6 +28,13 @@ merge_queue = {
   check_response_timeout_minutes    = 60
 }
 
+# A pull request can't merge if CodeQL finds a new high or critical security alert, or an error.
+code_scanning = {
+  tool                      = "CodeQL"
+  alerts_threshold          = "errors"
+  security_alerts_threshold = "high_or_higher"
+}
+
 secret_environments = ["submission-worker", "infra"]
 
 dns_records = [
