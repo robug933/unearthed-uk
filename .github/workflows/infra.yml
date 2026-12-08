@@ -74,8 +74,10 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
-      AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
-      TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      # The account ID: the infra environment secret if set (the public logs then show it masked),
+      # else the repository variable.
+      AWS_ENDPOINT_URL_S3: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       TF_IN_AUTOMATION: '1'
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -162,8 +164,9 @@ jobs:
       # The AI Gateway's daily budget is a policy the provider can't manage yet: check it's there.
       - name: AI Gateway budget
         run: |
-          want=$(tofu console -var-file="envs/$INFRA_ENV.tfvars" <<<'jsonencode(var.ai_gateway)' | jq -r 'fromjson')
-          gateway=$(jq -r .id <<<"$want"); budget=$(jq -r .daily_budget_dollars <<<"$want")
+          set -o pipefail
+          want=$(tofu output -json ai_gateway_budget)
+          gateway=$(jq -r .gateway <<<"$want"); budget=$(jq -r .dollars <<<"$want")
           live=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$TF_VAR_cloudflare_account_id/ai-gateway/gateways/$gateway/policies" \
             | jq '[.result[] | select(.enabled and .action.type == "limit" and .action.period == "daily") | .action.amount] | min')
@@ -171,7 +174,7 @@ jobs:
             echo "::error::The AI Gateway '$gateway' needs a daily budget policy of \$$budget at most (found: $live). Dashboard → AI Gateway → $gateway → Policies."
             exit 1
           fi
-          echo "Daily budget: \$live (limit \$budget)"
+          echo "Daily budget: \$$live (limit \$$budget)"
       - name: Remove the plan and logs
         if: always()
         run: rm -f -- infra.tfplan plan.log apply.log
