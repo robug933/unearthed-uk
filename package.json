@@ -10,8 +10,7 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "prebuild": "tsx scripts/fetch-photos.ts",
-    "build": "astro build && pagefind --site dist",
+    "build": "tsx scripts/fetch-photos.ts && astro build && pagefind --site dist",
     "stop": "tsx scripts/stop.ts",
     "preview": "astro preview",
     "check": "astro check",
