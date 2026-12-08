@@ -1149,7 +1149,10 @@ describe('worker HTTP handler', () => {
 describe('daily listing checks', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('records changes in one commit and leaves out listings edited meanwhile', async () => {
+  let openPulls: { html_url: string; number: number; head: { ref: string } }[] = [];
+  afterEach(() => (openPulls = []));
+
+  it('proposes changes in one self-merging pull request and leaves out listings edited meanwhile', async () => {
     const { runListingChecks } = await import('../../worker/src/checks.ts');
     const listing = (id: string, last: string) =>
       `product: lamp\nurl: https://www.amazon.co.uk/dp/${id}\nchecks:\n  - date: ${last}\n    status: live\n    price_gbp: 10\n`;
@@ -1182,7 +1185,11 @@ describe('daily listing checks', () => {
       if (u.pathname.endsWith('/git/commits/moved')) return ok({ tree: { sha: 't0' } });
       if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
       if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
-      if (u.pathname.endsWith('/git/refs/heads/main')) return ok({});
+      if (u.pathname.endsWith('/pulls') && method === 'GET') return ok(openPulls);
+      if (u.pathname.endsWith('/git/refs') && method === 'POST') return ok({});
+      if (u.pathname.endsWith('/pulls') && method === 'POST') return ok({ html_url: 'https://github.com/x/y/pull/7', number: 7, node_id: 'PR_7' });
+      if (u.pathname.endsWith('/issues/7/labels')) return ok([]);
+      if (u.pathname === '/graphql') return ok({ data: {} });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
     });
     const env = { GITHUB_REPO: 'unearthed-uk/unearthed' } as never;
@@ -1199,7 +1206,7 @@ describe('daily listing checks', () => {
       'amazon-uk/B0AAAAAAA3': 'recorded',
       'amazon-uk/B0AAAAAAA4': 'skipped',
     });
-    expect(run.commit).toBe('c1');
+    expect(run.pr).toEqual({ url: 'https://github.com/x/y/pull/7', number: 7, sha: 'c1' });
     expect(run.skipped).toEqual(['data/listings/amazon-uk/B0AAAAAAA3.yaml']);
     const tree = calls.find((c) => c.path.endsWith('/git/trees') && c.method === 'POST')!.body!.tree as { path: string; content: string }[];
     expect(tree.map((t) => t.path)).toEqual(['data/listings/amazon-uk/B0AAAAAAA1.yaml']);
@@ -1213,7 +1220,29 @@ describe('daily listing checks', () => {
     const message = String(calls.find((c) => c.path.endsWith('/git/commits') && c.method === 'POST')!.body!.message);
     expect(message).toContain('amazon-uk/B0AAAAAAA1: live £12.50 (changed), archived');
     expect(message).not.toContain('B0AAAAAAA3');
-    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ sha: 'c1', force: false });
+    // On its own branch, never main itself; then auto-merge through the queue.
+    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/git/refs'))!.body).toEqual({ ref: 'refs/heads/checks/2026-12-10-start', sha: 'c1' });
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/pulls'))!.body).toMatchObject({ head: 'checks/2026-12-10-start', base: 'main', title: 'Listing checks 2026-12-10: 1 updated' });
+    expect(calls.find((c) => c.path === '/graphql')!.body).toMatchObject({ variables: { id: 'PR_7' } });
+  });
+
+  it('waits while the last pull request is still open', async () => {
+    const { runListingChecks } = await import('../../worker/src/checks.ts');
+    openPulls = [
+      { html_url: 'https://github.com/x/y/pull/3', number: 3, head: { ref: 'submission/2026-12-09-abcd' } },
+      { html_url: 'https://github.com/x/y/pull/5', number: 5, head: { ref: 'checks/2026-12-09-1234567' } },
+    ];
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      calls.push(`${init.method ?? 'GET'} ${new URL(input).pathname}`);
+      return new Response(JSON.stringify(openPulls), { headers: { 'Content-Type': 'application/json' } });
+    });
+    const fetchPage = vi.fn();
+    const run = await runListingChecks({ GITHUB_REPO: 'unearthed-uk/unearthed' } as never, 'tok', { today: '2026-12-10', deps: { fetchPage } });
+    expect(run).toEqual({ results: [], pr: null, skipped: [], waitingFor: 'https://github.com/x/y/pull/5' });
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect(calls).toEqual(['GET /repos/unearthed-uk/unearthed/pulls']);
   });
 });
 
@@ -1238,7 +1267,11 @@ describe('daily listing check alerts', () => {
       if (u.pathname.endsWith('/git/commits/start')) return ok({ tree: { sha: 't0' } });
       if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
       if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
-      if (u.pathname.endsWith('/git/refs/heads/main')) return ok({});
+      if (u.pathname.endsWith('/pulls') && method === 'GET') return ok([]);
+      if (u.pathname.endsWith('/git/refs') && method === 'POST') return ok({});
+      if (u.pathname.endsWith('/pulls') && method === 'POST') return ok({ html_url: 'https://github.com/x/y/pull/7', number: 7, node_id: 'PR_7' });
+      if (u.pathname.endsWith('/issues/7/labels')) return ok([]);
+      if (u.pathname === '/graphql') return ok({ data: {} });
       if (u.pathname.endsWith('/issues') && method === 'GET') return ok(openIssues);
       if (u.pathname.endsWith('/issues') && method === 'POST') return ok({ html_url: 'https://github.com/x/y/issues/1' });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
