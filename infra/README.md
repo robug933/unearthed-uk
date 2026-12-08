@@ -79,7 +79,7 @@ It walks you through these steps, and is safe to run again:
 
    | Credential | Where | Permissions |
    |---|---|---|
-   | `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens, "Unearthed infra" | Account: AI Gateway Edit, Workers R2 Storage Edit. Zone `unearthed.org.uk`: Zone Read, Zone Settings Edit, DNS Edit, Transform Rules Edit, Cache Rules Edit, Single Redirect Edit, Email Sending Edit |
+   | `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens, "Unearthed infra" | Account: AI Gateway Edit, Workers R2 Storage Edit, Email Sending Edit. Zone `unearthed.org.uk`: Zone Read, Zone Settings Edit, DNS Edit, Transform Rules Edit, Cache Rules Edit, Single Redirect Edit |
    | `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | Cloudflare → R2 → Manage API tokens, "Unearthed infra state" | Object Read & Write, the state bucket only |
    | `INFRA_APP_CLIENT_ID` (variable), `INFRA_APP_PRIVATE_KEY` | a GitHub App "Unearthed infra", installed on this repository only | Repository: Administration, Pages, Variables, Issues: read and write. Organization: Members: read and write (teams) |
 

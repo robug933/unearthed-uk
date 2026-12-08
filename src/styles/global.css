@@ -21,6 +21,8 @@
   --alert-soft: #fbe9eb;
   --ok: #1e6b3a;
   --ok-soft: #e4f2e8;
+  /* Text on a solid --ok background. */
+  --ok-ink: #ffffff;
   --link: #0b4fb3;
   color-scheme: light;
 }
@@ -38,6 +40,7 @@
   --alert-soft: #3a1518;
   --ok: #6fd394;
   --ok-soft: #14301f;
+  --ok-ink: #0f1f15;
   --link: #8cb8ff;
   color-scheme: dark;
 }
@@ -136,9 +139,61 @@
     color: var(--hazard-ink);
     border-color: var(--hazard-ink);
   }
+  /* "No problems found": green, never a promise of safety. */
+  .btn-ok {
+    background: var(--ok);
+    color: var(--ok-ink);
+    border-color: var(--ok);
+  }
   .btn-secondary {
     background: transparent;
     color: var(--ink);
+  }
+
+  /* The two routes through the submission form: a large choice each, colour-coded. */
+  .route-choices {
+    display: grid;
+    gap: 0.75rem;
+  }
+  @media (min-width: 40rem) {
+    .route-choices {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  .route-card {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    padding: 1rem 1.1rem;
+    border: 2px solid var(--line);
+    border-left-width: 8px;
+    border-radius: 4px;
+    background: var(--surface);
+    cursor: pointer;
+  }
+  .route-card input {
+    margin-top: 0.35rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+  }
+  .route-ok {
+    border-left-color: var(--ok);
+  }
+  .route-problem {
+    border-left-color: var(--hazard);
+  }
+  .route-ok:has(input:checked) {
+    border-color: var(--ok);
+    background: var(--ok-soft);
+  }
+  .route-problem:has(input:checked) {
+    border-color: var(--hazard);
+    background: color-mix(in srgb, var(--hazard) 18%, var(--surface));
+  }
+  .route-card:has(input:focus-visible) {
+    outline: 3px solid var(--link);
+    outline-offset: 2px;
   }
 
   /* Forms (the online submission form). */

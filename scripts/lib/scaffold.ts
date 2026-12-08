@@ -80,6 +80,8 @@ export function photoFileName(index: number, kind: string, caption: string): str
 export const TODO_DESCRIPTION = 'TODO: what you saw or measured, in plain facts.';
 export const TODO_ACCOUNT = `TODO: In your own words: what you bought, what you found, and what happened when you reported it.
 Stick to facts you can show. See the evidence standard: /guides/evidence-standard/`;
+/** The account of a "no problems found" report when the buyer had nothing to add. */
+export const NO_PROBLEMS_ACCOUNT = 'I made the checks listed above and found no problems.';
 
 export function randomSuffix(): string {
   return Math.random().toString(36).slice(2, 6).padEnd(4, '0');
@@ -155,7 +157,8 @@ export function scaffold(input: ScaffoldInput): { files: ScaffoldFile[]; reportI
     ...(r.passed?.length && { passed: r.passed.map((f) => ({ ...f, description: f.description.trim() || TODO_DESCRIPTION })) }),
     actions: r.actions ?? [],
   };
-  const body = `${r.account?.trim() || TODO_ACCOUNT}\n`;
+  // A "no problems found" report's account is optional: the checks say it all.
+  const body = `${r.account?.trim() || (r.findings.length ? TODO_ACCOUNT : NO_PROBLEMS_ACCOUNT)}\n`;
   let help = '';
   if (!r.photos?.length) {
     help += `# Photos: copy them into photos/ in this folder, run

@@ -70,7 +70,7 @@ const options = {
 
         <form id="submit-form" novalidate data-when="signed-in" hidden>
           <fieldset class="form-section">
-            <legend>2. The listing</legend>
+            <legend><span data-step>2</span>. The listing</legend>
             <div class="field">
               <label for="f-url">Listing link</label>
               <span class="hint" id="f-url-hint">Copy it from your browser’s address bar on the product page, or from your order.</span>
@@ -153,7 +153,32 @@ const options = {
           </fieldset>
 
           <fieldset class="form-section">
-            <legend>3. Your purchase</legend>
+            <legend><span data-step>3</span>. What did you find?</legend>
+            <p class="mt-2">Choose one. The rest of the form follows from it.</p>
+            <div class="route-choices mt-4" role="radiogroup" aria-label="What did you find?">
+              <label class="route-card route-ok">
+                <input type="radio" name="outcome" value="none" />
+                <span>
+                  <strong class="block text-lg">No problems found</strong>
+                  <span class="block text-sm">
+                    I made the <a href={paths.guide('check-your-product')}>unplugged checks</a> and everything passed. It goes in the <a href={paths.checked()}>Checked</a> section: not a
+                    safety certificate, and the seller isn’t named.
+                  </span>
+                </span>
+              </label>
+              <label class="route-card route-problem">
+                <input type="radio" name="outcome" value="problems" />
+                <span>
+                  <strong class="block text-lg">I found a problem</strong>
+                  <span class="block text-sm">Something is wrong with it. Report it with photos that show the problem.</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div data-slot="after-route" hidden>
+          <fieldset class="form-section">
+            <legend><span data-step>4</span>. Your purchase</legend>
             <div class="grid gap-x-4 sm:grid-cols-2">
               <div class="field">
                 <label for="f-date">Order date (optional)</label>
@@ -179,27 +204,12 @@ const options = {
           </fieldset>
 
           <fieldset class="form-section">
-            <legend>4. What you found</legend>
-            <div class="mt-2 grid gap-2" role="radiogroup" aria-label="What you found">
-              <label class="choice">
-                <input type="radio" name="outcome" value="problems" checked />
-                <span>I found at least one problem</span>
-              </label>
-              <label class="choice">
-                <input type="radio" name="outcome" value="none" />
-                <span>
-                  I checked it and found no problems
-                  <span class="block text-muted text-sm">
-                    It goes in the <a href={paths.checked()}>Checked</a> section as “no problems found”. That isn’t a safety certificate, and the seller isn’t named.
-                  </span>
-                </span>
-              </label>
-            </div>
-            <p class="mt-4" data-when-outcome="problems">
+            <legend><span data-step>5</span>. <span data-slot="found-legend">What’s wrong</span></legend>
+            <p class="mt-2" data-when-outcome="problems">
               Tick each problem you found. Say what you saw or measured, in plain facts. The{' '}
               <a href={paths.guide('check-your-product')}>unplugged checks</a> explain what to look for.
             </p>
-            <p class="mt-4" data-when-outcome="none" hidden>
+            <p class="mt-2" data-when-outcome="none" hidden>
               Tick at least {MIN_PASSED_CHECKS} checks you made, using the <a href={paths.guide('check-your-product')}>unplugged checks</a>. For each, say what you
               saw or measured, and add a photo that shows it.
             </p>
@@ -225,9 +235,13 @@ const options = {
           </fieldset>
 
           <fieldset class="form-section">
-            <legend>5. Photos</legend>
-            <p class="mt-2">
+            <legend><span data-step>6</span>. Photos</legend>
+            <p class="mt-2" data-when-outcome="problems">
               Photos of the product, its plug and label, anything opened up, and screenshots of the listing and replies. Up to 12. They’re shrunk and cleaned in your
+              browser before they’re sent.
+            </p>
+            <p class="mt-2" data-when-outcome="none" hidden>
+              Photos of each check: the product, its plug face and label, the box, anything you opened or measured. Up to 12. They’re shrunk and cleaned in your
               browser before they’re sent.
             </p>
             <div class="field">
@@ -237,8 +251,8 @@ const options = {
             <ol class="mt-4 grid gap-4" data-slot="photos" />
           </fieldset>
 
-          <fieldset class="form-section">
-            <legend>6. Who you told</legend>
+          <fieldset class="form-section" data-when-outcome="problems">
+            <legend><span data-step>7</span>. Who you told</legend>
             <p class="mt-2">Each time you reported it: to the marketplace, the seller, Trading Standards. Skip this if you haven’t yet.</p>
             <div data-slot="actions" />
             <button type="button" class="btn btn-secondary mt-4" data-action="add-action">Add someone you told</button>
@@ -272,16 +286,16 @@ const options = {
           </fieldset>
 
           <fieldset class="form-section">
-            <legend>7. In your own words</legend>
+            <legend><span data-step>8</span>. <span data-slot="account-legend">In your own words</span></legend>
             <div class="field">
-              <label for="f-account">What you bought, what you found, and what happened next</label>
+              <label for="f-account" data-slot="account-label">What you bought, what you found, and what happened next</label>
               <span class="hint">Stick to facts you can show. See the <a href={paths.guide('evidence-standard')}>evidence standard</a>.</span>
               <textarea id="f-account" name="account" rows="8" required />
             </div>
           </fieldset>
 
           <fieldset class="form-section">
-            <legend>8. Send</legend>
+            <legend><span data-step>9</span>. Send</legend>
             <div class="field">
               <span class="label" id="l-credit">Credit me on Unearthed as</span>
               <div role="radiogroup" aria-labelledby="l-credit">
@@ -327,6 +341,7 @@ const options = {
               </p>
             </div>
           </fieldset>
+          </div>
         </form>
 
         <section class="form-section" data-slot="done" tabindex="-1" aria-labelledby="h-done" hidden>

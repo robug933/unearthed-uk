@@ -82,14 +82,17 @@ export const submissionSchema = z.strictObject({
     )
     .max(20)
     .default([]),
-  account: para(20_000).min(1, 'tell us in your own words what happened'),
+  /** Required with findings; optional ("anything else to add?") for a "no problems found" report. */
+  account: para(20_000).default(''),
   /** "github" to be credited by GitHub username, otherwise "anonymous". */
   credit: z.enum(['github', 'anonymous']).default('anonymous'),
   confirmPublic: z.literal(true, { error: 'please confirm you understand the submission is public' }),
-}).refine((s) => s.findings.length > 0 || s.passed.length >= MIN_PASSED_CHECKS, {
-  error: `choose at least one problem, or (if you found none) at least ${MIN_PASSED_CHECKS} checks you made`,
-  path: ['findings'],
-});
+})
+  .refine((s) => s.findings.length > 0 || s.passed.length >= MIN_PASSED_CHECKS, {
+    error: `choose at least one problem, or (if you found none) at least ${MIN_PASSED_CHECKS} checks you made`,
+    path: ['findings'],
+  })
+  .refine((s) => s.findings.length === 0 || s.account.length > 0, { error: 'tell us in your own words what happened', path: ['account'] });
 export type Submission = z.output<typeof submissionSchema>;
 
 export class SubmissionError extends Error {
