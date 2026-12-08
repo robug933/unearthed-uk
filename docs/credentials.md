@@ -56,6 +56,21 @@ Set by hand:
 | Your `wrangler login` | `~/.config/.wrangler` in the dev container | your own Cloudflare session, for local commands only |
 | `infra/.env` | your machine, git-ignored | copies of the `infra` secrets, for local plans |
 
+## Rotation schedule
+
+Rotate even when nothing has leaked, so a copy nobody knows about stops working. Put the dates in a calendar.
+
+| Credential | How often | Notes |
+|---|---|---|
+| Cloudflare tokens (deploy, infra) | yearly | create each with an **end date** a year ahead (Cloudflare → API Tokens → TTL), so a forgotten one expires by itself |
+| R2 state token | yearly | also takes an end date |
+| Submission App private key and client secret | yearly | GitHub App keys never expire: only rotating ends them |
+| Infra App private key | yearly | |
+| `SUBMIT_SESSION_SECRET` | yearly, or after anyone who could read it leaves | signs everyone out once |
+| eBay keys | when eBay asks, or if leaked | read-only, public data |
+
+When someone leaves the reviewer teams or the maintainers, take them out in `infra/`. Rotate anything they could read: maintainers can read environment secrets' names but not their values, so this means anything they were sent by hand.
+
 ## If one leaks
 
 1. **Revoke or rotate it first,** using the "Rotate" column above. Suspend the App first if it's an App key.
