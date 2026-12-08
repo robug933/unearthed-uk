@@ -217,10 +217,11 @@ lawyer.
 
 ## Branches and pull requests
 
-`main` is protected. Every change arrives as a pull request, and three checks must pass before it
-can be merged: **Validate data**, **Test and build** and **Pull request scope**. No review approval
-is required (maintainers can merge their own pull requests once the checks pass), and force pushes
-and deleting `main` are blocked.
+`main` is protected. Every change arrives as a pull request, and before it can be merged:
+- three checks must pass: **Validate data**, **Test and build** and **Pull request scope**;
+- **CodeQL** must find no new high or critical security alert, and no error.
+
+No review approval is required: maintainers can merge their own pull requests once the checks pass. Force pushes and deleting `main` are blocked. These rules are defined in [`infra/`](infra/README.md), not in the repository settings.
 
 Pull requests are merged through a **merge queue**, always as merge commits (no squash or rebase,
 so branches built on each other keep working). "Merge when ready" adds a pull request to the
@@ -238,6 +239,10 @@ each pass alone but break together never reach `main`.
   its own name, so revert with `git revert -m 1 <merge>` on a `fix/` branch instead.
 - **`submission/*` branches are the website's.** Only the submission App can create them (and
   `checks/*` and `photos/*`, below), and they may only change evidence data.
+- **Open pull requests against `main`.** CodeQL only scans pull requests aimed at `main`.
+  - **The problem:** a pull request opened against another branch has no scan. When GitHub later switches it to `main`, it waits for a scan that never starts.
+  - **If that happens:** push a new commit to it (an empty one will do) and the scan starts.
+  - **Work that builds on unmerged work:** open its pull request once the earlier one has merged.
 - **Automatic changes:** the daily listing checks (`checks/*` branches) and the photo moves
   (`photos/*`) arrive as pull requests from the submission App, which merge themselves through the
   merge queue once CI passes. The *Pull request scope* check keeps every pull request the App opens
@@ -246,6 +251,7 @@ each pass alone but break together never reach `main`.
 - **Who reviews:** `.github/CODEOWNERS` asks the `maintainers` team (defined in `infra/`) to
   review everything. Repository admins can bypass the rules only when merging a pull request, not
   by pushing directly.
+- **Repository and Cloudflare settings** are code in [`infra/`](infra/README.md). This covers rulesets, teams, environments, variables, DNS and the AI Gateway. Change them with a pull request, not in the dashboards: a weekly check reports anything changed by hand.
 
 ## Development
 

@@ -11,8 +11,8 @@ The data is the database: plain YAML and Markdown files in [`data/`](data/). The
 JSON API, a CSV download and an RSS feed are all generated from them, and anyone can reuse
 them under CC BY 4.0.
 
-- **Found something dangerous?** See [CONTRIBUTING.md](CONTRIBUTING.md), or use the evidence
-  form once the project is on GitHub.
+- **Found something dangerous?** Submit it at https://unearthed.org.uk/guides/submit/ (sign in
+  with GitHub), or see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Seller or marketplace named here?** You have a right of reply: see the site's
   *About → Right of reply* page.
 
@@ -31,7 +31,7 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | `npm run add:photos [-- <report-id>]` | Add photos from `inbox/` to an existing report: caption them, link them to its problems, clean and copy them in |
 | `npm run photos:fetch` | Download full-size photos (kept in Cloudflare R2 by SHA-256; git has 640px previews) into `.photos/`. Runs before `build` and `validate` |
 | `npm run photos:sync [-- --dry-run]` | Move full-size photos in git to R2 and leave previews (CI does this after merge) |
-| `npm run check:listings [-- <marketplace/id>…] [--dry-run] [--no-archive]` | Check recorded listings are still on sale (status, price, Wayback snapshot) and record what changed. The API Worker does this daily and commits; run it locally when the marketplace blocks the Worker |
+| `npm run check:listings [-- <marketplace/id>…] [--dry-run] [--no-archive]` | Check recorded listings are still on sale (status, price, Wayback snapshot) and record what changed. The API Worker does this daily and opens a pull request that merges itself; run it locally when the marketplace blocks the Worker |
 | `npm run images:normalise -- <folder>` | Rotate, resize to ≤2000px and strip all metadata (including GPS) from photos |
 | `npm run validate` | Check every data file: schema, references, IDs, duplicates, photo privacy and size |
 | `npm run build` | Build the static site into `dist/` and index it for search |
@@ -47,6 +47,9 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | `npm run worker:dev` / `worker:deploy` | Run or deploy the API Worker for sign-in and online submissions (see [worker/README.md](worker/README.md)) |
 | `npm run stats:listing-checks [-- --days 30]` | What people checked with “Is it already on Unearthed?”: outcomes, websites we don’t cover yet, unrecorded listings checked most (needs `CLOUDFLARE_ACCOUNT_ID` and a token with Account Analytics: Read) |
 | `npm run worker:data` | Regenerate the Worker's bundled marketplace and hazard list from `data/` |
+| `npm run infra -- plan` | See what an infrastructure change would do (Cloudflare and GitHub settings in `infra/`; needs `infra/.env`) |
+| `npm run infra:bootstrap` | One-time setup for `infra/`: state bucket, `infra` environment, credentials (see [infra/README.md](infra/README.md)) |
+| `npm run brand` | Regenerate the logo and social banners in `brand/` |
 
 ### Build settings (environment variables)
 
@@ -59,7 +62,7 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | `SHOW_DRAFTS` | off (on in `npm run dev`) | `1` to publish drafts and unreviewed reports in a build |
 | `DATA_DIR` | `data` | Data directory (tests use `tests/fixtures/valid`) |
 | `BUILD_DATE` | today | Fix "today" for reproducible counters |
-| `PHOTOS_URL` | `https://api.unearthed.org.uk/photos` | Where full-size photos are downloaded from (`https://photos.unearthed.org.uk` once set up; see worker/README.md step 8) |
+| `PHOTOS_URL` | `https://api.unearthed.org.uk/photos` | Where full-size photos are downloaded from. CI sets `https://photos.unearthed.org.uk` (the repository variable, managed in `infra/`) |
 
 To test the end-to-end checks locally:
 
@@ -85,7 +88,10 @@ scripts/                  validate, new-report, normalise-images, linkcheck, ser
 tests/unit/               Vitest; tests/fixtures/valid is a small fictional published dataset,
                           tests/fixtures/invalid/<case>/ are overlays that each break one rule
 tests/e2e/                Playwright smoke tests
-.github/                  CI, Pages deploy, PR comment, issue forms, PR template
+worker/                   the API Worker: sign-in, online submissions, lookups, daily listing checks
+infra/                    Cloudflare and GitHub settings as code (OpenTofu); envs/<name>.tfvars per environment
+brand/                    logo, symbol and banners (npm run brand)
+.github/                  CI, deploy, infrastructure, photo moves, PR comment, issue forms, CODEOWNERS
 ```
 
 **What gets published.** A report appears on the live site only when it is not `draft: true`
@@ -96,7 +102,9 @@ with a "Draft" banner.
 **Hosting.** The static site is on GitHub Pages at https://unearthed.org.uk (proxied and cached
 by Cloudflare); sign-in and online submissions are a Cloudflare Worker at
 https://api.unearthed.org.uk. [`deploy.yml`](.github/workflows/deploy.yml) deploys both; setup is in
-[worker/README.md](worker/README.md). Actions
+[worker/README.md](worker/README.md). Everything around them (DNS, rules, the AI Gateway, the
+repository's rulesets, teams and environments) is code in [infra/](infra/README.md), applied on
+merge. Actions
 are pinned by commit SHA; CI runs read-only, and PR comments come from a separate
 `workflow_run` job that never runs PR code.
 

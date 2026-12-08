@@ -209,6 +209,16 @@ README.md CONTRIBUTING.md CODE_OF_CONDUCT.md LICENSE (MIT, code) LICENSE-CONTENT
 
 ## Delivery phases
 
+**Where things stand (2026-12-08).**
+- **Phase 1:** done, and live at https://unearthed.org.uk.
+- **Phase 2:** largely delivered, in a different form than planned:
+  - a Cloudflare Worker and GitHub App took the place of the issue-form bot;
+  - product matching and the "Is it already on Unearthed?" check took the place of `dedupe-hints.ts`;
+  - daily listing checks take Wayback snapshots.
+- **Phase 4:** the custom domain is done early. The Worker and GitHub App that its submitter route needs exist too, but submitting online still needs a GitHub sign-in, so the "without a GitHub account" route isn't done.
+
+CLAUDE.md keeps the current list of what's next. The phases below are the original plan.
+
 ### Phase 1: launchable MVP (built locally on approval, against the Synology remote)
 1. Set up the repo with `main` as the first branch:
    - Astro, TypeScript, Tailwind, Pagefind, Vitest and Playwright.

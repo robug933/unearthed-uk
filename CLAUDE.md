@@ -1,6 +1,30 @@
 # Unearthed — notes for Claude
 
-- **The plan is [PLAN.md](PLAN.md)** (approved 2026-12-07). Phase 1 is built; see README.md for commands and layout. Next (agreed 2026-12-07): (A) domain: site on Pages + Worker on api. — done in code; (B) queue-backed submissions with photos in R2 named by SHA-256 and a 640px preview + the hash in git — done (worker/src/jobs.ts, tracking.ts; /submissions/ page; photos.yml moves photos from non-web PRs after merge); (C) daily listing checks via Cron with Wayback snapshots — done (worker/src/checks.ts, scripts/lib/listing-check.ts, `npm run check:listings`); next: duplicate detection across people (lookup suggests matching products); then Email Routing + Web Analytics.
+- **The plan is [PLAN.md](PLAN.md)** (approved 2026-12-07). See README.md for commands and layout.
+- **Status (2026-12-08).** Built and live:
+  - the site on Pages, and the API Worker on `api.`;
+  - queue-backed web submissions, with photos in R2 by SHA-256 and previews in git;
+  - daily listing checks with Wayback snapshots;
+  - product matches for new listings, and "Is it already on Unearthed?", with its usage counted;
+  - optional AI suggestions (Workers AI);
+  - product pages that handle several reports and listings;
+  - infrastructure as code (`infra/`), a merge queue, a CodeQL rule, the `maintainers` team and CODEOWNERS;
+  - the App's listing checks and photo moves opening self-merging PRs.
+
+  Next, in order:
+  1. Take the submission App off `main`'s bypass list (`infra/github.tf`), once one of its `checks/` or `photos/` PRs has merged by itself.
+  2. Move the KV counters and pacing to a Durable Object.
+  3. Wrangler environments, so the Worker can be deployed to another environment.
+  4. Move Unearthed to its own Cloudflare account. The current one is shared, and R2 and AI Gateway token scopes can't be narrowed below a whole account.
+  5. Web Analytics.
+
+  Email Routing's records exist.
+- **How changes land:**
+  - **Every change is a PR to `main`,** merged through the merge queue as a merge commit. Data and code go in separate PRs (the *Pull request scope* check enforces this). The user pushes branches; Claude opens PRs with `gh`.
+  - **Open each PR against `main`, not on top of another unmerged branch.** CodeQL only scans PRs aimed at `main`. A retargeted PR stays BLOCKED until a new commit starts a scan.
+  - **Commit messages and PR bodies** must not quote details of security problems that aren't fixed yet.
+  - **`private/` is excluded from git; never commit it.**
+- **AI is optional only.** Every AI call must fail quietly: a 429, an error or a timeout just means no suggestion, and nothing waits on it. No AI checks of photos.
 - Infrastructure as code (2026-12-08): Cloudflare and GitHub settings live in [infra/](infra/) (OpenTofu 1.13, state in R2, applied by .github/workflows/infra.yml on merge). Names and limits go in `infra/envs/<env>.tfvars`, not in the .tf files. Don't change those settings by hand or with ad-hoc `gh api` calls; change infra/. The Worker's own bindings stay in worker/wrangler.jsonc.
 - Versions: Astro 7, Tailwind 4, Zod 4, Vitest 5, Playwright 1.65. TypeScript is pinned to 6.0.3 because `@astrojs/check` 0.9 doesn't support TS 7.
 - Astro 7's `astro preview` detaches into the background in non-interactive shells; use `npm run serve` (scripts/serve.ts) to serve `dist/` instead. Playwright uses it.
