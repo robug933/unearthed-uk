@@ -474,7 +474,7 @@ describe('worker HTTP handler', () => {
     expect(await h.drain()).toEqual([]);
     // The App's commit, so GitHub signs it; the submitter is credited as co-author.
     const commit = commitMade(h.calls);
-    expect(commit.message).toContain('Co-authored-by: Octo Cat <42+octo@users.noreply.github.com>');
+    expect(commit.message).toContain('Co-authored-by: octo <42+octo@users.noreply.github.com>');
     expect(commit.input).toMatchObject({ branch: { branchName: `submission/${id}` }, expectedHeadOid: 'base' });
     expect(commit.input.author).toBeUndefined();
     const tree = commit.files;
@@ -585,6 +585,55 @@ describe('worker HTTP handler', () => {
       expect(has(h, sha)).toBe(true);
       expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('open');
       expect(h.env.TRACKING.store.has(`cleanup:${id}`)).toBe(false);
+    });
+
+    it('are hidden at the next hourly run, and put back if the pull request is reopened', async () => {
+      const h = await harness();
+      const { id, sha } = await opened(h);
+      await close(h);
+      h.site.hashes = [OTHER];
+      expect(await removeUnpublishedPhotos(h.env as never, token)).toMatchObject({ hidden: [sha], done: [], removed: [] });
+      expect(h.pubstore.has(`${sha}.jpg`)).toBe(false);
+      expect(h.r2store.has(`closed/${sha}.jpg`)).toBe(true);
+      expect((await h.call('GET', `/photos/${sha}.jpg`, undefined, {})).status).toBe(404);
+      // Once only.
+      expect((await removeUnpublishedPhotos(h.env as never, token)).hidden).toEqual([]);
+
+      h.gh.prState = 'open';
+      expect(await removeUnpublishedPhotos(h.env as never, token)).toMatchObject({ cancelled: [id] });
+      expect(h.pubstore.has(`${sha}.jpg`)).toBe(true);
+      expect(h.r2store.has(`closed/${sha}.jpg`)).toBe(false);
+    });
+
+    it('are deleted when due, hidden copy included', async () => {
+      const h = await harness();
+      const { id, sha } = await opened(h);
+      await close(h);
+      h.site.hashes = [OTHER];
+      await removeUnpublishedPhotos(h.env as never, token);
+      expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).toMatchObject({ done: [id], removed: [sha] });
+      expect(h.r2store.has(`closed/${sha}.jpg`)).toBe(false);
+      expect(has(h, sha)).toBe(false);
+    });
+
+    it('aren’t hidden while a published report uses them, and come back if one does by the time they’re due', async () => {
+      const h = await harness();
+      const { sha } = await opened(h);
+      await close(h);
+      h.site.hashes = [OTHER, sha];
+      expect((await removeUnpublishedPhotos(h.env as never, token)).hidden).toEqual([]);
+      expect(h.pubstore.has(`${sha}.jpg`)).toBe(true);
+
+      const h2 = await harness();
+      const second = await opened(h2);
+      await close(h2);
+      h2.site.hashes = [OTHER];
+      await removeUnpublishedPhotos(h2.env as never, token);
+      expect(h2.pubstore.has(`${second.sha}.jpg`)).toBe(false);
+      h2.site.hashes = [OTHER, second.sha];
+      expect(await removeUnpublishedPhotos(h2.env as never, token, { now: later(8) })).toMatchObject({ kept: [second.sha], removed: [] });
+      expect(h2.pubstore.has(`${second.sha}.jpg`)).toBe(true);
+      expect(h2.r2store.has(`closed/${second.sha}.jpg`)).toBe(false);
     });
 
     it('aren’t scheduled when the pull request is merged', async () => {

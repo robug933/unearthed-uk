@@ -15,7 +15,7 @@ Queue consumer ──▶ books a slot in GitHub's hourly budget (re-sent to wait
                ──▶ GitHub: branch submission/<id>, commit (previews + sha256), pull request
                ──▶ KV TRACKING: open (#123)      (retries with backoff while GitHub is unavailable)
 Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes the branch
-               ──▶ R2: deletes photos of submissions closed unmerged a week ago (unless still used)
+               ──▶ R2: hides photos of submissions closed unmerged; deletes them a week later (unless still used)
                ──▶ R2: moves photos stored before the public bucket into it
 Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback snapshot if it changed ──▶ one pull request
 ```
@@ -41,7 +41,9 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   [photos.yml](../.github/workflows/photos.yml) (`npm run photos:sync`).
 - **Unpublished photos:** full photos are public by link from the moment someone submits (so
   maintainers can check them). When a submission's pull request is closed without merging, its
-  photos are deleted from R2 a week later ([src/cleanup.ts](src/cleanup.ts)), unless a report in
+  photos leave the public bucket at the next hourly run (kept privately as `closed/<sha256>.jpg`,
+  and put back if the pull request is reopened or merged), and are deleted from R2 a week later
+  ([src/cleanup.ts](src/cleanup.ts)), unless a report in
   the data uses the same photo (the site's `/photo-hashes.json`, built from the data on every
   deploy) or another submission in progress does. If that list can't be read, nothing is deleted;
   if the pull request has been reopened or merged meanwhile, the photos stay. For a takedown

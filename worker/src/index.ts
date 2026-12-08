@@ -513,8 +513,8 @@ export default {
     const cleanup = await removeUnpublishedPhotos(env, appToken(env)).catch((e: unknown) => ({ error: String(e) }));
     if ('error' in cleanup) console.error('photo cleanup failed:', cleanup.error);
     else if (cleanup.skipped) console.warn(`photo cleanup skipped: ${cleanup.skipped}`);
-    else if (cleanup.done.length || cleanup.cancelled.length)
-      console.log(`photo cleanup: ${cleanup.done.length} submissions, ${cleanup.removed.length} photos deleted, ${cleanup.kept.length} kept (still used), ${cleanup.cancelled.length} cancelled (reopened or merged)`);
+    else if (cleanup.done.length || cleanup.cancelled.length || cleanup.hidden.length)
+      console.log(`photo cleanup: ${cleanup.hidden.length} photos hidden; ${cleanup.done.length} submissions done, ${cleanup.removed.length} photos deleted, ${cleanup.kept.length} kept (still used), ${cleanup.cancelled.length} cancelled (reopened or merged)`);
     const moved = await movePhotosToPublicBucket(env).catch((e: unknown) => ({ error: String(e) }));
     if ('error' in moved) console.error('moving photos to the public bucket failed:', moved.error);
     else if (moved.moved || moved.skipped.length) console.log(`photos moved to the public bucket: ${moved.moved}${moved.skipped.length ? `; left (not a photo, or doesn't match its hash): ${moved.skipped.join(', ')}` : ''}`);
