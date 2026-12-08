@@ -15,4 +15,12 @@ describe('prScope', () => {
   it('keeps website submission branches to data', () => {
     expect(prScope(['data/hazards.yaml'], 'submission/2026-12-07-ab12').problems[0]).toMatch(/may only change evidence data/);
   });
+  it('keeps the submission App to data, whatever the branch', () => {
+    const bot = 'unearthed-report[bot]';
+    expect(prScope(['data/listings/amazon-uk/B0X.yaml'], 'checks/2026-12-10-abc1234', bot, bot)).toMatchObject({ kind: 'data', problems: [] });
+    expect(prScope(['worker/src/index.ts'], 'checks/2026-12-10-abc1234', bot, bot).problems[0]).toMatch(/submission App may only change evidence data/);
+    expect(prScope(['.github/workflows/ci.yml'], 'anything', bot, bot).problems).toHaveLength(1);
+    // Other bots (Dependabot) and people may still change code.
+    expect(prScope(['package-lock.json'], 'dependabot/npm/x', 'dependabot[bot]', bot).problems).toEqual([]);
+  });
 });

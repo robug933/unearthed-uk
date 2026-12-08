@@ -1,15 +1,20 @@
 /**
  * Daily listing checks (cron): fetch each recorded listing's page, append a check to its YAML when
  * the status or price changed or a week has passed, snapshot it in the Wayback Machine when
- * something changed, and commit all the changes to the default branch in one commit (which
- * redeploys the site). See scripts/lib/listing-check.ts for the rules.
+ * something changed, and propose all the changes in one pull request, which merges itself through
+ * the merge queue once CI passes (and so redeploys the site). The App never commits to the default
+ * branch itself. While yesterday's pull request is still open, a run does nothing: the listings it
+ * would have checked are still due tomorrow. See scripts/lib/listing-check.ts for the rules.
  */
 import { byLastCheck, checkListing, archivePage, type CheckDeps, type ListingCheckResult } from '../../scripts/lib/listing-check.ts';
 import { fetchPage } from '../../scripts/lib/listing-page.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import data from './generated/data.json' with { type: 'json' };
 import type { Env } from './env.ts';
-import { commitToBranch, gh, listFiles, openIssueOnce, readFile } from './github.ts';
+import { gh, listFiles, openIssueOnce, openPullRequestsFrom, proposeChanges, readFile } from './github.ts';
+
+/** Branches of the daily check's pull requests. */
+export const CHECK_BRANCH_PREFIX = 'checks/';
 
 export interface CheckRunOptions {
   today: string;
@@ -20,10 +25,22 @@ export interface CheckRunOptions {
   deps?: Partial<CheckDeps>;
 }
 
-export async function runListingChecks(env: Env, token: string, opts: CheckRunOptions): Promise<{ results: ListingCheckResult[]; commit: string | null; skipped: string[] }> {
+export interface CheckRun {
+  results: ListingCheckResult[];
+  /** The pull request with the changes, if any. */
+  pr: { url: string; number: number; sha: string } | null;
+  /** Listings edited on the default branch while the check ran, left out. */
+  skipped: string[];
+  /** Set when the run did nothing because an earlier pull request is still open. */
+  waitingFor?: string;
+}
+
+export async function runListingChecks(env: Env, token: string, opts: CheckRunOptions): Promise<CheckRun> {
   const repo = env.GITHUB_REPO;
   const branch = env.GITHUB_BASE_BRANCH || 'main';
   const dataPath = env.DATA_PATH || 'data';
+  const open = await openPullRequestsFrom(token, repo, CHECK_BRANCH_PREFIX);
+  if (open.length) return { results: [], pr: null, skipped: [], waitingFor: open[0]!.url };
   const head = await gh<{ object: { sha: string } }>(token, 'GET', `/repos/${repo}/git/ref/heads/${encodeURIComponent(branch)}`);
   const readAt = head.object.sha;
   const paths = (await listFiles(token, repo, readAt, `${dataPath}/listings/`)).filter((p) => /\/listings\/[^/]+\/[^/]+\.yaml$/.test(p));
@@ -56,24 +73,30 @@ export async function runListingChecks(env: Env, token: string, opts: CheckRunOp
   const changed = results.filter((r) => r.outcome === 'recorded' && r.newText);
   if (!changed.length) {
     await alertIfBlocked(env, token, results);
-    return { results, commit: null, skipped: [] };
+    return { results, pr: null, skipped: [] };
   }
   const byPath = new Map(files.map((f) => [f.id, f.path]));
-  const out = await commitToBranch(token, {
+  const linesFor = (kept: { path: string }[]) => {
+    const keptPaths = new Set(kept.map((k) => k.path));
+    return changed.filter((r) => keptPaths.has(byPath.get(r.id)!)).map((r) => `- ${r.id}: ${r.summary}`);
+  };
+  const out = await proposeChanges(token, {
     repo,
-    branch,
+    base: branch,
+    branch: `${CHECK_BRANCH_PREFIX}${opts.today}-${readAt.slice(0, 7)}`,
     readAt,
     files: changed.map((r) => ({ path: byPath.get(r.id)!, content: r.newText! })),
+    title: (kept) => `Listing checks ${opts.today}: ${linesFor(kept).length} updated`,
     message: (kept) => {
-      const keptPaths = new Set(kept.map((k) => k.path));
-      const lines = changed.filter((r) => keptPaths.has(byPath.get(r.id)!)).map((r) => `- ${r.id}: ${r.summary}`);
-      return `Listing checks ${opts.today}: ${lines.length} updated\n\n${lines.join('\n')}\n\nBy the daily checker (worker/src/checks.ts).`;
+      const lines = linesFor(kept);
+      return `Listing checks ${opts.today}: ${lines.length} updated\n\n${lines.join('\n')}\n\nBy the daily checker (worker/src/checks.ts). Merges itself once CI passes.`;
     },
+    labels: [CHECK_LABEL],
   });
   const kept = changed.filter((r) => !out.skipped.includes(byPath.get(r.id)!));
   await alertStatusChanges(env, token, opts.today, kept, dataPath);
   await alertIfBlocked(env, token, results);
-  return { results, commit: out.sha, skipped: out.skipped };
+  return { results, pr: out.pr, skipped: out.skipped };
 }
 
 export const CHECK_LABEL = 'listing-check';

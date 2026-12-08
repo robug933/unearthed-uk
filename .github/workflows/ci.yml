@@ -53,7 +53,15 @@ jobs:
       - name: Check what the pull request changes
         env:
           HEAD_REF: ${{ github.head_ref }}
-        run: git diff --name-only HEAD^1 HEAD | node scripts/pr-scope.ts "$HEAD_REF"
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          # The submission App's pull requests may only change data (scripts/lib/pr-scope.ts).
+          SUBMIT_APP_BOT: ${{ vars.SUBMIT_APP_SLUG || 'unearthed-report' }}[bot]
+        # The checker as it is on the base branch (HEAD^1), never the pull request's own copy, which
+        # a pull request could otherwise change to let itself through.
+        run: |
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          git checkout HEAD^1 -- scripts/pr-scope.ts scripts/lib/pr-scope.ts
+          node scripts/pr-scope.ts "$HEAD_REF" "$AUTHOR" < "$RUNNER_TEMP/changed.txt"
 
   validate:
     name: Validate data

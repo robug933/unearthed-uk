@@ -2,8 +2,10 @@
 #
 # Web submissions already arrive this way. Photos added with `npm run new:report` or a hand-made
 # pull request arrive full size; this replaces each with a preview, records its sha256 in the
-# report.md and commits the change to the default branch (scripts/sync-photos.ts). The commit is
-# made with the submission App's token so the deploy workflow runs on it.
+# report.md (scripts/sync-photos.ts) and opens a pull request with the change, which merges itself
+# through the merge queue once CI passes. It's opened with the submission App's token so CI runs on
+# it; the App never commits to the default branch itself, and the scope check keeps its pull
+# requests to data.
 #
 # Needs: CLOUDFLARE_API_TOKEN with "Workers R2 Storage: Edit"; repository variable
 # CLOUDFLARE_ACCOUNT_ID; the App variables used by the deploy workflow.
@@ -36,6 +38,7 @@ jobs:
           client-id: ${{ vars.SUBMIT_APP_CLIENT_ID }}
           private-key: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
           permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app.outputs.token }}
@@ -50,15 +53,23 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           PHOTOS_URL: ${{ vars.PHOTOS_URL || format('{0}/photos', vars.API_URL || 'https://api.unearthed.org.uk') }}
         run: npm run photos:sync
-      - name: Commit the previews
+      - name: Propose the previews
         env:
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: photos/${{ github.run_id }}
         run: |
           if git diff --quiet; then echo "Nothing to commit."; exit 0; fi
           npm run validate -- --offline
           bot_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
           git commit -am "Move full-size photos to R2, keep previews in git" -m "Done by .github/workflows/photos.yml (scripts/sync-photos.ts)."
-          git push
+          git push -u origin "$BRANCH"
+          url=$(gh pr create --base "${GITHUB_REF_NAME}" --head "$BRANCH" \
+            --title "Move full-size photos to R2, keep previews in git" \
+            --body "Done by .github/workflows/photos.yml (scripts/sync-photos.ts). Merges itself once CI passes.")
+          echo "Opened $url"
+          # Into the merge queue once CI passes; if auto-merge can't be switched on, a maintainer merges it.
+          gh pr merge --auto "$url" || gh pr merge --auto --merge "$url" || echo "::warning::Couldn't switch on auto-merge for $url; merge it by hand."

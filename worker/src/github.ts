@@ -235,17 +235,34 @@ export async function listFiles(token: string, repo: string, ref: string, prefix
   return t.tree.filter((e) => e.type === 'blob' && e.path.startsWith(prefix)).map((e) => e.path);
 }
 
+/** Open pull requests from branches starting with `prefix` (the App's own, e.g. "checks/"). */
+export async function openPullRequestsFrom(token: string, repo: string, prefix: string): Promise<{ url: string; number: number }[]> {
+  const prs = await gh<{ html_url: string; number: number; head: { ref: string } }[]>(token, 'GET', `/repos/${repo}/pulls?state=open&per_page=100`);
+  return prs.filter((p) => p.head.ref.startsWith(prefix)).map((p) => ({ url: p.html_url, number: p.number }));
+}
+
 /**
- * One commit straight onto a branch. `files` were read at commit `readAt`; any of them changed on
- * the branch since then are left out rather than overwritten. Fails if the branch moves during the
- * call; the caller can simply try again later. Returns the commit and the paths left out.
+ * Propose changes to `base` as a pull request that merges itself once CI passes (through the merge
+ * queue), rather than committing to it directly: the App has no way past the branch's rules.
+ * `files` were read at commit `readAt`; any of them changed on `base` since then are left out
+ * rather than overwritten. Returns the pull request and the paths left out (no pull request if
+ * nothing is left). If auto-merge can't be switched on, the pull request stays open for a person.
  */
-export async function commitToBranch(
+export async function proposeChanges(
   token: string,
-  p: { repo: string; branch: string; readAt: string; files: { path: string; content: string }[]; message: (files: { path: string }[]) => string },
-): Promise<{ sha: string | null; skipped: string[] }> {
+  p: {
+    repo: string;
+    base: string;
+    branch: string;
+    readAt: string;
+    files: { path: string; content: string }[];
+    message: (files: { path: string }[]) => string;
+    title: (files: { path: string }[]) => string;
+    labels?: string[];
+  },
+): Promise<{ pr: { url: string; number: number; sha: string } | null; skipped: string[] }> {
   const r = `/repos/${p.repo}`;
-  const head = await gh<{ object: { sha: string } }>(token, 'GET', `${r}/git/ref/heads/${encodeURIComponent(p.branch)}`);
+  const head = await gh<{ object: { sha: string } }>(token, 'GET', `${r}/git/ref/heads/${encodeURIComponent(p.base)}`);
   let files = p.files;
   let skipped: string[] = [];
   if (head.object.sha !== p.readAt) {
@@ -254,15 +271,39 @@ export async function commitToBranch(
     skipped = files.filter((f) => touched.has(f.path)).map((f) => f.path);
     files = files.filter((f) => !touched.has(f.path));
   }
-  if (!files.length) return { sha: null, skipped };
-  const base = await gh<{ tree: { sha: string } }>(token, 'GET', `${r}/git/commits/${head.object.sha}`);
+  if (!files.length) return { pr: null, skipped };
+  const baseCommit = await gh<{ tree: { sha: string } }>(token, 'GET', `${r}/git/commits/${head.object.sha}`);
   const tree = await gh<{ sha: string }>(token, 'POST', `${r}/git/trees`, {
-    base_tree: base.tree.sha,
+    base_tree: baseCommit.tree.sha,
     tree: files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })),
   });
-  const commit = await gh<{ sha: string }>(token, 'POST', `${r}/git/commits`, { message: p.message(files), tree: tree.sha, parents: [head.object.sha] });
-  await gh(token, 'PATCH', `${r}/git/refs/heads/${p.branch}`, { sha: commit.sha, force: false });
-  return { sha: commit.sha, skipped };
+  const message = p.message(files);
+  const commit = await gh<{ sha: string }>(token, 'POST', `${r}/git/commits`, { message, tree: tree.sha, parents: [head.object.sha] });
+  try {
+    await gh(token, 'POST', `${r}/git/refs`, { ref: `refs/heads/${p.branch}`, sha: commit.sha });
+  } catch (e) {
+    if (!(e instanceof GitHubError && e.status === 422)) throw e;
+    // Left over from an earlier attempt that failed before the pull request was opened.
+    await gh(token, 'PATCH', `${r}/git/refs/heads/${p.branch}`, { sha: commit.sha, force: true });
+  }
+  const made = await gh<{ html_url: string; number: number; node_id: string }>(token, 'POST', `${r}/pulls`, {
+    title: p.title(files),
+    head: p.branch,
+    base: p.base,
+    body: message.split('\n').slice(2).join('\n'),
+  });
+  if (p.labels?.length) await gh(token, 'POST', `${r}/issues/${made.number}/labels`, { labels: p.labels }).catch(() => undefined);
+  await enableAutoMerge(token, made.node_id).catch((e) => console.warn(`couldn't switch on auto-merge for #${made.number}; it waits for a maintainer:`, e));
+  return { pr: { url: made.html_url, number: made.number, sha: commit.sha }, skipped };
+}
+
+/** Merge the pull request once its checks pass (with a merge queue: join the queue then). */
+async function enableAutoMerge(token: string, pullRequestId: string): Promise<void> {
+  const res = await gh<{ errors?: { message: string }[] }>(token, 'POST', '/graphql', {
+    query: 'mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: MERGE }) { clientMutationId } }',
+    variables: { id: pullRequestId },
+  });
+  if (res?.errors?.length) throw new Error(res.errors.map((e) => e.message).join('; '));
 }
 
 /**
