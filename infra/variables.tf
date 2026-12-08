@@ -133,13 +133,19 @@ variable "code_scanning" {
   description = <<-EOT
     Block merges into main that add code scanning alerts: which tool, and from what level. Alerts:
     none, errors, errors_and_warnings, all. Security alerts: none, critical, high_or_higher,
-    medium_or_higher, all.
+    medium_or_higher, all. query_suite: CodeQL default setup's queries, "default" or "extended"
+    (more security queries; set by the workflow, as the provider can't).
   EOT
   type = object({
     tool                      = string
     alerts_threshold          = string
     security_alerts_threshold = string
+    query_suite               = string
   })
+  validation {
+    condition     = contains(["default", "extended"], var.code_scanning.query_suite)
+    error_message = "query_suite is default or extended."
+  }
 }
 
 variable "actions_policy" {

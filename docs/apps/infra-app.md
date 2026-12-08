@@ -21,7 +21,8 @@ When a change to `infra/` is merged, the *Infrastructure* workflow plans and app
 - repository variables (`SUBMIT_APP_*`, `CLOUDFLARE_ACCOUNT_ID`, `PHOTOS_URL`);
 - the `submission` label;
 - the teams (`maintainers`, `submission-reviewers`, `response-reviewers`), their members and their access;
-- which GitHub Actions may run, and the workflows' default token.
+- which GitHub Actions may run, and the workflows’ default token;
+- CodeQL’s query suite (`extended`), set through the API by the workflow.
 
 Every Monday the same workflow plans only, and fails if something was changed by hand. Before using the token at all, the workflow checks that the latest change to `infra/` was merged by an admin through a pull request.
 

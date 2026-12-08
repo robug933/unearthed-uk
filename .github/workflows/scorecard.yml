@@ -1,0 +1,45 @@
+# OpenSSF Scorecard: checks the repository's security practices (pinned actions, token
+# permissions, dangerous workflow patterns, branch protection, signed commits and more) and posts
+# what it finds to code scanning, next to CodeQL (Security → Code scanning). The results are also
+# published to the OpenSSF API, which serves the README's badge.
+#
+# Some checks score low by design and can be dismissed: Code-Review (maintainers merge their own
+# pull requests), Fuzzing, Signed-Releases, Packaging and CII-Best-Practices (it's a website).
+#
+# The action is pinned by SHA, but it runs OpenSSF's Docker image by tag; that's how their action
+# is built. It only gets a read token and an OIDC token for publishing.
+name: Scorecard
+
+on:
+  # When branch protection changes, and weekly.
+  branch_protection_rule:
+  schedule:
+    - cron: '41 4 * * 2'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      # To post results to code scanning.
+      security-events: write
+      # To publish results (and the badge) with an OIDC token: no secret.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif
