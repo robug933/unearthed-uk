@@ -337,7 +337,8 @@ test('keeps what you changed yourself, and never asks the AI from the browser', 
   await stubApi(page, () => {}, { details: { title: 'Portable Oil Filled Warmer 2kW, 7 Fins', soldBy: 'marketplace', fulfilledBy: 'seller' }, suggest });
   const calls: string[] = [];
   page.on('request', (r) => {
-    if (r.url().startsWith(API) && r.method() === 'POST') calls.push(new URL(r.url()).pathname);
+    const url = new URL(r.url());
+    if (url.origin === API && r.method() === 'POST') calls.push(url.pathname);
   });
   await page.goto('guides/submit/online/#session=good-token');
   await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
