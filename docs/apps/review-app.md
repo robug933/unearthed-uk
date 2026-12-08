@@ -9,8 +9,8 @@ ruleset pins "Review rules" to this App, and this App's key is only in the API W
 
 | | |
 |---|---|
-| Name | Unearthed review |
-| App ID and slug | in [infra/envs/production.tfvars](../../infra/envs/production.tfvars), `review_app` |
+| Name | Unearthed review (`unearthed-review`) |
+| App ID | `6124693` (in [infra/envs/production.tfvars](../../infra/envs/production.tfvars), `review_app`) |
 | Settings | organisation settings → Developer settings → GitHub Apps → Unearthed review |
 | Installed on | `unearthed-report/uk` only |
 | Homepage URL | this page |

@@ -6,7 +6,7 @@ can't do another's job.
 | App | What it's for | Key reaches |
 |---|---|---|
 | [Submission App](submission-app.md) (`unearthed-report`) | website sign-in and submissions, listing checks, photo moves, `/verify` | the API Worker, and jobs on `main` (`submission-worker` and `photo-storage` environments) |
-| [Review App](review-app.md) (Unearthed review) | the required "Review rules" check, from its webhooks | the API Worker only |
+| [Review App](review-app.md) (`unearthed-review`) | the required "Review rules" check, from its webhooks | the API Worker only |
 | [Infra App](infra-app.md) (Unearthed infra) | applying the repository's settings from `infra/` | jobs on `main` (`infra` environment) |
 
 None can push to `main`. None is used by any other repository.
