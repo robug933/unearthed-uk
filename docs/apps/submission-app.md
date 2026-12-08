@@ -60,7 +60,7 @@ Enforced by rulesets in [infra/github.tf](../../infra/github.tf), not by trust:
 | Name | Kind | Where | Used by |
 |---|---|---|---|
 | `SUBMIT_APP_ID`, `SUBMIT_APP_CLIENT_ID`, `SUBMIT_APP_SLUG` | variables | repository (set by infra/) | deploy, photos, verify, CI's scope check |
-| `SUBMIT_APP_PRIVATE_KEY` | secret | `submission-worker` environment | the Worker (deployed as `GITHUB_APP_PRIVATE_KEY`), photos, verify |
+| `SUBMIT_APP_PRIVATE_KEY` | secret | `submission-worker` and `photo-storage` environments | the Worker (deployed as `GITHUB_APP_PRIVATE_KEY`) and verify; photos |
 | `SUBMIT_APP_CLIENT_SECRET` | secret | `submission-worker` environment | the Worker's sign-in (`GITHUB_CLIENT_SECRET`) |
 
 Environment secrets only reach jobs on `main`. See [worker/README.md](../../worker/README.md), "One-time setup".
@@ -69,7 +69,8 @@ Environment secrets only reach jobs on `main`. See [worker/README.md](../../work
 
 - **Rotating the private key or client secret:**
   1. Generate a new one in the App's settings.
-  2. Set it with `gh secret set … --env submission-worker`.
+  2. Set it with `gh secret set SUBMIT_APP_PRIVATE_KEY --env submission-worker < key.pem`, and the
+     same in `photo-storage`.
   3. Let a deploy run, by merging anything or running *Deploy* by hand.
   4. Delete the old one.
 - **Adding a permission:**

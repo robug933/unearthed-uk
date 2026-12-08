@@ -7,8 +7,9 @@
 # it; the App never commits to the default branch itself, and the scope check keeps its pull
 # requests to data.
 #
-# Needs: CLOUDFLARE_API_TOKEN with "Workers R2 Storage: Edit"; repository variable
-# CLOUDFLARE_ACCOUNT_ID; the App variables used by the deploy workflow.
+# Needs the photo-storage environment: CLOUDFLARE_R2_TOKEN (Account → Workers R2 Storage: Edit, and
+# nothing else) and SUBMIT_APP_PRIVATE_KEY; repository variable CLOUDFLARE_ACCOUNT_ID; the App
+# variables used by the deploy workflow.
 name: Move photos to R2
 
 on:
@@ -30,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: submission-worker
+      name: photo-storage
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
@@ -49,7 +50,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Move full-size photos to R2
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           PHOTOS_URL: ${{ vars.PHOTOS_URL || format('{0}/photos', vars.API_URL || 'https://api.unearthed.org.uk') }}
         run: npm run photos:sync

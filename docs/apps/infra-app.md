@@ -17,7 +17,7 @@ When a change to `infra/` is merged, the *Infrastructure* workflow plans and app
 
 - the repository's settings and GitHub Pages;
 - the rulesets: `main` (merge queue, required checks), `App branches`, `branch names` and `who pushes`;
-- the `submission-worker` and `infra` environments, and their deployment rules;
+- the environments (`submission-worker`, `photo-storage`, `cache-purge`, `infra`, `github-pages`), and their deployment rules;
 - repository variables (`SUBMIT_APP_*`, `CLOUDFLARE_ACCOUNT_ID`, `PHOTOS_URL`);
 - the `submission` label;
 - the teams (`maintainers`, `submission-reviewers`, `response-reviewers`), their members and their access;
