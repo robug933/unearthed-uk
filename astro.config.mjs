@@ -4,6 +4,8 @@ import path from 'node:path';
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 import sitemap from '@astrojs/sitemap';
+import { satteri } from '@astrojs/markdown-satteri';
+import { safeMarkdownPlugin } from './src/lib/safe-markdown.ts';
 import pruneUnreferencedImages from './integrations/prune-unreferenced-images.mjs';
 
 /**
@@ -30,6 +32,9 @@ export default defineConfig({
   // Node otherwise may bind only to IPv6 ::1, which shows up as ERR_EMPTY_RESPONSE in the browser.
   server: { host: '127.0.0.1', port: 4321 },
   integrations: [sitemap(), pruneUnreferencedImages()],
+  // Report and response bodies are contributors' words: Markdown only, no HTML, and only safe links
+  // (src/lib/safe-markdown.ts).
+  markdown: { processor: satteri({ mdastPlugins: [safeMarkdownPlugin] }) },
   vite: {
     plugins: [tailwindcss()],
     resolve: { alias: { '@data': dataDir, '@photocache': photoCache } },

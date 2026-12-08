@@ -8,7 +8,8 @@ import path from 'node:path';
 import sharp, { type Metadata } from 'sharp';
 import exifr from 'exifr';
 import type { z } from 'zod';
-import { COLLECTIONS, LIST_COLLECTIONS, type CollectionName, NATIVE_ID_RE, REPORT_ID_RE, SLUG_RE } from '../../src/lib/schema.ts';
+import { COLLECTIONS, LIST_COLLECTIONS, MARKDOWN_COLLECTIONS, type CollectionName, NATIVE_ID_RE, REPORT_ID_RE, SLUG_RE } from '../../src/lib/schema.ts';
+import { markdownProblems } from '../../src/lib/safe-markdown.ts';
 import { displayPath, listReportPhotos, loadRawData, type RawEntry } from '../../src/lib/fs-data.ts';
 import { buildModel, canonicalProductId, type Entry, type ParsedData } from '../../src/lib/model.ts';
 import { isValidListingId, normaliseListingId, parseListingUrl, type MarketplaceRules } from '../../src/lib/marketplaces.ts';
@@ -328,6 +329,14 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
       if (listingDraft.get(r.data.listing)) add('warning', f, `ready to publish, but listing ${r.data.listing} is still marked draft`);
     } else if (!r.data.draft && r.data.verification === 'pending') {
       add('notice', f, 'verification is "pending": a maintainer sets it to "reviewed" at merge. Until then the report is not published.');
+    }
+  }
+
+  // Bodies are plain Markdown: no HTML, and links only to web pages, email addresses or this site
+  // (src/lib/safe-markdown.ts). Checked in drafts too, so it's fixed before anyone reviews it.
+  for (const name of MARKDOWN_COLLECTIONS) {
+    for (const e of parsed[name] as Entry<unknown>[]) {
+      for (const p of markdownProblems(e.body ?? '')) add('error', file(name, e.id), `the text ${p}`);
     }
   }
 

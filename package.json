@@ -54,6 +54,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@astrojs/markdown-satteri": "^0.4.10",
     "@axe-core/playwright": "^4.14.1",
     "@inquirer/prompts": "^9.0.0",
     "@playwright/test": "^1.65.2",
