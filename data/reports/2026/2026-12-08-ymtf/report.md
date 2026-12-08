@@ -8,7 +8,7 @@ markings:
   - CE
 submitted: 2026-12-08
 submitted_by: "@rossbuggins"
-verification: pending
+verification: reviewed
 photos:
   - file: 01-test-0-34-ohms.jpg
     caption: 0.34 ohms
