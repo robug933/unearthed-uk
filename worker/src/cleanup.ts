@@ -1,8 +1,8 @@
 /**
  * Deleting the photos of web submissions that weren't published.
  *
- * Full photos go into R2 as soon as someone submits (public by link, so a maintainer can check them
- * in the pull request). When the pull request is closed without merging, tracking.ts schedules its
+ * Full photos go into the public R2 bucket as soon as someone submits (public by link, so a
+ * maintainer can check them in the pull request). When the pull request is closed without merging, tracking.ts schedules its
  * photos for removal PHOTO_GRACE_DAYS later, in case it's reopened or redone. Each hour this deletes
  * the due ones from R2 (full photo and preview), unless something still uses the same photo:
  *
@@ -15,7 +15,7 @@
  */
 import { apiOrigin, type Env } from './env.ts';
 import { gh } from './github.ts';
-import { photoCacheKey, photoKey, previewKey } from './jobs.ts';
+import { photoCacheKey, photoKey, previewKey, publicPhotoKey } from './jobs.ts';
 import { activeRecords, cleanupKey, getRecord, photosKey, photosOf, saveRecord, updateRecord, type State } from './tracking.ts';
 
 const SHA = /^[a-f0-9]{64}$/;
@@ -89,6 +89,7 @@ export async function removeUnpublishedPhotos(env: Env, token: () => Promise<str
         run.kept.push(sha);
         continue;
       }
+      await env.PUBLIC_PHOTOS.delete(publicPhotoKey(sha));
       await env.PHOTOS.delete([photoKey(sha), previewKey(sha)]);
       await forgetCached(env, sha);
       run.removed.push(sha);
@@ -101,7 +102,10 @@ export async function removeUnpublishedPhotos(env: Env, token: () => Promise<str
   return run;
 }
 
-/** Drop this data centre's cached copy; others expire within a day (the photo route's cache lifetime). */
+/**
+ * Drop this data centre's cached copy from the Worker's photo route. Other copies, and Cloudflare's
+ * cache of the photos domain, expire within a day (PHOTO_CACHE).
+ */
 async function forgetCached(env: Env, sha: string): Promise<void> {
   const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
   await cache?.delete(photoCacheKey(apiOrigin(env), sha)).catch(() => undefined);

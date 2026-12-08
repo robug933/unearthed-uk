@@ -15,6 +15,8 @@ export interface PublicSubmission {
   updatedAt: string;
   pr?: { number: number; url: string };
   message?: string;
+  /** When busy: when its pull request should open. */
+  expectedAt?: string;
 }
 
 export interface OwnPullRequest {
@@ -26,7 +28,7 @@ export interface OwnPullRequest {
 }
 
 export const STATE_LABEL: Record<State, string> = {
-  queued: 'Queued: the pull request opens in a minute or two',
+  queued: 'Queued: the pull request usually opens within a few minutes',
   waiting: 'Waiting for GitHub: we’ll keep trying',
   failed: 'Couldn’t open a pull request: a maintainer will look at it',
   open: 'Pull request open: waiting for a maintainer to check it',
@@ -55,6 +57,16 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
+/** "Busy: it should open on GitHub at about 14:20" (with the date if it isn't today), or null if it's due within a few minutes. */
+export function expectedText(s: Pick<PublicSubmission, 'state' | 'expectedAt'>, now = new Date()): string | null {
+  if (!s.expectedAt || !isPending(s.state)) return null;
+  const at = new Date(s.expectedAt);
+  if (Number.isNaN(at.getTime()) || at.getTime() - now.getTime() < 5 * 60_000) return null;
+  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const day = at.toDateString() === now.toDateString() ? '' : ` on ${at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  return `Lots of evidence is coming in, so it’s waiting its turn: it should open on GitHub at about ${time}${day}.`;
+}
+
 export function submissionItem(s: PublicSubmission, opts: { showSubmitter?: boolean; highlight?: boolean } = {}): HTMLLIElement {
   const li = el('li', { className: 'card p-4', id: s.id });
   if (opts.highlight) li.classList.add('ring-2', 'ring-hazard');
@@ -70,6 +82,8 @@ export function submissionItem(s: PublicSubmission, opts: { showSubmitter?: bool
     badge,
   );
   if (s.message && s.state !== 'open') li.append(el('p', { className: 'text-sm text-muted mt-1', textContent: s.message }));
+  const expected = expectedText(s);
+  if (expected) li.append(el('p', { className: 'text-sm text-muted mt-1', textContent: expected }));
   if (s.pr) li.append(el('p', { className: 'mt-2' }, el('a', { href: s.pr.url, textContent: `Pull request #${s.pr.number} on GitHub` })));
   return li;
 }

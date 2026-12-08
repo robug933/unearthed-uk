@@ -1,14 +1,16 @@
 /**
- * Can we take a submission right now? Submissions are queued, so GitHub being slow or limiting us
- * only delays the pull request; these guards are about abuse:
+ * Can we take a submission right now? Submissions are queued and paced to GitHub's limits
+ * (pacing.ts), so a rush only makes pull requests slower; these guards are about abuse:
+ *   - accounts younger than MIN_ACCOUNT_DAYS (default 30) can't submit online (throwaway accounts)
  *   - per-account daily limit (KV, DAILY_LIMIT, default 5)
- *   - a global hourly cap (KV, HOURLY_LIMIT, default 20)
+ *   - a global hourly ceiling against floods (KV, HOURLY_LIMIT, default 200)
+ * The counters are plain KV reads and writes, not atomic: two submissions at the same moment can
+ * count as one. That's fine for a ceiling this far above what we expect.
  */
 import type { Env } from './env.ts';
-import { GitHubError } from './github.ts';
 import type { Session } from './tokens.ts';
 
-export type Reason = 'busy' | 'account-limit' | 'already-submitted';
+export type Reason = 'busy' | 'account-limit' | 'already-submitted' | 'account-too-new';
 export interface Status {
   open: boolean;
   reason?: Reason;
@@ -22,7 +24,23 @@ export const MESSAGES: Record<Reason, string> = {
   busy: 'Online submission is very busy right now.',
   'account-limit': 'That’s the most submissions we can take online from one account in a day.',
   'already-submitted': 'You already have a submission in progress for this listing.',
+  'account-too-new': 'Your GitHub account is too new to submit online.',
 };
+
+export const minAccountDays = (env: Env) => {
+  const n = Number(env.MIN_ACCOUNT_DAYS ?? 30);
+  return Number.isFinite(n) && n >= 0 ? n : 30;
+};
+
+/** Is the account old enough to submit online? Sessions from before we recorded the age are let through. */
+export function accountOldEnough(env: Env, user: Session, now = Date.now()): boolean {
+  if (!user.created) return true;
+  return now - Date.parse(user.created) >= minAccountDays(env) * 86_400_000;
+}
+
+/** What to tell someone whose account is too new. */
+export const accountTooNewMessage = (env: Env) =>
+  `${MESSAGES['account-too-new']} To keep out throwaway accounts, online submission needs an account at least ${minAccountDays(env)} days old.`;
 
 const hourKey = (now = new Date()) => `global:${now.toISOString().slice(0, 13)}`;
 const dayKey = (user: Session, now = new Date()) => `submit:${user.id}:${now.toISOString().slice(0, 10)}`;
@@ -34,7 +52,7 @@ let cached: { at: number; status: Status } | null = null;
 export async function capacity(env: Env, now = Date.now()): Promise<Status> {
   if (cached && now - cached.at < 60_000) return cached.status;
   const status: Status =
-    (await count(env, hourKey())) >= Number(env.HOURLY_LIMIT || 20)
+    (await count(env, hourKey())) >= Number(env.HOURLY_LIMIT || 200)
       ? { open: false, reason: 'busy', message: MESSAGES.busy, fallbackUrl: fallbackUrl(env) }
       : { open: true, fallbackUrl: fallbackUrl(env) };
   cached = { at: now, status };
@@ -51,10 +69,6 @@ export async function recordSubmission(env: Env, user: Session): Promise<void> {
   const bump = async (key: string, ttl: number) => env.RATE_LIMIT!.put(key, String((await count(env, key)) + 1), { expirationTtl: ttl });
   await Promise.all([bump(dayKey(user), 2 * 86_400), bump(hourKey(), 2 * 3_600)]);
   if (cached) cached.at = 0; // re-check capacity on the next request
-}
-
-export function isRateLimit(e: unknown): boolean {
-  return e instanceof GitHubError && (e.status === 429 || (e.status === 403 && /rate limit|abuse/i.test(e.message)));
 }
 
 /** For tests. */

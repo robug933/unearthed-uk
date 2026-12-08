@@ -58,6 +58,7 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | `SHOW_DRAFTS` | off (on in `npm run dev`) | `1` to publish drafts and unreviewed reports in a build |
 | `DATA_DIR` | `data` | Data directory (tests use `tests/fixtures/valid`) |
 | `BUILD_DATE` | today | Fix "today" for reproducible counters |
+| `PHOTOS_URL` | `https://api.unearthed.org.uk/photos` | Where full-size photos are downloaded from (`https://photos.unearthed.org.uk` once set up; see worker/README.md step 8) |
 
 To test the end-to-end checks locally:
 

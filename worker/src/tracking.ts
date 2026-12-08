@@ -46,6 +46,8 @@ export interface SubmissionRecord {
   pr?: { number: number; url: string };
   /** Why it's waiting or failed. */
   message?: string;
+  /** When busy: when its pull request should open (its booked slot, see pacing.ts). */
+  expectedAt?: string;
   /** When its unpublished photos were deleted from R2 (closed without merging; see cleanup.ts). */
   photosRemovedAt?: string;
 }
@@ -61,6 +63,7 @@ export interface PublicRecord {
   updatedAt: string;
   pr?: { number: number; url: string };
   message?: string;
+  expectedAt?: string;
 }
 
 export const toPublic = (r: SubmissionRecord): PublicRecord => ({
@@ -73,6 +76,7 @@ export const toPublic = (r: SubmissionRecord): PublicRecord => ({
   updatedAt: r.updatedAt,
   ...(r.pr && { pr: r.pr }),
   ...(r.message && { message: r.message }),
+  ...(r.expectedAt && (r.state === 'queued' || r.state === 'waiting') && { expectedAt: r.expectedAt }),
 });
 
 const DAY = 86_400;

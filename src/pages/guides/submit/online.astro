@@ -28,7 +28,7 @@ const options = {
   <div class="prose">
     <Callout tone="warning" title="Submissions are public">
       <p>
-        Your submission becomes a public pull request on GitHub within a few minutes, under your GitHub username. Hide names, addresses, order numbers and faces in
+        Your submission becomes a public pull request on GitHub, usually within a few minutes (longer when lots of people are sending evidence), under your GitHub username. Hide names, addresses, order numbers and faces in
         photos and screenshots before you add them. Location data is removed from photos automatically. See <a href={paths.about('privacy')}>privacy</a>.
       </p>
     </Callout>
@@ -277,7 +277,7 @@ const options = {
             <label class="choice mt-4">
               <input type="checkbox" name="confirmPublic" required />
               <span>
-                I understand this becomes a public pull request on GitHub within a few minutes, and anyone can see the full-size photos. The photos are mine and I agree to publish them and my account under{' '}
+                I understand this becomes a public pull request on GitHub, usually within a few minutes, and anyone can see the full-size photos. The photos are mine and I agree to publish them and my account under{' '}
                 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
               </span>
             </label>
@@ -304,7 +304,7 @@ const options = {
         <section class="form-section" data-slot="done" tabindex="-1" aria-labelledby="h-done" hidden>
           <h2 id="h-done">Thank you</h2>
           <p class="mt-2">
-            Your evidence is saved, reference <strong data-slot="done-id" />. We open a pull request on GitHub for it, usually within a minute or two. You can
+            Your evidence is saved, reference <strong data-slot="done-id" />. We open a pull request on GitHub for it, usually within a few minutes; when lots of people are sending evidence it waits its turn, and the page below shows when to expect it. You can
             leave this page: it’s listed under “Your submissions” below and on <a href={paths.submissions()}>submissions in progress</a>.
           </p>
           <p class="form-status mt-3" role="status" aria-live="polite" data-slot="done-status" data-tone="info" />
