@@ -140,6 +140,12 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
     Stored in `WATCHES`, keyed by an HMAC of the address. Confirm and stop links open the site's
     `/alerts/` page with their token in the URL fragment; nothing happens until a button is pressed.
   - Never to sellers.
+- **Mail to contact@** ([src/contact.ts](src/contact.ts)): Email Routing hands it to this Worker
+  (the rule is in `infra/cloudflare.tf`; there's no catch-all, so other addresses bounce). It's
+  forwarded to `CONTACT_FORWARD_TO` (a secret in `submission-worker`, verified as a destination by
+  infra), and the sender gets one reply a week at most saying that anything about a product,
+  listing, seller or report goes through the GitHub forms. No reply to automated mail, mailing
+  lists or bounces.
   - **Off switch:** set the repository variable `EMAIL_ENABLED` to `0` and run Deploy.
 - **Listing checks** (daily, 05:40 UTC; [src/checks.ts](src/checks.ts), rules in
   `scripts/lib/listing-check.ts`): fetches every recorded listing, oldest-checked first, up to 60 a

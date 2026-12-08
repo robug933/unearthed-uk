@@ -14,6 +14,11 @@ public_photos_bucket = "unearthed-public-photos"
 # The Worker's emails come from updates@noreply.unearthed.org.uk (worker/wrangler.jsonc).
 email_sending_subdomain = "noreply"
 
+# Mail in: only contact@unearthed.org.uk, handled by the Worker (forwarded to the secret
+# CONTACT_FORWARD_TO, with one automatic reply pointing to the GitHub forms).
+contact_address = "contact"
+worker_name     = "unearthed"
+
 submission_app = {
   id        = 6104531
   client_id = "Iv23lizaWuzCMdjFLrID"

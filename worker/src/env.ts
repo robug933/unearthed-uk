@@ -132,6 +132,8 @@ export interface Env {
   WATCHES?: KVLike;
   /** "Email me about this product" requests per IP address. */
   WATCH_LIMIT?: RateLimiterLike;
+  /** Where mail to contact@ is forwarded (secret; a verified Email Routing destination, infra/cloudflare.tf). */
+  CONTACT_FORWARD_TO?: string;
 }
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;
