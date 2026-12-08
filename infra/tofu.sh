@@ -13,6 +13,9 @@ creds=.env; [ "$env_name" = production ] || creds=".env.$env_name"
 [ -f "$creds" ] || { echo "No infra/$creds: run infra/bootstrap.sh, or see README.md."; exit 1; }
 set -a; . "./$creds"; set +a
 : "${CLOUDFLARE_API_TOKEN:?missing from infra/$creds}" "${STATE_ACCESS_KEY_ID:?missing from infra/$creds}" "${STATE_SECRET_ACCESS_KEY:?missing from infra/$creds}"
+# Where contact@ forwards to: never in git, so it comes from the same file (CONTACT_FORWARD_TO=…).
+: "${CONTACT_FORWARD_TO:?missing from infra/$creds (the address contact@ forwards to, as in the infra environment)}"
+export TF_VAR_contact_forward_to=$CONTACT_FORWARD_TO
 
 # The account: from the environment's tfvars if it sets one, else the repository variable.
 account=$(sed -n 's/^cloudflare_account_id *= *"\(.*\)"/\1/p' "$vars")

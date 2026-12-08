@@ -63,10 +63,16 @@ The merge queue waits for every required check: Validate data, Test and build, P
 
 Rotate it straight away. [credentials.md](credentials.md) says where each one lives and how. If it's an App's private key, suspend the App first, then rotate, then unsuspend. GitHub's secret scanning is on and may already have alerted you.
 
+## An infrastructure change is waiting, or won't apply
+
+- **The Infrastructure run is waiting:** its `apply` job needs a maintainer's approval. Read the plan in the run's summary (resource names only; `npm run infra -- plan` locally for the detail), then the run page → *Review deployments* → `infra` → Approve. Reject it if the plan isn't what you expected.
+- **"This plan doesn't make the same changes as the one approved":** the apply job plans again with the credentials that can change things, and the log lists which resources differ from the read-only plan. If something changed in between, run the workflow again. If it happens every time, the read-only credentials in `infra-plan` see something differently from the `infra` ones: compare the two tokens' permissions ([credentials.md](credentials.md)).
+- **The plan fails with a permission error:** one of the `infra-plan` credentials is missing a read permission. Add it to that token; nothing was changed.
+
 ## Scheduled jobs
 
 | Job | When it fails |
 |---|---|
 | **Daily listing checks** (the Worker, 05:40 UTC) | Open an issue labelled `listing-check` when they can't read listing pages. While yesterday's pull request is still open, a run does nothing. |
-| **Monday infra drift check** | Fails if a setting was changed by hand. Change `infra/` to match, or re-run the workflow to put it back. |
+| **Monday infra drift check** | Read-only (the `infra-plan` environment). Fails if a setting was changed by hand. Change `infra/` to match, or run the workflow by hand to put it back (that run's apply waits for your approval). |
 | **Daily site deploy** (05:17 UTC) | Keeps published counters current. A failure leaves yesterday's site up. |
