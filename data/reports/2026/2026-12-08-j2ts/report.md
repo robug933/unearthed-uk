@@ -8,7 +8,7 @@ markings:
   - CE
 submitted: 2026-12-08
 submitted_by: "@rossbuggins"
-verification: pending
+verification: reviewed
 photos:
   - file: 01-label-the-ce-mark.jpg
     caption: the ce mark
