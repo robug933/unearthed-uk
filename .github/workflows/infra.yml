@@ -7,6 +7,11 @@
 #   hand). GitHub emails on a failed run.
 #
 # Needs the `infra` environment (main only) made by the bootstrap in infra/README.md.
+#
+# The repository is public, so the logs are too: the plan itself goes to the run summary as
+# resource names only, never the attribute values (IDs, record contents). Run it locally for
+# the detail. And because the submission App may commit to main directly, infra/ only runs if
+# its latest change came through a pull request merged by an admin.
 name: Infrastructure
 
 on:
@@ -78,12 +83,38 @@ jobs:
         with:
           client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+      # Before anything runs with the credentials: infra/ (and this workflow) must be as an admin
+      # merged it. A commit pushed straight to main, or a pull request merged by a bot (the
+      # submission App can do both), stops here. A run by hand must be by an admin too.
+      - name: Only what an admin merged
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          admin() { [ "$(gh api "repos/$REPO/collaborators/$1/permission" -q .permission 2>/dev/null)" = admin ]; }
+          if [ "$EVENT" = workflow_dispatch ] && ! admin "$ACTOR"; then
+            echo "::error::Only an admin can run this by hand."; exit 1
+          fi
+          for path in infra .github/workflows/infra.yml; do
+            sha=$(gh api "repos/$REPO/commits?sha=$GITHUB_SHA&path=$path&per_page=1" -q '.[0].sha')
+            pr=$(gh api "repos/$REPO/commits/$sha/pulls" -q '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
+            [ -n "$pr" ] || { echo "::error::The last change to $path ($sha) didn't come through a merged pull request."; exit 1; }
+            read -r by type < <(gh api "repos/$REPO/pulls/$pr" -q '"\(.merged_by.login) \(.merged_by.type)"')
+            if [ "$type" != User ] || ! admin "$by"; then
+              echo "::error::Pull request #$pr (the last change to $path) was merged by $by, not an admin."; exit 1
+            fi
+            echo "$path: last changed by #$pr, merged by $by"
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
           tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
-      - run: tofu init -input=false -var-file="envs/$INFRA_ENV.tfvars"
+      # Only the providers in .terraform.lock.hcl, at the hashes there.
+      - run: tofu init -input=false -lockfile=readonly -var-file="envs/$INFRA_ENV.tfvars"
       - name: Plan
         id: plan
         env:
@@ -91,10 +122,15 @@ jobs:
           ALLOW_DESTROY: ${{ inputs.allow_destroy }}
         run: |
           set +e
-          tofu plan -input=false -lock-timeout=5m -detailed-exitcode -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan
+          tofu plan -input=false -lock-timeout=5m -detailed-exitcode -compact-warnings -no-color \
+            -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan > plan.log 2>&1
           code=$?
           set -e
-          [ "$code" = 1 ] && exit 1
+          if [ "$code" = 1 ]; then
+            # Errors only, which name what failed without the plan's values.
+            grep -E '^(Error|│ Error)' plan.log || echo "::error::tofu plan failed; run it locally to see why."
+            exit 1
+          fi
           echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           {
             echo '## Infrastructure plan'
@@ -111,13 +147,18 @@ jobs:
       - name: Drift
         if: github.event_name == 'schedule' && steps.plan.outputs.changes == 'true'
         run: |
-          echo "::error::What's live doesn't match infra/ (see the plan above). Change infra/ to match, or merge to put it back."
+          echo "::error::What's live doesn't match infra/ (the run summary lists what differs; `npm run infra -- plan` shows how). Change infra/ to match, or run this by hand to put it back."
           exit 1
       - name: Apply
         if: github.event_name != 'schedule' && steps.plan.outputs.changes == 'true'
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
-        run: tofu apply -input=false -lock-timeout=5m infra.tfplan
+        run: |
+          if ! tofu apply -input=false -lock-timeout=5m -no-color infra.tfplan > apply.log 2>&1; then
+            grep -E '^(Error|│ Error)' apply.log || echo "::error::tofu apply failed; run a plan locally to see why."
+            exit 1
+          fi
+          grep -E '^Apply complete' apply.log
       # The AI Gateway's daily budget is a policy the provider can't manage yet: check it's there.
       - name: AI Gateway budget
         run: |
@@ -130,4 +171,7 @@ jobs:
             echo "::error::The AI Gateway '$gateway' needs a daily budget policy of \$$budget at most (found: $live). Dashboard → AI Gateway → $gateway → Policies."
             exit 1
           fi
-          echo "Daily budget: \$$live (limit \$$budget)"
+          echo "Daily budget: \$live (limit \$budget)"
+      - name: Remove the plan and logs
+        if: always()
+        run: rm -f -- infra.tfplan plan.log apply.log

@@ -27,6 +27,8 @@ them here, in a pull request, rather than in the dashboards.
 - **Merged to `main`:** [the Infrastructure workflow](../.github/workflows/infra.yml) plans and applies.
   - **Deletions and replacements stop the run.** To go ahead, run the workflow by hand with **allow_destroy** ticked.
   - **Rulesets, the repository and the environments also have `prevent_destroy`.**
+- **Only reviewed changes run.** The submission App can commit to `main` directly, so the workflow first checks that the latest change to `infra/` came through a pull request merged by an admin. A run started by hand must also be by an admin. It only installs the providers pinned in `.terraform.lock.hcl`.
+- **The logs are public**, like the repository. So the run summary lists only which resources change, never their values. Run `npm run infra -- plan` locally for the detail.
 - **Every Monday** it plans only, and fails if what's live no longer matches, for example after someone changed something in a dashboard. GitHub emails you about the failed run. To resolve it, change `infra/` to match, or re-run it to put things back.
 
 Pull requests don't show a plan, because credentials only reach jobs on `main`. To see one before merging, run it yourself: `npm run infra -- plan`.
