@@ -1,0 +1,120 @@
+# Cloudflare and GitHub settings as code (infra/, OpenTofu).
+#
+# - Pull requests that touch infra/: format and validate (no credentials).
+# - Merged to main: plan, then apply. Anything that would delete or replace a resource stops the
+#   run; to go ahead, run this workflow by hand with "allow_destroy" ticked.
+# - Mondays: plan only, and fail if what's live no longer matches infra/ (someone changed it by
+#   hand). GitHub emails on a failed run.
+#
+# Needs the `infra` environment (main only) made by the bootstrap in infra/README.md.
+name: Infrastructure
+
+on:
+  pull_request:
+    paths: ['infra/**', '.github/workflows/infra.yml']
+  push:
+    branches: [main]
+    paths: ['infra/**', '.github/workflows/infra.yml']
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      allow_destroy:
+        description: Apply even if it deletes or replaces something
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+env:
+  TOFU_VERSION: 1.13.11
+  # Which envs/<name>.tfvars this repository applies.
+  INFRA_ENV: production
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - run: tofu fmt -check -diff -recursive
+      - run: tofu init -backend=false -input=false
+      - run: tofu validate
+      - name: Every environment's values fit the variables
+        run: for f in envs/*.tfvars; do tofu validate -var-file="$f" >/dev/null || exit 1; echo "$f ok"; done
+
+  apply:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: infra
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      TF_IN_AUTOMATION: '1'
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - run: tofu init -input=false -var-file="envs/$INFRA_ENV.tfvars"
+      - name: Plan
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          ALLOW_DESTROY: ${{ inputs.allow_destroy }}
+        run: |
+          set +e
+          tofu plan -input=false -lock-timeout=5m -detailed-exitcode -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan
+          code=$?
+          set -e
+          [ "$code" = 1 ] && exit 1
+          echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Infrastructure plan'
+            echo '```'
+            tofu show -no-color infra.tfplan | grep -E '^\s*# |^Plan:|^No changes' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Deletions and replacements need someone to ask for them.
+          destroys=$(tofu show -json infra.tfplan | jq -r '[.resource_changes[]? | select(.change.actions | index("delete")) | .address] | join(", ")')
+          if [ -n "$destroys" ] && [ "$ALLOW_DESTROY" != "true" ]; then
+            echo "::error::The plan deletes or replaces: $destroys. Run this workflow by hand with allow_destroy if that's intended."
+            exit 1
+          fi
+      - name: Drift
+        if: github.event_name == 'schedule' && steps.plan.outputs.changes == 'true'
+        run: |
+          echo "::error::What's live doesn't match infra/ (see the plan above). Change infra/ to match, or merge to put it back."
+          exit 1
+      - name: Apply
+        if: github.event_name != 'schedule' && steps.plan.outputs.changes == 'true'
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+        run: tofu apply -input=false -lock-timeout=5m infra.tfplan

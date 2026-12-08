@@ -1,0 +1,127 @@
+# Adopting what existed before OpenTofu managed it, when var.adopt.enabled (envs/*.tfvars). An
+# import is a no-op once the resource is in the state, so these stay; a new environment skips them.
+
+locals {
+  adopt = var.adopt.enabled ? toset(["adopt"]) : toset([])
+}
+
+# --- GitHub -------------------------------------------------------------------------------------
+
+import {
+  for_each = local.adopt
+  to       = github_repository.site
+  id       = var.github_repo
+}
+
+import {
+  for_each = local.adopt
+  to       = github_repository_pages.site
+  id       = var.github_repo
+}
+
+import {
+  for_each = local.adopt
+  to       = github_repository_vulnerability_alerts.site
+  id       = var.github_repo
+}
+
+import {
+  for_each = local.adopt
+  to       = github_repository_dependabot_security_updates.site
+  id       = var.github_repo
+}
+
+import {
+  for_each = var.adopt.main_ruleset_id != null ? local.adopt : toset([])
+  to       = github_repository_ruleset.main
+  id       = "${var.github_repo}:${var.adopt.main_ruleset_id}"
+}
+
+import {
+  for_each = var.adopt.submission_branches_ruleset_id != null ? local.adopt : toset([])
+  to       = github_repository_ruleset.submission_branches
+  id       = "${var.github_repo}:${var.adopt.submission_branches_ruleset_id}"
+}
+
+# Environments that exist (the bootstrap makes infra), and their branch policies.
+import {
+  for_each = var.adopt.enabled ? var.secret_environments : toset([])
+  to       = github_repository_environment.secrets[each.key]
+  id       = "${var.github_repo}:${each.key}"
+}
+
+import {
+  for_each = var.adopt.enabled ? var.adopt.deployment_policy_ids : {}
+  to       = github_repository_environment_deployment_policy.secrets_main[each.key]
+  id       = "${var.github_repo}:${each.key}:${each.value}"
+}
+
+import {
+  for_each = var.adopt.enabled ? local.actions_variables : {}
+  to       = github_actions_variable.repo[each.key]
+  id       = "${var.github_repo}:${each.key}"
+}
+
+import {
+  for_each = local.adopt
+  to       = github_issue_label.submission
+  id       = "${var.github_repo}:submission"
+}
+
+# --- Cloudflare ---------------------------------------------------------------------------------
+
+data "cloudflare_dns_records" "site" {
+  zone_id = local.zone_id
+  type    = "CNAME"
+  name    = { exact = var.zone_name }
+}
+
+data "cloudflare_rulesets" "zone" {
+  zone_id = local.zone_id
+}
+
+locals {
+  zone_rulesets = { for r in data.cloudflare_rulesets.zone.rulesets : r.phase => r.id if r.kind == "zone" }
+}
+
+import {
+  for_each = var.adopt.enabled ? { for r in data.cloudflare_dns_records.site.result : "site" => r.id } : {}
+  to       = cloudflare_dns_record.site
+  id       = "${local.zone_id}/${each.value}"
+}
+
+import {
+  for_each = local.adopt
+  to       = cloudflare_zone_setting.ssl
+  id       = "${local.zone_id}/ssl"
+}
+
+import {
+  for_each = local.adopt
+  to       = cloudflare_zone_setting.always_use_https
+  id       = "${local.zone_id}/always_use_https"
+}
+
+import {
+  for_each = var.adopt.enabled ? { for p, id in local.zone_rulesets : p => id if p == "http_response_headers_transform" } : {}
+  to       = cloudflare_ruleset.response_headers
+  id       = "zones/${local.zone_id}/${each.value}"
+}
+
+import {
+  for_each = var.adopt.enabled ? { for p, id in local.zone_rulesets : p => id if p == "http_request_cache_settings" } : {}
+  to       = cloudflare_ruleset.cache
+  id       = "zones/${local.zone_id}/${each.value}"
+}
+
+import {
+  for_each = local.adopt
+  to       = cloudflare_r2_custom_domain.photos
+  id       = "${var.cloudflare_account_id}/${var.public_photos_bucket}/${local.photos_host}"
+}
+
+import {
+  for_each = local.adopt
+  to       = cloudflare_ai_gateway.ai
+  id       = "${var.cloudflare_account_id}/${var.ai_gateway.id}"
+}

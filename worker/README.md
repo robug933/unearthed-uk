@@ -152,6 +152,15 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
 
 ## One-time setup
 
+**Most of the dashboard settings below are now managed in [infra/](../infra/README.md) (OpenTofu).** That covers:
+- the site's DNS record, SSL mode and Always Use HTTPS (step 1);
+- the repository's rulesets, environments and variables (steps 3–5, but not secrets);
+- the security headers and cache rule (step 7);
+- the photos domain (step 8);
+- the AI Gateway (step 9).
+
+The steps stay here as a record of what each setting is for. Change those settings in `infra/`, not in the dashboard. Run its bootstrap once.
+
 1. **Cloudflare**: the account with the `unearthed.org.uk` zone, on the Workers Paid plan. Create an
    API token (My Profile → API Tokens) from the **Edit Cloudflare Workers** template, then add:
    *Account → Workers R2 Storage: Edit*, *Account → Queues: Edit* and

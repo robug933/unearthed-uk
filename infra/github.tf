@@ -1,0 +1,205 @@
+# The GitHub repository's settings, rulesets, environments and variables.
+#
+# Not managed here: secrets (they'd be stored in the state), the GitHub Apps themselves, and the
+# AI_ENABLED variable, which is a kill switch to flip by hand (worker/README.md).
+
+locals {
+  photos_host = "${var.photos_subdomain}.${var.zone_name}"
+}
+
+resource "github_repository" "site" {
+  name         = var.github_repo
+  visibility   = "public"
+  homepage_url = "https://${var.zone_name}/"
+
+  has_issues      = true
+  has_projects    = false
+  has_wiki        = false
+  has_discussions = false
+
+  # Pull requests merge with merge commits only: the "main" ruleset says so, so the repository
+  # leaves the other methods allowed rather than saying it twice.
+  allow_merge_commit          = true
+  allow_squash_merge          = true
+  allow_rebase_merge          = true
+  allow_auto_merge            = false
+  allow_update_branch         = false
+  delete_branch_on_merge      = true
+  merge_commit_title          = "MERGE_MESSAGE"
+  merge_commit_message        = "PR_TITLE"
+  squash_merge_commit_title   = "COMMIT_OR_PR_TITLE"
+  squash_merge_commit_message = "COMMIT_MESSAGES"
+  web_commit_signoff_required = false
+
+  security_and_analysis {
+    secret_scanning {
+      status = "enabled"
+    }
+    secret_scanning_push_protection {
+      status = "enabled"
+    }
+  }
+
+  archive_on_destroy = true
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "github_repository_pages" "site" {
+  repository = github_repository.site.name
+  build_type = "workflow"
+  cname      = var.zone_name
+}
+
+resource "github_repository_vulnerability_alerts" "site" {
+  repository = github_repository.site.name
+  enabled    = true
+}
+
+resource "github_repository_dependabot_security_updates" "site" {
+  repository = github_repository.site.name
+  enabled    = true
+}
+
+# main: pull requests only, merge commits only, through the merge queue, with CI passing.
+resource "github_repository_ruleset" "main" {
+  name        = "main"
+  repository  = github_repository.site.name
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["~DEFAULT_BRANCH"]
+      exclude = []
+    }
+  }
+
+  # Admins can merge a pull request without the checks in an emergency, but can't push directly.
+  bypass_actors {
+    actor_id    = 5 # the Repository admin role
+    actor_type  = "RepositoryRole"
+    bypass_mode = "pull_request"
+  }
+  # The submission App commits listing checks and photo moves straight to main.
+  bypass_actors {
+    actor_id    = var.submission_app.id
+    actor_type  = "Integration"
+    bypass_mode = "always"
+  }
+
+  rules {
+    deletion         = true
+    non_fast_forward = true
+
+    pull_request {
+      allowed_merge_methods             = [lower(var.merge_queue.merge_method)]
+      dismiss_stale_reviews_on_push     = false
+      require_code_owner_review         = false
+      require_last_push_approval        = false
+      required_approving_review_count   = 0
+      required_review_thread_resolution = false
+    }
+
+    required_status_checks {
+      strict_required_status_checks_policy = false
+      dynamic "required_check" {
+        for_each = var.required_checks
+        content {
+          context        = required_check.value
+          integration_id = 15368 # GitHub Actions
+        }
+      }
+    }
+
+    merge_queue {
+      merge_method                      = var.merge_queue.merge_method
+      grouping_strategy                 = var.merge_queue.grouping_strategy
+      max_entries_to_build              = var.merge_queue.max_entries_to_build
+      max_entries_to_merge              = var.merge_queue.max_entries_to_merge
+      min_entries_to_merge              = var.merge_queue.min_entries_to_merge
+      min_entries_to_merge_wait_minutes = var.merge_queue.min_entries_to_merge_wait_minutes
+      check_response_timeout_minutes    = var.merge_queue.check_response_timeout_minutes
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Only the submission App may create submission/ branches.
+resource "github_repository_ruleset" "submission_branches" {
+  name        = "submission branches"
+  repository  = github_repository.site.name
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["refs/heads/submission/**"]
+      exclude = []
+    }
+  }
+
+  bypass_actors {
+    actor_id    = var.submission_app.id
+    actor_type  = "Integration"
+    bypass_mode = "always"
+  }
+
+  rules {
+    creation = true
+  }
+}
+
+# Environments holding secrets: only jobs on main can use them, and admins can't bypass that.
+resource "github_repository_environment" "secrets" {
+  for_each = var.secret_environments
+
+  repository        = github_repository.site.name
+  environment       = each.key
+  can_admins_bypass = false
+
+  deployment_branch_policy {
+    protected_branches     = false
+    custom_branch_policies = true
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "github_repository_environment_deployment_policy" "secrets_main" {
+  for_each = var.secret_environments
+
+  repository     = github_repository.site.name
+  environment    = github_repository_environment.secrets[each.key].environment
+  branch_pattern = "main"
+}
+
+# Repository variables the workflows read (not secret). AI_ENABLED is left out: it's the kill switch.
+locals {
+  actions_variables = {
+    CLOUDFLARE_ACCOUNT_ID = var.cloudflare_account_id
+    SUBMIT_APP_ID         = tostring(var.submission_app.id)
+    SUBMIT_APP_CLIENT_ID  = var.submission_app.client_id
+    PHOTOS_URL            = "https://${local.photos_host}"
+  }
+}
+
+resource "github_actions_variable" "repo" {
+  for_each = local.actions_variables
+
+  repository    = github_repository.site.name
+  variable_name = each.key
+  value         = each.value
+}
+
+resource "github_issue_label" "submission" {
+  repository = github_repository.site.name
+  name       = "submission"
+  color      = "ededed"
+}

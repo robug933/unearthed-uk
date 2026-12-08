@@ -30,6 +30,8 @@
     "images:placeholders": "tsx scripts/placeholders.ts",
     "og:image": "tsx scripts/make-og.ts",
     "serve": "tsx scripts/serve.ts",
+    "infra": "bash infra/tofu.sh",
+    "infra:bootstrap": "bash infra/bootstrap.sh",
     "forms": "tsx scripts/make-issue-forms.ts",
     "worker:data": "tsx scripts/worker-data.ts",
     "worker:dev": "npm run worker:data && wrangler dev --config worker/wrangler.jsonc",

@@ -1,0 +1,120 @@
+# Everything that names or tunes something. Values are in terraform.tfvars; the Cloudflare account
+# ID comes from the environment (TF_VAR_cloudflare_account_id, from the repository variable).
+
+# --- Where things are ---------------------------------------------------------------------------
+
+variable "cloudflare_account_id" {
+  description = "The Cloudflare account ID (the repository variable CLOUDFLARE_ACCOUNT_ID)."
+  type        = string
+}
+
+variable "state_bucket" {
+  description = "The R2 bucket holding OpenTofu's state (made by bootstrap.sh)."
+  type        = string
+}
+
+variable "state_key" {
+  description = "The state file's path in the bucket."
+  type        = string
+}
+
+variable "github_owner" {
+  description = "The GitHub organisation."
+  type        = string
+}
+
+variable "github_repo" {
+  description = "The repository's name."
+  type        = string
+}
+
+variable "zone_name" {
+  description = "The site's domain, a Cloudflare zone, served by GitHub Pages."
+  type        = string
+}
+
+variable "photos_subdomain" {
+  description = "The subdomain serving the public photos bucket."
+  type        = string
+}
+
+variable "public_photos_bucket" {
+  description = "The public R2 bucket of full-size photos (made by wrangler deploy)."
+  type        = string
+}
+
+# --- The submission App -------------------------------------------------------------------------
+
+variable "submission_app" {
+  description = "The GitHub App that opens submission pull requests and commits checks and photo moves to main."
+  type = object({
+    id        = number
+    client_id = string
+  })
+}
+
+# --- GitHub rules -------------------------------------------------------------------------------
+
+variable "required_checks" {
+  description = "CI jobs that must pass before a pull request merges into main."
+  type        = list(string)
+}
+
+variable "merge_queue" {
+  description = "The merge queue on main."
+  type = object({
+    merge_method                      = string
+    grouping_strategy                 = string
+    max_entries_to_build              = number
+    max_entries_to_merge              = number
+    min_entries_to_merge              = number
+    min_entries_to_merge_wait_minutes = number
+    check_response_timeout_minutes    = number
+  })
+}
+
+variable "secret_environments" {
+  description = "GitHub environments holding secrets: only jobs on main may use them, with no admin bypass."
+  type        = set(string)
+}
+
+# --- The site at Cloudflare ---------------------------------------------------------------------
+
+variable "security_headers" {
+  description = "Response headers set on the site and the photos domain."
+  type        = map(string)
+}
+
+variable "site_edge_cache_seconds" {
+  description = "How long Cloudflare caches the site's pages."
+  type        = number
+}
+
+# --- The AI Gateway -----------------------------------------------------------------------------
+
+variable "ai_gateway" {
+  description = "The AI Gateway in front of Workers AI (its name is AI_GATEWAY in worker/wrangler.jsonc)."
+  type = object({
+    id                   = string
+    cache_seconds        = number
+    requests_per_hour    = number
+    daily_budget_dollars = number
+  })
+}
+
+# --- Adopting what already exists ---------------------------------------------------------------
+
+variable "adopt" {
+  description = <<-EOT
+    Import resources made before OpenTofu managed them (imports.tf). A new environment leaves this
+    out and everything is created. GitHub has no lookup for rulesets, so their IDs are listed.
+  EOT
+  type = object({
+    enabled                        = bool
+    main_ruleset_id                = optional(number)
+    submission_branches_ruleset_id = optional(number)
+    # environment name → the ID of its "main" deployment branch policy
+    deployment_policy_ids = optional(map(number), {})
+  })
+  default = { enabled = false }
+}
