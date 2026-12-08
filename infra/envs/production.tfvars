@@ -25,11 +25,24 @@ submission_app = {
   slug      = "unearthed-report"
 }
 
-# Who looks after the repository. .github/CODEOWNERS asks the maintainers to review everything.
+# Who looks after the repository. .github/CODEOWNERS asks the maintainers to review everything,
+# the submission reviewers to review evidence (listings, products, reports, sellers), and the
+# response reviewers to review sellers' responses and corrections.
+# Code owners need write access, so the reviewer teams have push: rulesets still protect main.
 teams = {
   maintainers = {
     description           = "Look after Unearthed: review and merge pull requests, run the infrastructure"
     repository_permission = "admin"
+    maintainers           = ["rossbuggins"]
+  }
+  submission-reviewers = {
+    description           = "Review evidence submissions: listings, products, reports and sellers"
+    repository_permission = "push"
+    maintainers           = ["rossbuggins"]
+  }
+  response-reviewers = {
+    description           = "Review sellers' responses and corrections"
+    repository_permission = "push"
     maintainers           = ["rossbuggins"]
   }
 }

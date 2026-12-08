@@ -265,8 +265,10 @@ each pass alone but break together never reach `main`.
   merge queue once CI passes. The *Pull request scope* check keeps every pull request the App opens
   to evidence data, whatever its branch, and runs the checker from `main`, so a pull request can't
   change it to let itself through.
-- **Who reviews:** `.github/CODEOWNERS` asks the `maintainers` team (defined in `infra/`) to
-  review everything. Repository admins can bypass the rules only when merging a pull request, not
+- **Who reviews:** `.github/CODEOWNERS` asks the `submission-reviewers` team to review evidence
+  (`data/listings/`, `data/products/`, `data/reports/`, `data/sellers/`), the
+  `response-reviewers` team to review sellers' responses and corrections (`data/responses/`,
+  `data/corrections.yaml`), and the `maintainers` team everything else. Both teams are defined in `infra/`. Repository admins can bypass the rules only when merging a pull request, not
   by pushing directly.
 - **Who must approve (the "Review rules" check):** posted by the submission App, so no workflow
   can fake it (`worker/src/review-rules.ts`).

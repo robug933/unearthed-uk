@@ -6,6 +6,17 @@
 
 *                               @unearthed-report/maintainers
 
+# Evidence: submissions and the records they add. Reviewed by the submission reviewers (also in
+# infra/).
+/data/listings/                 @unearthed-report/submission-reviewers
+/data/products/                 @unearthed-report/submission-reviewers
+/data/reports/                  @unearthed-report/submission-reviewers
+/data/sellers/                  @unearthed-report/submission-reviewers
+
+# Sellers' responses and corrections. Reviewed by the response reviewers (also in infra/).
+/data/responses/                @unearthed-report/response-reviewers
+/data/corrections.yaml          @unearthed-report/response-reviewers
+
 # Who may change the rules, the workflows and the infrastructure: keep these with the maintainers
 # even if other teams later own parts of the data or the site.
 /.github/                       @unearthed-report/maintainers
