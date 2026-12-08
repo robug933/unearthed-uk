@@ -7,7 +7,6 @@ the site itself, under [src/pages/](../src/pages/).
 |---|---|
 | [README.md](../README.md) | what Unearthed is, commands, and how the parts fit together |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | sending evidence, the data format, branches and pull requests, who reviews what |
-| [PLAN.md](../PLAN.md) | the plan and the decisions behind it |
 | [worker/README.md](../worker/README.md) | the API Worker: every endpoint, and its one-time setup |
 | [infra/README.md](../infra/README.md) | Cloudflare and GitHub settings as code, and the bootstrap |
 | [apps/](apps/README.md) | the two GitHub Apps: what each does, its permissions and its keys |
