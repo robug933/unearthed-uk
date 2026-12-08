@@ -117,6 +117,9 @@ resource "github_repository_ruleset" "main" {
   rules {
     deletion         = true
     non_fast_forward = true
+    # Every commit that lands on main is signed: people's with their own keys, merge commits and the
+    # App's (createCommitOnBranch, the contents API) by GitHub. docs/apps/submission-app.md.
+    required_signatures = true
 
     pull_request {
       allowed_merge_methods             = [lower(var.merge_queue.merge_method)]

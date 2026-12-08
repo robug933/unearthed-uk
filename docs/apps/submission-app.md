@@ -16,7 +16,7 @@ the daily listing checks, photo moves, the `/verify` command and the "Review rul
 | What | Where | How it uses the App |
 |---|---|---|
 | **Sign in with GitHub** on the website | [worker/src/index.ts](../../worker/src/index.ts) (`/auth/*`) | OAuth as the App. The user's token is used once, to read who they are, then thrown away. |
-| **Website submissions** | [worker/src/jobs.ts](../../worker/src/jobs.ts), [submission.ts](../../worker/src/submission.ts) | Creates a `submission/<id>` branch, commits the report authored as the person, opens the pull request. Opens a "Web submission … failed" issue if it gives up. |
+| **Website submissions** | [worker/src/jobs.ts](../../worker/src/jobs.ts), [submission.ts](../../worker/src/submission.ts) | Creates a `submission/<id>` branch, commits the report with the person as co-author, opens the pull request. Opens a "Web submission … failed" issue if it gives up. |
 | **Submission progress** | [worker/src/tracking.ts](../../worker/src/tracking.ts) | Reads the pull requests' state hourly, and lists a person's own pull requests. |
 | **Daily listing checks** | [worker/src/checks.ts](../../worker/src/checks.ts) | Opens a `checks/<date>` pull request and switches on auto-merge, so it merges itself once CI passes. Opens an issue if it can't read listing pages. |
 | **Photo moves** | [.github/workflows/photos.yml](../../.github/workflows/photos.yml) | After a merge, replaces full-size photos in git with previews, on a `photos/<run>` pull request that merges itself. |
@@ -49,6 +49,7 @@ A permission the App hasn't been granted only breaks the job that asks for it.
 
 Enforced by rulesets in [infra/github.tf](../../infra/github.tf), not by trust:
 - **It can't push to `main`.** It isn't on the main ruleset's bypass list, so its changes go through pull requests and the merge queue like everyone else's.
+- **Its commits are signed by GitHub.** It commits through the API (`createCommitOnBranch`, or the contents API for `/verify`), never with `git push`, because `main` requires signed commits.
 - **Its pull requests may only change evidence data.** *Pull request scope* fails any App pull request that touches code ([scripts/lib/pr-scope.ts](../../scripts/lib/pr-scope.ts)).
 - **Only it may create `submission/`, `checks/` and `photos/` branches** (the "App branches" ruleset). Only it, maintainers and admins may push to `checks/` and `photos/` (the "who pushes" ruleset).
 - **It can't change the repository's settings.** That's the [infra App](infra-app.md).

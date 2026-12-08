@@ -25,7 +25,7 @@
  * review rules (review-rules.ts).
  *
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
- * opened by the GitHub App, with the commit authored as the user so they're credited.
+ * opened by the GitHub App, with the user as co-author of its commit so they're credited.
  */
 import { checkOpenPullRequests, reviewRulesRequest, reviewToken } from './review-rules.ts';
 import { lookUpListing } from '../../scripts/lib/marketplaces/index.ts';

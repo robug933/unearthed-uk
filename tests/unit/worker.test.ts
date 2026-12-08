@@ -19,6 +19,14 @@ import type { SubmissionMessage } from '../../worker/src/env.ts';
 import { fakeAi, fixtureWithOverlay, memoryKv } from './helpers.ts';
 import { resetAiMemo } from '../../worker/src/ai.ts';
 
+type Call = { method: string; path: string; body?: Record<string, unknown> };
+/** The commit a fake GitHub was asked to make (createCommitOnBranch), with its files decoded. */
+function commitMade(calls: Call[]) {
+  const input = (calls.find((c) => c.path === '/graphql' && String(c.body?.query).includes('createCommitOnBranch'))!.body!.variables as { input: Record<string, any> }).input;
+  const files = (input.fileChanges.additions as { path: string; contents: string }[]).map((a) => ({ path: a.path, content: Buffer.from(a.contents, 'base64').toString('utf8') }));
+  return { input, files, message: `${input.message.headline}\n\n${input.message.body}` };
+}
+
 const FIXTURE = path.resolve('tests/fixtures/valid');
 const user = { id: 42, login: 'octo', name: 'Octo Cat' };
 const fixtureRepo = (dir: string): RepoReader => ({
@@ -379,11 +387,8 @@ describe('worker HTTP handler', () => {
         return file === undefined ? ok({ message: 'Not Found' }, 404) : ok({ content: Buffer.from(file).toString('base64'), encoding: 'base64' });
       }
       if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'base' } });
-      if (u.pathname.endsWith('/git/commits/base')) return ok({ tree: { sha: 'tree0' } });
-      if (u.pathname.endsWith('/git/blobs')) return ok({ sha: 'blob1' });
-      if (u.pathname.endsWith('/git/trees')) return ok({ sha: 'tree1' });
-      if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
       if (u.pathname.endsWith('/git/refs')) return ok({});
+      if (u.pathname === '/graphql') return ok(String(body?.query).includes('createCommitOnBranch') ? { data: { createCommitOnBranch: { commit: { oid: 'c1' } } } } : { data: {} });
       if (u.pathname.endsWith('/pulls') && method === 'GET') return ok([]);
       if (u.pathname.endsWith('/pulls')) return ok({ html_url: 'https://github.com/unearthed-uk/unearthed/pull/9', number: 9 });
       if (u.pathname.endsWith('/pulls/9')) return ok({ state: gh.prState, merged_at: gh.merged ? '2026-12-08T00:00:00Z' : null });
@@ -467,9 +472,12 @@ describe('worker HTTP handler', () => {
     expect((await h.call('GET', '/api/submissions', undefined, {})).body.submissions.map((s: { id: string }) => s.id)).toEqual([id]);
 
     expect(await h.drain()).toEqual([]);
-    const commit = h.calls.find((c) => c.path.endsWith('/git/commits') && c.method === 'POST')!;
-    expect(commit.body!.author).toMatchObject({ name: 'Octo Cat', email: '42+octo@users.noreply.github.com' });
-    const tree = h.calls.find((c) => c.path.endsWith('/git/trees'))!.body!.tree as { path: string; content?: string }[];
+    // The App's commit, so GitHub signs it; the submitter is credited as co-author.
+    const commit = commitMade(h.calls);
+    expect(commit.message).toContain('Co-authored-by: Octo Cat <42+octo@users.noreply.github.com>');
+    expect(commit.input).toMatchObject({ branch: { branchName: `submission/${id}` }, expectedHeadOid: 'base' });
+    expect(commit.input.author).toBeUndefined();
+    const tree = commit.files;
     expect(tree.map((t) => t.path)).toContain(`data/reports/${id.slice(0, 4)}/${id}/photos/01-plug-the-plug.jpg`);
     expect(tree.find((t) => t.path.endsWith('report.md'))!.content).toContain(`sha256: ${sha}`);
     const pr = h.calls.find((c) => c.path.endsWith('/pulls') && c.method === 'POST')!;
@@ -600,7 +608,7 @@ describe('worker HTTP handler', () => {
       eans: [],
       titles: ['Acme Web Lamp WL1 @someone see #1'],
     };
-    const treeOf = (h: Awaited<ReturnType<typeof harness>>) => (h.calls.find((c) => c.path.endsWith('/git/trees'))!.body!.tree as { path: string; content?: string }[]);
+    const treeOf = (h: Awaited<ReturnType<typeof harness>>) => commitMade(h.calls).files;
     const prBody = (h: Awaited<ReturnType<typeof harness>>) => String(h.calls.find((c) => c.path.endsWith('/pulls') && c.method === 'POST')!.body!.body);
 
     it('adds a new listing to a product the submitter picked', async () => {
@@ -1295,14 +1303,11 @@ describe('daily listing checks', () => {
         return files[p] ? ok({ content: Buffer.from(files[p]).toString('base64'), encoding: 'base64' }) : ok({}, 404);
       }
       if (u.pathname.endsWith('/compare/start...moved')) return ok({ files: [{ filename: 'data/listings/amazon-uk/B0AAAAAAA3.yaml' }] });
-      if (u.pathname.endsWith('/git/commits/moved')) return ok({ tree: { sha: 't0' } });
-      if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
-      if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
       if (u.pathname.endsWith('/pulls') && method === 'GET') return ok(openPulls);
       if (u.pathname.endsWith('/git/refs') && method === 'POST') return ok({});
       if (u.pathname.endsWith('/pulls') && method === 'POST') return ok({ html_url: 'https://github.com/x/y/pull/7', number: 7, node_id: 'PR_7' });
       if (u.pathname.endsWith('/issues/7/labels')) return ok([]);
-      if (u.pathname === '/graphql') return ok({ data: {} });
+      if (u.pathname === '/graphql') return ok(String(body?.query).includes('createCommitOnBranch') ? { data: { createCommitOnBranch: { commit: { oid: 'c1' } } } } : { data: {} });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
     });
     const points: { blobs?: string[]; doubles?: number[]; indexes?: string[] }[] = [];
@@ -1331,7 +1336,7 @@ describe('daily listing checks', () => {
     });
     expect(run.pr).toEqual({ url: 'https://github.com/x/y/pull/7', number: 7, sha: 'c1' });
     expect(run.skipped).toEqual(['data/listings/amazon-uk/B0AAAAAAA3.yaml']);
-    const tree = calls.find((c) => c.path.endsWith('/git/trees') && c.method === 'POST')!.body!.tree as { path: string; content: string }[];
+    const tree = commitMade(calls).files;
     expect(tree.map((t) => t.path)).toEqual(['data/listings/amazon-uk/B0AAAAAAA1.yaml']);
     expect(parseYaml(tree[0]!.content).checks.at(-1)).toEqual({
       date: '2026-12-10',
@@ -1340,14 +1345,16 @@ describe('daily listing checks', () => {
       archive_url: 'https://web.archive.org/web/20261210000000/x',
       by: 'unearthed-checker',
     });
-    const message = String(calls.find((c) => c.path.endsWith('/git/commits') && c.method === 'POST')!.body!.message);
+    const message = commitMade(calls).message;
     expect(message).toContain('amazon-uk/B0AAAAAAA1: live £12.50 (changed), archived');
     expect(message).not.toContain('B0AAAAAAA3');
     // On its own branch, never main itself; then auto-merge through the queue.
-    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/git/refs'))!.body).toEqual({ ref: 'refs/heads/checks/2026-12-10-start', sha: 'c1' });
+    // The branch starts at main, then gets one commit GitHub signs.
+    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/git/refs'))!.body).toEqual({ ref: 'refs/heads/checks/2026-12-10-start', sha: 'moved' });
+    expect(commitMade(calls).input).toMatchObject({ branch: { branchName: 'checks/2026-12-10-start' }, expectedHeadOid: 'moved' });
     expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
     expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/pulls'))!.body).toMatchObject({ head: 'checks/2026-12-10-start', base: 'main', title: 'Listing checks 2026-12-10: 1 updated' });
-    expect(calls.find((c) => c.path === '/graphql')!.body).toMatchObject({ variables: { id: 'PR_7' } });
+    expect(calls.find((c) => c.path === '/graphql' && String(c.body?.query).includes('AutoMerge'))!.body).toMatchObject({ variables: { id: 'PR_7' } });
   });
 
   it('waits while the last pull request is still open', async () => {
@@ -1387,14 +1394,11 @@ describe('daily listing check alerts', () => {
       if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'start' } });
       if (u.pathname.includes('/git/trees/start')) return ok({ truncated: false, tree: Object.keys(files).map((path) => ({ path, type: 'blob' })) });
       if (u.pathname.includes('/contents/')) return ok({ content: Buffer.from(files[decodeURIComponent(u.pathname.split('/contents/')[1]!)]!).toString('base64') });
-      if (u.pathname.endsWith('/git/commits/start')) return ok({ tree: { sha: 't0' } });
-      if (u.pathname.endsWith('/git/trees')) return ok({ sha: 't1' });
-      if (u.pathname.endsWith('/git/commits')) return ok({ sha: 'c1' });
       if (u.pathname.endsWith('/pulls') && method === 'GET') return ok([]);
       if (u.pathname.endsWith('/git/refs') && method === 'POST') return ok({});
       if (u.pathname.endsWith('/pulls') && method === 'POST') return ok({ html_url: 'https://github.com/x/y/pull/7', number: 7, node_id: 'PR_7' });
       if (u.pathname.endsWith('/issues/7/labels')) return ok([]);
-      if (u.pathname === '/graphql') return ok({ data: {} });
+      if (u.pathname === '/graphql') return ok(String(body?.query).includes('createCommitOnBranch') ? { data: { createCommitOnBranch: { commit: { oid: 'c1' } } } } : { data: {} });
       if (u.pathname.endsWith('/issues') && method === 'GET') return ok(openIssues);
       if (u.pathname.endsWith('/issues') && method === 'POST') return ok({ html_url: 'https://github.com/x/y/issues/1' });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
@@ -1420,5 +1424,33 @@ describe('daily listing check alerts', () => {
     expect((await run(blocked)).map((i) => i.title)).toEqual(['The daily listing check can’t read listing pages']);
     expect(await run(blocked, [{ title: 'The daily listing check can’t read listing pages', html_url: 'x' }])).toEqual([]);
     expect(await run({ ...blocked, B0AAAAAAA4: { status: 200, html: '<span id="productTitle">Lamp</span>' } })).toEqual([]);
+  });
+});
+
+describe('commits', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are made by createCommitOnBranch (so GitHub signs them), resetting a branch left by a failed attempt', async () => {
+    const { commitOnNewBranch } = await import('../../worker/src/github.ts');
+    const calls: Call[] = [];
+    let graphql: unknown = { data: { createCommitOnBranch: { commit: { oid: 'c9' } } } };
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const u = new URL(input);
+      const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method: init.method ?? 'GET', path: u.pathname, ...(body && { body }) });
+      if (u.pathname.endsWith('/git/refs')) return new Response(JSON.stringify({ message: 'Reference already exists' }), { status: 422 });
+      if (u.pathname.includes('/git/refs/heads/')) return new Response('{}');
+      return new Response(JSON.stringify(graphql));
+    });
+    const sha = await commitOnNewBranch('t', 'o/r', 'photos/1', 'base', 'Title\n\nBody line', [{ path: 'a.txt', content: 'hi' }, { path: 'b.jpg', content: new Uint8Array([255, 216]) }], ['old.jpg']);
+    expect(sha).toBe('c9');
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ sha: 'base', force: true });
+    const { input, files } = commitMade(calls);
+    expect(input).toMatchObject({ expectedHeadOid: 'base', message: { headline: 'Title', body: 'Body line' }, fileChanges: { deletions: [{ path: 'old.jpg' }] } });
+    expect(files[0]).toEqual({ path: 'a.txt', content: 'hi' });
+    expect(input.fileChanges.additions[1].contents).toBe('/9g=');
+
+    graphql = { errors: [{ message: 'Expected branch to point to "base"' }] };
+    await expect(commitOnNewBranch('t', 'o/r', 'photos/1', 'base', 'T', [{ path: 'a', content: 'x' }])).rejects.toThrow(/Expected branch to point/);
   });
 });

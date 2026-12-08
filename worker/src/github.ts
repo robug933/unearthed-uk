@@ -161,10 +161,54 @@ export interface PullRequestInput {
   branch: string;
   files: NewFile[];
   message: string;
-  author: { name: string; email: string };
+  /** Credited with a Co-authored-by line: the commit itself is the App's, so GitHub signs it. */
+  coAuthor: { name: string; email: string };
   title: string;
   body: string;
   labels?: string[];
+}
+
+/**
+ * Point `branch` at `baseSha` (creating it, or resetting one left by an earlier failed attempt),
+ * then make one commit on it with GraphQL's createCommitOnBranch. GitHub signs commits made that
+ * way, so they pass the "signed commits" rule on main; commits made through the REST Git API with
+ * an author of our choosing, or pushed with git, wouldn't be. Returns the commit's SHA.
+ */
+export async function commitOnNewBranch(
+  token: string,
+  repo: string,
+  branch: string,
+  baseSha: string,
+  message: string,
+  additions: NewFile[],
+  deletions: string[] = [],
+): Promise<string> {
+  const r = `/repos/${repo}`;
+  try {
+    await gh(token, 'POST', `${r}/git/refs`, { ref: `refs/heads/${branch}`, sha: baseSha });
+  } catch (e) {
+    if (!(e instanceof GitHubError && e.status === 422)) throw e;
+    // Left over from an earlier attempt that failed before the pull request was opened.
+    await gh(token, 'PATCH', `${r}/git/refs/heads/${branch}`, { sha: baseSha, force: true });
+  }
+  const [headline, ...rest] = message.split('\n');
+  const res = await gh<{ data?: { createCommitOnBranch?: { commit: { oid: string } } }; errors?: { message: string }[] }>(token, 'POST', '/graphql', {
+    query: 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }',
+    variables: {
+      input: {
+        branch: { repositoryNameWithOwner: repo, branchName: branch },
+        expectedHeadOid: baseSha,
+        message: { headline, body: rest.join('\n').replace(/^\n+/, '') },
+        fileChanges: {
+          additions: additions.map((a) => ({ path: a.path, contents: typeof a.content === 'string' ? bytesToBase64(new TextEncoder().encode(a.content)) : bytesToBase64(a.content) })),
+          deletions: deletions.map((path) => ({ path })),
+        },
+      },
+    },
+  });
+  const oid = res?.data?.createCommitOnBranch?.commit.oid;
+  if (!oid) throw new Error(`createCommitOnBranch on ${branch}: ${res?.errors?.map((e) => e.message).join('; ') ?? 'no commit'}`);
+  return oid;
 }
 
 /** An existing pull request from this branch (open or not). */
@@ -184,29 +228,8 @@ export async function openPullRequest(token: string, p: PullRequestInput): Promi
   const existing = await findPullRequest(token, p.repo, p.branch);
   if (existing) return existing;
   const baseRef = await gh<{ object: { sha: string } }>(token, 'GET', `${r}/git/ref/heads/${encodeURIComponent(p.base)}`);
-  const baseCommit = await gh<{ tree: { sha: string } }>(token, 'GET', `${r}/git/commits/${baseRef.object.sha}`);
-  const tree = [];
-  for (const f of p.files) {
-    if (typeof f.content === 'string') tree.push({ path: f.path, mode: '100644', type: 'blob', content: f.content });
-    else {
-      const blob = await gh<{ sha: string }>(token, 'POST', `${r}/git/blobs`, { content: bytesToBase64(f.content), encoding: 'base64' });
-      tree.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
-    }
-  }
-  const newTree = await gh<{ sha: string }>(token, 'POST', `${r}/git/trees`, { base_tree: baseCommit.tree.sha, tree });
-  const commit = await gh<{ sha: string }>(token, 'POST', `${r}/git/commits`, {
-    message: p.message,
-    tree: newTree.sha,
-    parents: [baseRef.object.sha],
-    author: { ...p.author, date: new Date().toISOString() },
-  });
-  try {
-    await gh(token, 'POST', `${r}/git/refs`, { ref: `refs/heads/${p.branch}`, sha: commit.sha });
-  } catch (e) {
-    if (!(e instanceof GitHubError && e.status === 422)) throw e;
-    // Left over from an earlier attempt that failed before the pull request was opened.
-    await gh(token, 'PATCH', `${r}/git/refs/heads/${p.branch}`, { sha: commit.sha, force: true });
-  }
+  const message = `${p.message.trimEnd()}\n\nCo-authored-by: ${p.coAuthor.name.replace(/[<>\n]/g, '')} <${p.coAuthor.email}>`;
+  await commitOnNewBranch(token, p.repo, p.branch, baseRef.object.sha, message, p.files);
   let pr: { url: string; number: number };
   try {
     const made = await gh<{ html_url: string; number: number }>(token, 'POST', `${r}/pulls`, { title: p.title, head: p.branch, base: p.base, body: p.body });
@@ -280,20 +303,8 @@ export async function proposeChanges(
     files = files.filter((f) => !touched.has(f.path));
   }
   if (!files.length) return { pr: null, skipped };
-  const baseCommit = await gh<{ tree: { sha: string } }>(token, 'GET', `${r}/git/commits/${head.object.sha}`);
-  const tree = await gh<{ sha: string }>(token, 'POST', `${r}/git/trees`, {
-    base_tree: baseCommit.tree.sha,
-    tree: files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })),
-  });
   const message = p.message(files);
-  const commit = await gh<{ sha: string }>(token, 'POST', `${r}/git/commits`, { message, tree: tree.sha, parents: [head.object.sha] });
-  try {
-    await gh(token, 'POST', `${r}/git/refs`, { ref: `refs/heads/${p.branch}`, sha: commit.sha });
-  } catch (e) {
-    if (!(e instanceof GitHubError && e.status === 422)) throw e;
-    // Left over from an earlier attempt that failed before the pull request was opened.
-    await gh(token, 'PATCH', `${r}/git/refs/heads/${p.branch}`, { sha: commit.sha, force: true });
-  }
+  const sha = await commitOnNewBranch(token, p.repo, p.branch, head.object.sha, message, files);
   const made = await gh<{ html_url: string; number: number; node_id: string }>(token, 'POST', `${r}/pulls`, {
     title: p.title(files),
     head: p.branch,
@@ -302,7 +313,7 @@ export async function proposeChanges(
   });
   if (p.labels?.length) await gh(token, 'POST', `${r}/issues/${made.number}/labels`, { labels: p.labels }).catch(() => undefined);
   await enableAutoMerge(token, made.node_id).catch((e) => console.warn(`couldn't switch on auto-merge for #${made.number}; it waits for a maintainer:`, e));
-  return { pr: { url: made.html_url, number: made.number, sha: commit.sha }, skipped };
+  return { pr: { url: made.html_url, number: made.number, sha }, skipped };
 }
 
 /** Merge the pull request once its checks pass (with a merge queue: join the queue then). */
