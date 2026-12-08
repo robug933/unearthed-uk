@@ -2,6 +2,7 @@
  * Smoke tests. Run against a build of the test fixture (tests/fixtures/valid), so the content
  * is known. They check pages render, links work under the base path, and the JS bits behave.
  */
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { apiSchemas, type ApiName } from '../../src/lib/api.ts';
 
@@ -146,4 +147,38 @@ test.describe('machine-readable outputs', () => {
     expect(rss).toContain('<rss');
     expect(rss).toContain('Black metal desk lamp');
   });
+});
+
+test('checks whether a listing is already on Unearthed, and links to it', async ({ page }) => {
+  const errors = trackErrors(page);
+  // Built with a submission API, the check also asks it about evidence waiting to be checked.
+  await page.route('**/api/submissions', (r) => r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { submissions: [] } }));
+  await page.goto('guides/check-your-product/');
+  const check = page.getByRole('region', { name: 'Is it already on Unearthed?' });
+  const link = check.getByLabel('Listing link');
+  const result = check.getByRole('status');
+
+  await link.fill('https://www.amazon.co.uk/Examplux-Desk-Lamp/dp/B0TEST0001/ref=sr_1_1?keywords=lamp');
+  await check.getByRole('button', { name: 'Check' }).click();
+  await expect(result).toContainText('Yes, it’s on Unearthed.');
+  await expect(result).toContainText('Amazon UK ASIN B0TEST0001');
+  await expect(result.getByRole('link', { name: 'Add your evidence' })).toBeVisible();
+  const axe = await new AxeBuilder({ page }).include('[data-already-reported]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+
+  await link.fill('https://www.ebay.co.uk/itm/999999999999');
+  await link.press('Enter');
+  await expect(result).toContainText('Not on Unearthed yet.');
+  await expect(result.getByRole('link', { name: 'search by its name or model code' })).toHaveAttribute('href', /search\/$/);
+
+  await link.fill('https://shop.example.com/lamp');
+  await link.press('Enter');
+  await expect(result).toContainText('We don’t cover shop.example.com yet');
+
+  await link.fill('www.amazon.co.uk/dp/B0TEST0001');
+  await link.press('Enter');
+  await result.getByRole('link', { name: 'See the evidence' }).click();
+  await expect(page).toHaveURL(/products\/example-metal-desk-lamp\/#listing-amazon-uk-B0TEST0001$/);
+  await expect(page.locator('#listing-amazon-uk-B0TEST0001')).toBeInViewport();
+  expect(errors).toEqual([]);
 });

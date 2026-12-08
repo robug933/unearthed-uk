@@ -324,6 +324,18 @@ test('warns when you already have a submission in progress for the listing', asy
   await expect(page.getByRole('link', { name: 'its pull request' })).toHaveAttribute('href', 'https://github.com/example/unearthed/pull/9');
 });
 
+test('the listing check mentions evidence for it that’s waiting to be checked', async ({ page }) => {
+  await stubApi(page);
+  await page.goto('guides/submit/');
+  const check = page.getByRole('region', { name: 'Is it already on Unearthed?' });
+  await check.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await check.getByRole('button', { name: 'Check' }).click();
+  const result = check.getByRole('status');
+  await expect(result).toContainText('Not on Unearthed yet.');
+  await expect(result).toContainText('waiting to be checked');
+  await expect(result.getByRole('link', { name: 'submission 2026-12-07-zz99' })).toHaveAttribute('href', /submissions\/#2026-12-07-zz99$/);
+});
+
 test('lists submissions in progress, highlighting one linked by reference', async ({ page }) => {
   await stubApi(page);
   await page.goto('submissions/#2026-12-07-ab12');
