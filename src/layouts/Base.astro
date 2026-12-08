@@ -24,7 +24,7 @@ const {
   wide = false,
 } = Astro.props;
 
-const fullTitle = title === 'Unearthed' ? 'Unearthed: dangerous electricals sold online in the UK' : `${title} · Unearthed`;
+const fullTitle = title === 'Unearthed' ? 'Unearthed: reportedly dangerous electricals sold online in the UK' : `${title} · Unearthed`;
 // Astro.url.pathname already includes the base path.
 const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://unearthed.org.uk').href;
 const ogImage = /^https?:/.test(image) ? image : absoluteUrl(image);
@@ -126,7 +126,7 @@ const current = Astro.url.pathname;
             <span class="display text-lg font-bold">Unearthed</span>
           </a>
           <p class="mt-3 text-muted">
-            An independent, volunteer-run record of dangerous electricals sold to UK buyers online. Every finding links to the photos that prove it.
+            An independent, volunteer-run record of reportedly dangerous electricals sold to UK buyers online. Every finding links to photos taken by the person who reported it.
           </p>
         </div>
         <div>
@@ -161,6 +161,14 @@ const current = Astro.url.pathname;
             Data and photos: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Code: MIT.
           </p>
         </div>
+      </div>
+      <div class="mx-auto max-w-6xl px-4 pb-8 sm:px-6">
+        <p class="max-w-4xl text-xs text-muted" data-disclaimer>
+          Unearthed is run by volunteers. It isn’t a testing lab, a regulator or a source of expert electrical advice. Reports are buyers’ own accounts: a maintainer
+          looks over each report before it’s published, but we don’t test the products, verify who sent them, or confirm that every unit is the same.
+          Nothing here is legal or professional electrical advice. If you’re worried about a product, stop using it.
+          <a href={`${paths.about('legal')}#checks`}>What we check, and what we don’t</a>.
+        </p>
       </div>
       <div class="hazard-stripes h-1" aria-hidden="true"></div>
     </footer>

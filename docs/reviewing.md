@@ -37,7 +37,7 @@ Submissions arrive as pull requests from `unearthed-report[bot]`, on a `submissi
 6. **The listing, product and seller are right.** Search the site for the product before accepting a new one. The pull request lists possible matches.
 7. **Set the verification level.** Comment on the pull request:
    - `/verify`: **reviewed**. You've checked the evidence.
-   - `/verify corroborated <note>`: two or more independent buyers, or you reproduced it.
+   - `/verify corroborated <note>`: two or more independent buyers reported it. Maintainers don’t test products.
    - `/verify official <source>`: a recall, Trading Standards action, or removal citing safety.
 
    The App commits the level to the pull request, and CI runs again.

@@ -7,7 +7,7 @@ import HazardBadge from './HazardBadge.astro';
 import OnSaleCounter from './OnSaleCounter.astro';
 import DraftTag from './DraftTag.astro';
 import CheckedNotice from './CheckedNotice.astro';
-import { latestCheck } from '../lib/product-page';
+import { buyerCount, latestCheck } from '../lib/product-page';
 
 interface Props {
   product: ProductView;
@@ -20,6 +20,7 @@ const shown = p.hazards.slice(0, 3);
 const isDraft = p.draft || p.reports.some((r) => r.draft);
 const lastCheck = p.kind === 'checked' ? latestCheck(p) : undefined;
 const fixed = p.listings.filter((l) => l.fixedSince).length;
+const buyers = buyerCount(p);
 ---
 
 <article class="card group relative flex flex-col overflow-hidden transition-shadow hover:shadow-md">
@@ -66,6 +67,7 @@ const fixed = p.listings.filter((l) => l.fixedSince).length;
           </span>
         )
       }
+      {buyers > 1 && <p class="mt-1 text-xs font-semibold text-ink">Reported by {buyers} buyers</p>}
       {fixed > 0 && <p class="mt-1 text-xs font-bold text-ok">{fixed === 1 ? '1 listing' : `${fixed} listings`} since fixed</p>}
     </div>
   </div>

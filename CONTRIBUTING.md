@@ -22,7 +22,7 @@ good evidence looks like. The technical part is at the end.
 
 ## Evidence standard
 
-1. **Every finding (and every passed check) links to the photos that prove it.** Findings without photos are not
+1. **Every finding (and every passed check) links to the reporter’s own photos that back it up.** Findings without photos are not
    published; `npm run validate` enforces this.
 2. **Only your own photos**, of a product you bought, from the listing you name.
 3. **Facts, not conclusions.** Describe what you saw and measured.
@@ -212,7 +212,7 @@ The full guide, for the reviewer teams too, is [docs/reviewing.md](docs/reviewin
 - [ ] Listing/product/seller are right; search for an existing product before accepting a new one.
 - [ ] Set `verification`:
   - `reviewed`: evidence checked.
-  - `corroborated`: two or more independent buyers, or you reproduced it. Add a `verification_note`.
+  - `corroborated`: two or more independent buyers reported it. Add a `verification_note`.
   - `official`: recall, Trading Standards action, or removal citing safety. Add a `verification_note` with the source.
 
   Quickest: comment on the pull request. `/verify` sets `reviewed`; `/verify corroborated <note>` or

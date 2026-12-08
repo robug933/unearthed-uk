@@ -8,7 +8,7 @@
 
 - [ ] The photos are my own, of a product I bought from the listing named, and I license them and my account under CC BY 4.0.
 - [ ] Every check was done with the product **unplugged**. Nothing was dismantled beyond the plug and user-accessible covers.
-- [ ] Every finding lists the photos that prove it.
+- [ ] Every finding lists the photos that back it up.
 - [ ] Personal details (name, address, phone, email, full order numbers) are hidden in screenshots.
 - [ ] I ran `npm run images:normalise` on the photos, and `npm run validate` passes.
 - [ ] What I wrote is true to the best of my knowledge, and follows the style guide in CONTRIBUTING.md: facts, not accusations.

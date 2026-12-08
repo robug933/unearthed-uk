@@ -321,7 +321,7 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
     // Publish rules: only for reports that will appear on the site.
     if (isPublishable(r.data)) {
       r.data.findings.forEach((fd, i) => {
-        if (fd.photos.length === 0) add('error', f, `findings[${i}] ("${fd.hazard}") has no photos. Every published finding must link to the photos that prove it.`);
+        if (fd.photos.length === 0) add('error', f, `findings[${i}] ("${fd.hazard}") has no photos. Every published finding must link to the photos that back it up.`);
       });
       for (const p of r.data.photos) {
         if (p.file.startsWith('placeholder-')) add('error', f, `photos: "${p.file}" is a placeholder; replace it with a real photo before publishing`);

@@ -45,8 +45,8 @@ export const VERIFICATION_LABEL: Record<Verification, string> = {
 
 export const VERIFICATION_EXPLAINED: Record<Verification, string> = {
   pending: 'Not yet checked by a maintainer. Not published on the live site.',
-  reviewed: 'A maintainer checked the photos and the account before publishing.',
-  corroborated: 'Two or more independent buyers reported it, or a maintainer reproduced the finding.',
+  reviewed: 'A maintainer looked over the photos and the account before publishing.',
+  corroborated: 'Two or more independent buyers reported it.',
   official: 'Confirmed by a recall, Trading Standards action, or a removal citing safety.',
 };
 

@@ -51,6 +51,8 @@ test('product page shows the evidence and the on-sale counter', async ({ page })
 test('a product with several reports and listings groups them', async ({ page }) => {
   await page.goto('products/example-metal-desk-lamp/');
   await expect(page.getByText('3 reports from 3 buyers, 8 photos')).toBeVisible();
+  await expect(page.locator('[data-buyer-count]')).toHaveText(/3\s*buyers have reported it/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Buyers’ reports (3)' })).toBeVisible();
   await expect(page.getByRole('link', { name: '3 listings on 2 marketplaces, 2 still on sale' })).toBeVisible();
   // Two listings on Amazon UK, one on eBay UK.
   await expect(page.getByRole('heading', { level: 3, name: /^Amazon UK · 2 listings, 1 still on sale$/ })).toBeVisible();

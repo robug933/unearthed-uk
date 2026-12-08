@@ -37,4 +37,4 @@ body:
     id: archive_url
     attributes:
       label: Archived copy (optional)
-      description: Save the page at https://web.archive.org/save and paste the link. It proves what the page showed that day.
+      description: Save the page at https://web.archive.org/save and paste the link. It keeps a copy of what the page showed that day.

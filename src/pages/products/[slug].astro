@@ -20,7 +20,7 @@ import { checkTitle, type ProductView } from '../../lib/model';
 import { servePhoto } from '../../lib/images';
 import { absoluteUrl, paths, url } from '../../lib/links';
 import { listingAnchor } from '../../lib/already-reported';
-import { evidenceSummary, groupFindings, groupListings, groupPassed, latestCheck, listingName, listingSummary } from '../../lib/product-page';
+import { buyerCount, evidenceSummary, groupFindings, groupListings, groupPassed, latestCheck, listingName, listingSummary } from '../../lib/product-page';
 import {
   CATEGORY_LABEL,
   formatDate,
@@ -56,7 +56,7 @@ const reports = p
     )
   : [];
 
-// Label each photo with the findings it proves (photo file names repeat across reports).
+// Label each photo with the findings it backs up (photo file names repeat across reports).
 const photoLabels = new Map<string, string[]>();
 for (const r of p?.reports ?? []) {
   for (const f of r.findings) {
@@ -172,6 +172,7 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
                   <OnSaleCounter
                     since={p.onSaleSince}
                     days={p.daysOnSaleSinceReported}
+                    buyers={buyerCount(p)}
                     lastConfirmedLive={p.listings.map((l) => l.metrics.lastConfirmedLive).filter(Boolean).sort().at(-1)}
                   />
                 ) : p.status === 'on-sale' ? (
@@ -466,7 +467,7 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
 
           <section aria-labelledby="reports" class="mt-14">
             <h2 id="reports" class="display text-2xl font-bold">
-              {p.reports.length === 1 ? 'The buyer’s report' : 'Buyers’ reports'}
+              {p.reports.length === 1 ? 'The buyer’s report' : `Buyers’ reports (${p.reports.length})`}
             </h2>
             <div class="mt-4 space-y-6">
               {reports.map(({ r, Content }) => (
