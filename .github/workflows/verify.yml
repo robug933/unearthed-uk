@@ -65,7 +65,7 @@ jobs:
           node-version: 24
           cache: npm
       - if: steps.auth.outputs.allowed == 'true'
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Set verification
         if: steps.auth.outputs.allowed == 'true'
         env:

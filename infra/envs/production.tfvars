@@ -47,7 +47,7 @@ teams = {
   }
 }
 
-required_checks = ["Validate data", "Test and build", "Pull request scope"]
+required_checks = ["Validate data", "Test and build", "Pull request scope", "Dependency review"]
 
 # "Review rules": who must approve what (CODEOWNERS), posted by the App. See worker/README.md
 # before switching it on.

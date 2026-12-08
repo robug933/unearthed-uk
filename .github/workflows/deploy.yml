@@ -106,7 +106,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       # Full-size photos (downloaded before the build) and the images Astro made from them last time,
       # so a build only fetches and resizes new photos. Restored after npm ci, which empties node_modules.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -181,7 +181,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Test the Worker and the code it shares
         run: npx vitest run tests/unit/worker.test.ts tests/unit/listing-page.test.ts tests/unit/listing-check.test.ts tests/unit/scaffold.test.ts tests/unit/marketplaces.test.ts
       # Queues and the bucket must exist before deploying a Worker bound to them. These fail

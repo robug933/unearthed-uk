@@ -44,7 +44,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Delete from R2
         env:
           SHA: ${{ inputs.sha256 }}
