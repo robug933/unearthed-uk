@@ -23,3 +23,9 @@ worker/.wrangler/
 
 # Full-size evidence photos downloaded from R2 (npm run photos:fetch)
 /.photos/
+
+# OpenTofu (infra/): providers and local plans; state lives in R2
+infra/.terraform/
+infra/*.tfplan
+infra/*.tfstate
+infra/*.tfstate.*

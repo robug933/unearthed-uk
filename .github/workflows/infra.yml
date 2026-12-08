@@ -1,0 +1,177 @@
+# Cloudflare and GitHub settings as code (infra/, OpenTofu).
+#
+# - Pull requests that touch infra/: format and validate (no credentials).
+# - Merged to main: plan, then apply. Anything that would delete or replace a resource stops the
+#   run; to go ahead, run this workflow by hand with "allow_destroy" ticked.
+# - Mondays: plan only, and fail if what's live no longer matches infra/ (someone changed it by
+#   hand). GitHub emails on a failed run.
+#
+# Needs the `infra` environment (main only) made by the bootstrap in infra/README.md.
+#
+# The repository is public, so the logs are too: the plan itself goes to the run summary as
+# resource names only, never the attribute values (IDs, record contents). Run it locally for
+# the detail. And because the submission App may commit to main directly, infra/ only runs if
+# its latest change came through a pull request merged by an admin.
+name: Infrastructure
+
+on:
+  pull_request:
+    paths: ['infra/**', '.github/workflows/infra.yml']
+  push:
+    branches: [main]
+    paths: ['infra/**', '.github/workflows/infra.yml']
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      allow_destroy:
+        description: Apply even if it deletes or replaces something
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+env:
+  TOFU_VERSION: 1.13.11
+  # Which envs/<name>.tfvars this repository applies.
+  INFRA_ENV: production
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - run: tofu fmt -check -diff -recursive
+      - run: tofu init -backend=false -input=false
+      - run: tofu validate
+      - name: Every environment's values fit the variables
+        run: for f in envs/*.tfvars; do tofu validate -var-file="$f" >/dev/null || exit 1; echo "$f ok"; done
+
+  apply:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: infra
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      TF_IN_AUTOMATION: '1'
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+      # Before anything runs with the credentials: infra/ (and this workflow) must be as an admin
+      # merged it. A commit pushed straight to main, or a pull request merged by a bot (the
+      # submission App can do both), stops here. A run by hand must be by an admin too.
+      - name: Only what an admin merged
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          admin() { [ "$(gh api "repos/$REPO/collaborators/$1/permission" -q .permission 2>/dev/null)" = admin ]; }
+          if [ "$EVENT" = workflow_dispatch ] && ! admin "$ACTOR"; then
+            echo "::error::Only an admin can run this by hand."; exit 1
+          fi
+          for path in infra .github/workflows/infra.yml; do
+            sha=$(gh api "repos/$REPO/commits?sha=$GITHUB_SHA&path=$path&per_page=1" -q '.[0].sha')
+            pr=$(gh api "repos/$REPO/commits/$sha/pulls" -q '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
+            [ -n "$pr" ] || { echo "::error::The last change to $path ($sha) didn't come through a merged pull request."; exit 1; }
+            read -r by type < <(gh api "repos/$REPO/pulls/$pr" -q '"\(.merged_by.login) \(.merged_by.type)"')
+            if [ "$type" != User ] || ! admin "$by"; then
+              echo "::error::Pull request #$pr (the last change to $path) was merged by $by, not an admin."; exit 1
+            fi
+            echo "$path: last changed by #$pr, merged by $by"
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      # Only the providers in .terraform.lock.hcl, at the hashes there.
+      - run: tofu init -input=false -lockfile=readonly -var-file="envs/$INFRA_ENV.tfvars"
+      - name: Plan
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          ALLOW_DESTROY: ${{ inputs.allow_destroy }}
+        run: |
+          set +e
+          tofu plan -input=false -lock-timeout=5m -detailed-exitcode -compact-warnings -no-color \
+            -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan > plan.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" = 1 ]; then
+            # Errors only, which name what failed without the plan's values.
+            grep -E '^(Error|│ Error)' plan.log || echo "::error::tofu plan failed; run it locally to see why."
+            exit 1
+          fi
+          echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Infrastructure plan'
+            echo '```'
+            tofu show -no-color infra.tfplan | grep -E '^\s*# |^Plan:|^No changes' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # Deletions and replacements need someone to ask for them.
+          destroys=$(tofu show -json infra.tfplan | jq -r '[.resource_changes[]? | select(.change.actions | index("delete")) | .address] | join(", ")')
+          if [ -n "$destroys" ] && [ "$ALLOW_DESTROY" != "true" ]; then
+            echo "::error::The plan deletes or replaces: $destroys. Run this workflow by hand with allow_destroy if that's intended."
+            exit 1
+          fi
+      - name: Drift
+        if: github.event_name == 'schedule' && steps.plan.outputs.changes == 'true'
+        run: |
+          echo "::error::What's live doesn't match infra/ (the run summary lists what differs; `npm run infra -- plan` shows how). Change infra/ to match, or run this by hand to put it back."
+          exit 1
+      - name: Apply
+        if: github.event_name != 'schedule' && steps.plan.outputs.changes == 'true'
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if ! tofu apply -input=false -lock-timeout=5m -no-color infra.tfplan > apply.log 2>&1; then
+            grep -E '^(Error|│ Error)' apply.log || echo "::error::tofu apply failed; run a plan locally to see why."
+            exit 1
+          fi
+          grep -E '^Apply complete' apply.log
+      # The AI Gateway's daily budget is a policy the provider can't manage yet: check it's there.
+      - name: AI Gateway budget
+        run: |
+          want=$(tofu console -var-file="envs/$INFRA_ENV.tfvars" <<<'jsonencode(var.ai_gateway)' | jq -r 'fromjson')
+          gateway=$(jq -r .id <<<"$want"); budget=$(jq -r .daily_budget_dollars <<<"$want")
+          live=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$TF_VAR_cloudflare_account_id/ai-gateway/gateways/$gateway/policies" \
+            | jq '[.result[] | select(.enabled and .action.type == "limit" and .action.period == "daily") | .action.amount] | min')
+          if [ "$live" = null ] || ! jq -en --argjson l "$live" --argjson w "$budget" '$l <= $w' >/dev/null; then
+            echo "::error::The AI Gateway '$gateway' needs a daily budget policy of \$$budget at most (found: $live). Dashboard → AI Gateway → $gateway → Policies."
+            exit 1
+          fi
+          echo "Daily budget: \$live (limit \$budget)"
+      - name: Remove the plan and logs
+        if: always()
+        run: rm -f -- infra.tfplan plan.log apply.log
