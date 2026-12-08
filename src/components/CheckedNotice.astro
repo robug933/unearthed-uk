@@ -1,0 +1,35 @@
+---
+/**
+ * "Checked: no problems found", with what that does and doesn't mean. Never "safe": only that the
+ * listed checks found nothing wrong, on that date, on that listing.
+ */
+import type { ListingView } from '../lib/model';
+import { formatDate, plural } from '../lib/format';
+import { paths } from '../lib/links';
+
+interface Props {
+  check: NonNullable<ListingView['lastChecked']>;
+  /** "page": the product page's header; "card": a short line. */
+  size?: 'page' | 'card';
+}
+const { check, size = 'page' } = Astro.props;
+const passed = check.report.passed.length;
+---
+
+{
+  size === 'card' ? (
+    <span class:list={['text-xs font-bold', check.current ? 'text-ok' : 'text-muted']}>
+      {check.current ? `Checked ${formatDate(check.date)}: no problems found` : `Checked over a year ago (${formatDate(check.date)})`}
+    </span>
+  ) : (
+    <div class:list={['rounded border p-4', check.current ? 'border-ok/40 bg-ok-soft' : 'border-line bg-sunken']}>
+      <p class:list={['font-bold', check.current ? 'text-ok' : 'text-ink']}>
+        {check.current ? 'Checked: no problems found' : 'Checked over a year ago: no problems found then'}
+      </p>
+      <p class="mt-1 text-sm">
+        {plural(passed, 'check')} passed on {formatDate(check.date)}. This is not a safety certificate: it means the checks below found nothing wrong
+        on that date, on that listing. Sellers can change what they ship. <a href={paths.about('methodology')}>What we check</a>
+      </p>
+    </div>
+  )
+}

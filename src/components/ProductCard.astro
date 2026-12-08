@@ -6,6 +6,8 @@ import { CATEGORY_LABEL, PRODUCT_STATUS_LABEL } from '../lib/format';
 import HazardBadge from './HazardBadge.astro';
 import OnSaleCounter from './OnSaleCounter.astro';
 import DraftTag from './DraftTag.astro';
+import CheckedNotice from './CheckedNotice.astro';
+import { latestCheck } from '../lib/product-page';
 
 interface Props {
   product: ProductView;
@@ -16,6 +18,8 @@ const photo = p.heroPhoto ? await servePhoto(p.heroPhoto) : undefined;
 const Heading = headingLevel;
 const shown = p.hazards.slice(0, 3);
 const isDraft = p.draft || p.reports.some((r) => r.draft);
+const lastCheck = p.kind === 'checked' ? latestCheck(p) : undefined;
+const fixed = p.listings.filter((l) => l.fixedSince).length;
 ---
 
 <article class="card group relative flex flex-col overflow-hidden transition-shadow hover:shadow-md">
@@ -52,7 +56,9 @@ const isDraft = p.draft || p.reports.some((r) => r.draft);
     </div>
     <div class="mt-auto pt-1">
       {
-        p.status === 'on-sale' && p.onSaleSince && p.daysOnSaleSinceReported !== undefined ? (
+        lastCheck ? (
+          <CheckedNotice check={lastCheck} size="card" />
+        ) : p.status === 'on-sale' && p.onSaleSince && p.daysOnSaleSinceReported !== undefined ? (
           <OnSaleCounter size="sm" since={p.onSaleSince} days={p.daysOnSaleSinceReported} />
         ) : (
           <span class:list={['text-xs font-bold', p.status === 'removed' ? 'text-ok' : p.status === 'on-sale' ? 'text-alert' : 'text-muted']}>
@@ -60,6 +66,7 @@ const isDraft = p.draft || p.reports.some((r) => r.draft);
           </span>
         )
       }
+      {fixed > 0 && <p class="mt-1 text-xs font-bold text-ok">{fixed === 1 ? '1 listing' : `${fixed} listings`} since fixed</p>}
     </div>
   </div>
 </article>

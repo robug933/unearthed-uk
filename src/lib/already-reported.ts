@@ -19,6 +19,12 @@ export interface ListingIndexEntry {
   status: ListingStatus;
   /** YYYY-MM-DD of the latest check, if any. */
   lastChecked?: string;
+  /** False when every report on it found no problems. Missing means true (older indexes). */
+  problems?: boolean;
+  /** The latest "no problems found" report: its date, and whether it's under a year old. */
+  noProblemsFound?: { date: string; current: boolean };
+  /** Reported with problems, then a later check found none. */
+  fixedSince?: string;
 }
 
 export interface ListingIndex {

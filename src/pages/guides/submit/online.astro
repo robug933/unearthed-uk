@@ -5,7 +5,7 @@ import Callout from '../../../components/Callout.astro';
 import { getModel } from '../../../lib/site-data';
 import { paths, url } from '../../../lib/links';
 import { SITE, newIssueUrl } from '../../../lib/site';
-import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../../lib/schema';
+import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, MIN_PASSED_CHECKS, PHOTO_KINDS } from '../../../lib/schema';
 import { CATEGORY_LABEL } from '../../../lib/format';
 
 const model = await getModel();
@@ -15,6 +15,7 @@ const label = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/-
 const options = {
   kinds: PHOTO_KINDS.map((k) => ({ value: k, label: label(k) })),
   hazards: hazards.map((h) => ({ value: h.id, label: h.data.title })),
+  minPassed: MIN_PASSED_CHECKS,
 };
 ---
 
@@ -178,10 +179,29 @@ const options = {
           </fieldset>
 
           <fieldset class="form-section">
-            <legend>4. What’s wrong</legend>
-            <p class="mt-2">
+            <legend>4. What you found</legend>
+            <div class="mt-2 grid gap-2" role="radiogroup" aria-label="What you found">
+              <label class="choice">
+                <input type="radio" name="outcome" value="problems" checked />
+                <span>I found at least one problem</span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="outcome" value="none" />
+                <span>
+                  I checked it and found no problems
+                  <span class="block text-muted text-sm">
+                    It goes in the <a href={paths.checked()}>Checked</a> section as “no problems found”. That isn’t a safety certificate, and the seller isn’t named.
+                  </span>
+                </span>
+              </label>
+            </div>
+            <p class="mt-4" data-when-outcome="problems">
               Tick each problem you found. Say what you saw or measured, in plain facts. The{' '}
               <a href={paths.guide('check-your-product')}>unplugged checks</a> explain what to look for.
+            </p>
+            <p class="mt-4" data-when-outcome="none" hidden>
+              Tick at least {MIN_PASSED_CHECKS} checks you made, using the <a href={paths.guide('check-your-product')}>unplugged checks</a>. For each, say what you
+              saw or measured, and add a photo that shows it.
             </p>
             {
               hazards.map((h) => (
@@ -194,7 +214,7 @@ const options = {
                     </span>
                   </label>
                   <div class="field ml-7" hidden>
-                    <label for={`f-desc-${h.id}`}>
+                    <label for={`f-desc-${h.id}`} data-desc-label>
                       What you saw or measured<span class="sr-only">: {h.data.title}</span>
                     </label>
                     <textarea id={`f-desc-${h.id}`} name={`desc-${h.id}`} rows="3" />

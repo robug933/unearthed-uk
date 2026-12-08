@@ -206,3 +206,37 @@ test('checks whether a listing is already on Unearthed, and links to it', async 
   await expect(page.locator('#listing-amazon-uk-B0TEST0001')).toBeInViewport();
   expect(errors).toEqual([]);
 });
+
+test('a product only ever checked is listed as "no problems found", never as safe, and kept apart', async ({ page, request }) => {
+  const errors = trackErrors(page);
+  await page.goto('checked/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Checked');
+  await expect(page.getByText(/not a list of safe products/i)).toBeVisible();
+  await page.getByRole('link', { name: /White USB plug charger/ }).first().click();
+  await expect(page).toHaveURL(/products\/example-usb-charger\/$/);
+  await expect(page.getByText('Checked: no problems found', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(/not a safety certificate/i).filter({ visible: true }).first()).toBeVisible();
+  // The seller isn't named.
+  await expect(page.getByText('Example Lamps UK')).toHaveCount(0);
+  await expect(page.getByText('A third-party seller').filter({ visible: true }).first()).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/\bsafe product\b/i);
+
+  // Kept out of the list of reported products.
+  await page.goto('products/');
+  await expect(page.getByRole('link', { name: /White USB plug charger/ })).toHaveCount(0);
+
+  // The listing check says what was found.
+  await page.route('**/api/submissions', (r) => r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { submissions: [] } }));
+  await page.route('**/api/events/listing-check', (r) => r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } }));
+  await page.goto('guides/check-your-product/');
+  const check = page.getByRole('region', { name: 'Is it already on Unearthed?' });
+  await check.getByLabel('Listing link').fill('https://www.ebay.co.uk/itm/987654321098');
+  await check.getByRole('button', { name: 'Check' }).click();
+  await expect(check.getByRole('status')).toContainText('Checked: no problems found.');
+  await expect(check.getByRole('link', { name: 'See what was checked' })).toBeVisible();
+
+  const product = await (await request.get('api/v1/products/example-usb-charger.json')).json();
+  expect(product.product).toMatchObject({ kind: 'checked', sellers: [] });
+  expect(product.product.listings[0]).toMatchObject({ has_problems: false, seller: null });
+  expect(errors).toEqual([]);
+});

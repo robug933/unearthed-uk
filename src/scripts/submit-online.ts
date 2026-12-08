@@ -24,6 +24,8 @@ const PREVIEW_QUALITY = 0.72;
 interface Options {
   kinds: { value: string; label: string }[];
   hazards: { value: string; label: string }[];
+  /** Ticks needed for a "no problems found" report. */
+  minPassed: number;
 }
 interface Photo {
   id: number;
@@ -365,6 +367,19 @@ export function startSubmitForm() {
   urlInput.addEventListener('change', () => void lookup());
 
   // --- Hazards ------------------------------------------------------------------------------------
+  /** True when the submitter found nothing wrong: the ticked hazards are then checks that passed. */
+  const noProblems = () => form.querySelector<HTMLInputElement>('input[name="outcome"]:checked')?.value === 'none';
+  const showOutcome = () => {
+    const mode = noProblems() ? 'none' : 'problems';
+    form.querySelectorAll<HTMLElement>('[data-when-outcome]').forEach((el) => (el.hidden = el.dataset.whenOutcome !== mode));
+    // The label's first text node, so its accessible name stays "<text>: <hazard>".
+    form.querySelectorAll<HTMLLabelElement>('[data-desc-label]').forEach((l) => {
+      const text = [...l.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue!.trim());
+      if (text) text.nodeValue = noProblems() ? 'What you checked, and what you saw' : 'What you saw or measured';
+    });
+    for (const p of photos) $(p.el, '[data-slot="photo-hazards-label"]')!.textContent = noProblems() ? 'Which checks does it show?' : 'Which problems does it show?';
+  };
+  form.querySelectorAll<HTMLInputElement>('input[name="outcome"]').forEach((r) => r.addEventListener('change', showOutcome));
   const chosenHazards = () => [...form.querySelectorAll<HTMLInputElement>('input[name="hazard"]:checked')].map((i) => i.value);
   form.querySelectorAll<HTMLElement>('[data-hazard]').forEach((wrap) => {
     const box = $<HTMLInputElement>(wrap, 'input[type="checkbox"]')!;
@@ -411,7 +426,7 @@ export function startSubmitForm() {
         <div class="field"><label for="ph-kind-${id}">Kind</label><select id="ph-kind-${id}" name="ph-kind">${options.kinds
           .map((k) => `<option value="${k.value}">${k.label}</option>`)
           .join('')}</select></div>
-        <div class="field"><span class="label">Which problems does it show?</span><div data-slot="photo-hazards"></div></div>
+        <div class="field"><span class="label" data-slot="photo-hazards-label">Which problems does it show?</span><div data-slot="photo-hazards"></div></div>
         <button type="button" class="mt-2 underline" data-action="remove-photo">Remove photo</button>
       </div>`;
     $(el, '[data-slot="photo-name"]')!.textContent = `${name} · ${Math.round(blob.size / 1000)} KB, location data removed`;
@@ -424,6 +439,7 @@ export function startSubmitForm() {
     });
     photoList.append(el);
     photos.push({ id, blob, preview, url, el });
+    showOutcome();
   }
 
   photoInput.addEventListener('change', async () => {
@@ -485,8 +501,9 @@ export function startSubmitForm() {
     add('Order date', val('purchased'));
     add('Price paid', val('priceGbp') && `£${val('priceGbp')}`);
     add('Markings', [...form.querySelectorAll<HTMLInputElement>('input[name="markings"]:checked')].map((i) => i.value).join(', '));
+    if (noProblems()) out.push('\nI checked it and found no problems.');
     for (const h of chosenHazards()) {
-      out.push(`\nProblem: ${options.hazards.find((o) => o.value === h)?.label ?? h}`);
+      out.push(`\n${noProblems() ? 'Checked' : 'Problem'}: ${options.hazards.find((o) => o.value === h)?.label ?? h}`);
       add('What I saw', (field<HTMLTextAreaElement>(`desc-${h}`)?.value ?? '').trim());
     }
     photos.forEach((p, i) => add(`Photo ${i + 1}`, $<HTMLInputElement>(p.el, 'input[name="ph-caption"]')!.value.trim()));
@@ -513,7 +530,9 @@ export function startSubmitForm() {
     const submitStatus = slot(form, 'submit-status');
     const button = $<HTMLButtonElement>(form, 'button[type="submit"]')!;
     const hazards = chosenHazards();
-    if (!hazards.length) return status(submitStatus, 'Tick at least one problem in section 4.', 'error');
+    const none = noProblems();
+    if (!none && !hazards.length) return status(submitStatus, 'Tick at least one problem in section 4.', 'error');
+    if (none && hazards.length < options.minPassed) return status(submitStatus, `Tick at least ${options.minPassed} checks you made in section 4.`, 'error');
     if (!field<HTMLInputElement>('confirmPublic')!.checked) return status(submitStatus, 'Please tick the box to confirm the submission is public.', 'error');
     const captionless = photos.find((p) => !$<HTMLInputElement>(p.el, 'input[name="ph-caption"]')!.value.trim());
     if (captionless) {
@@ -533,7 +552,7 @@ export function startSubmitForm() {
       (photos[0] ? $<HTMLInputElement>(photos[0].el, '[data-slot="photo-hazards"] input') : photoInput)?.focus();
       return status(
         submitStatus,
-        `Every problem needs at least one photo that shows it. Tick “${hazardName(unphotographed)}” under a photo in section 5, or add one.`,
+        `Every ${none ? 'check' : 'problem'} needs at least one photo that shows it. Tick “${hazardName(unphotographed)}” under a photo in section 5, or add one.`,
         'error',
       );
     }
@@ -585,7 +604,7 @@ export function startSubmitForm() {
         ...(val('purchased') && { purchased: val('purchased') }),
         ...(val('priceGbp') && { priceGbp: Number(val('priceGbp')) }),
         markings: [...form.querySelectorAll<HTMLInputElement>('input[name="markings"]:checked')].map((i) => i.value),
-        findings: hazards.map((h) => ({
+        [none ? 'passed' : 'findings']: hazards.map((h) => ({
           hazard: h,
           description: (field<HTMLTextAreaElement>(`desc-${h}`)?.value ?? '').trim(),
           photos: photos.flatMap((p, i) => ($<HTMLInputElement>(p.el, `[data-slot="photo-hazards"] input[value="${h}"]:checked`) ? [i] : [])),
@@ -669,6 +688,7 @@ export function startSubmitForm() {
     form.hidden = false;
     for (const name of ['submit-status', 'lookup-status', 'already', 'fallback']) slot(form, name).hidden = true;
     form.querySelectorAll<HTMLElement>('[data-hazard] .field').forEach((f) => (f.hidden = true));
+    showOutcome();
     newListing.hidden = true;
     matchBox.hidden = true;
     matchList.replaceChildren();

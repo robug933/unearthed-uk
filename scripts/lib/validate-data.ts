@@ -294,6 +294,10 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
         if (!listed.has(ph)) add('error', f, `findings[${i}].photos: "${ph}" is not in this report's photos list`);
       }
     });
+    r.data.passed.forEach((c, i) => {
+      if (!ids.hazard.has(c.hazard)) add('error', f, `passed[${i}].hazard: unknown hazard "${c.hazard}". Use a code from data/hazards.yaml.`);
+      for (const ph of c.photos) if (!listed.has(ph)) add('error', f, `passed[${i}].photos: "${ph}" is not in this report's photos list`);
+    });
     r.data.actions.forEach((a, i) => {
       if (a.screenshot && !listed.has(a.screenshot)) add('error', f, `actions[${i}].screenshot: "${a.screenshot}" is not in this report's photos list`);
       if (a.date > todayIso()) add('error', f, `actions[${i}].date is in the future`);

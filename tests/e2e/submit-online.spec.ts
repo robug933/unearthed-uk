@@ -411,3 +411,43 @@ test('lists submissions in progress, highlighting one linked by reference', asyn
   await expect(page.locator('[id="2026-12-07-ab12"]')).toHaveClass(/ring-2/);
   await expect(page.getByRole('link', { name: 'Pull request #9 on GitHub' })).toBeVisible();
 });
+
+test('sends a "checked: no problems found" report: at least three checks, each with a photo', async ({ page }) => {
+  let sent = '';
+  await stubApi(page, (b) => (sent = b.toString('latin1')));
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByText('new to Unearthed. We filled in')).toBeVisible();
+
+  await page.getByRole('radio', { name: /I checked it and found no problems/ }).check();
+  await expect(page.getByText(/Tick at least 3 checks you made/)).toBeVisible();
+  const checks = [
+    ['Plug does not meet BS 1363', 'Moulded plug marked BS 1363/A.'],
+    ['Live and neutral pins not sleeved', 'Live and neutral pins are sleeved.'],
+    ['No earth connection', 'Earth wire connected; continuity 0.1 ohm.'],
+  ] as const;
+  for (const [name, text] of checks.slice(0, 2)) {
+    await page.getByRole('checkbox', { name: new RegExp(name, 'i') }).first().check();
+    await page.getByLabel(new RegExp(`What you checked, and what you saw: ${name}`, 'i')).fill(text);
+  }
+  await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
+  await page.getByLabel('What you bought, what you found, and what happened next').fill('Checked it on arrival; everything passed.');
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByText('Tick at least 3 checks you made in section 4.')).toBeVisible();
+
+  const [name, text] = checks[2];
+  await page.getByRole('checkbox', { name: new RegExp(name, 'i') }).first().check();
+  await page.getByLabel(new RegExp(`What you checked, and what you saw: ${name}`, 'i')).fill(text);
+  await page.getByLabel('Add photos').setInputFiles(PHOTO);
+  await expect(page.getByText('Which checks does it show?')).toBeVisible();
+  await page.getByLabel('What does it show?').fill('The plug face and the meter.');
+  for (const [n] of checks) await page.locator('[data-slot="photo-hazards"]').getByRole('checkbox', { name: new RegExp(n, 'i') }).check();
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible();
+  const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
+  expect(json.findings).toBeUndefined();
+  expect(json.passed).toHaveLength(3);
+  expect(json.passed[0]).toMatchObject({ photos: [0] });
+});

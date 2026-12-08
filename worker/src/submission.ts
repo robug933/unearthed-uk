@@ -5,7 +5,7 @@
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { parseListingUrl } from '../../src/lib/marketplaces.ts';
-import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../src/lib/schema.ts';
+import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, MIN_PASSED_CHECKS, PHOTO_KINDS } from '../../src/lib/schema.ts';
 import { photoFileName, productSlug, scaffold, slugify, type ScaffoldInput } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import type { ProductMatch } from '../../src/lib/product-match.ts';
@@ -23,6 +23,13 @@ export const LIMITS = {
 const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\n\r]*$/, 'must be one line');
 const para = (max: number) => z.string().trim().max(max);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD');
+const check = (what: string) =>
+  z.strictObject({
+    hazard: z.string(),
+    description: para(4000).min(1, `describe what you saw or measured for each ${what}`),
+    /** Indexes into `photos`. */
+    photos: z.array(z.number().int().nonnegative()).min(1, `each ${what} needs at least one photo that shows it`).max(LIMITS.photos),
+  });
 
 export const submissionSchema = z.strictObject({
   listingUrl: z.string().trim().max(2000).pipe(z.url()),
@@ -58,17 +65,9 @@ export const submissionSchema = z.strictObject({
   purchased: isoDate.optional(),
   priceGbp: z.number().nonnegative().max(100_000).optional(),
   markings: z.array(z.enum(MARKINGS)).max(MARKINGS.length).default([]),
-  findings: z
-    .array(
-      z.strictObject({
-        hazard: z.string(),
-        description: para(4000).min(1, 'describe what you saw or measured for each problem'),
-        /** Indexes into `photos`. */
-        photos: z.array(z.number().int().nonnegative()).min(1, 'each problem needs at least one photo that shows it').max(LIMITS.photos),
-      }),
-    )
-    .min(1, 'choose at least one problem')
-    .max(20),
+  findings: z.array(check('problem')).max(20).default([]),
+  /** Checks that found nothing wrong. With no findings, this is a "checked: no problems found" report. */
+  passed: z.array(check('check')).max(20).default([]),
   photos: z.array(z.strictObject({ caption: line(500), kind: z.enum(PHOTO_KINDS) })).max(LIMITS.photos).default([]),
   actions: z
     .array(
@@ -87,6 +86,9 @@ export const submissionSchema = z.strictObject({
   /** "github" to be credited by GitHub username, otherwise "anonymous". */
   credit: z.enum(['github', 'anonymous']).default('anonymous'),
   confirmPublic: z.literal(true, { error: 'please confirm you understand the submission is public' }),
+}).refine((s) => s.findings.length > 0 || s.passed.length >= MIN_PASSED_CHECKS, {
+  error: `choose at least one problem, or (if you found none) at least ${MIN_PASSED_CHECKS} checks you made`,
+  path: ['findings'],
 });
 export type Submission = z.output<typeof submissionSchema>;
 
@@ -138,6 +140,8 @@ export interface Plan {
   photoCaptions: string[];
   title: string;
   lookup: ListingLookup;
+  /** True for a "checked: no problems found" report. */
+  noProblems: boolean;
   /** The product the report goes under, and whether this submission creates it. */
   product: { slug: string; isNew: boolean };
 }
@@ -145,11 +149,12 @@ export interface Plan {
 /** Checks that need nothing but the form and the bundled data, so they can run before queueing. */
 export function checkSubmission(input: Submission, data: WorkerData): void {
   const hazardIds = new Set(data.hazards.map((h) => h.id));
-  for (const f of input.findings) {
+  const all = [...input.findings, ...input.passed];
+  for (const f of all) {
     if (!hazardIds.has(f.hazard)) throw new SubmissionError('invalid', `unknown problem "${f.hazard}"`);
-    for (const i of f.photos) if (i >= input.photos.length) throw new SubmissionError('invalid', `finding refers to photo ${i + 1}, which wasn't sent`);
+    for (const i of f.photos) if (i >= input.photos.length) throw new SubmissionError('invalid', `a check refers to photo ${i + 1}, which wasn't sent`);
   }
-  if (new Set(input.findings.map((f) => f.hazard)).size !== input.findings.length) throw new SubmissionError('invalid', 'each problem can only be listed once');
+  if (new Set(all.map((f) => f.hazard)).size !== all.length) throw new SubmissionError('invalid', 'each problem can only be listed once, as found or as checked');
   if (!parseListingUrl(input.listingUrl, data.marketplaces).ok) throw new SubmissionError('unknown-listing', 'That isn’t a listing link we recognise.');
 }
 
@@ -182,6 +187,7 @@ export async function planSubmission(
       ...(input.priceGbp !== undefined && { priceGbp: input.priceGbp }),
       markings: input.markings,
       findings: input.findings.map((f) => ({ hazard: f.hazard, description: f.description, photos: f.photos.map((i) => photoNames[i]!) })),
+      passed: input.passed.map((f) => ({ hazard: f.hazard, description: f.description, photos: f.photos.map((i) => photoNames[i]!) })),
       photos: input.photos.map((p, i) => ({
         file: photoNames[i]!,
         caption: p.caption,
@@ -244,6 +250,7 @@ export async function planSubmission(
     photoCaptions: input.photos.map((p) => p.caption),
     title,
     lookup,
+    noProblems: input.findings.length === 0,
     product: { slug: answers.product.slug, isNew: !!answers.product.create },
   };
 }
@@ -262,8 +269,13 @@ export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, phot
         .map((u, i) => `${i + 1}. [${mdText(plan.photoCaptions[i] ?? `Photo ${i + 1}`)}](${u})`)
         .join('\n')}\n`
     : '';
+  const checked = plan.noProblems
+    ? `
+**Checked: no problems found.** The submitter found nothing wrong. This goes in the "Checked" section, stays out of every count of problems, and doesn't name the seller. It is not a safety certificate.
+`
+    : '';
   return `New evidence submitted through the website by @${user.login}.
-
+${checked}
 - **Listing:** ${lookup.marketplaceName} ${lookup.listingId} — ${lookup.canonicalUrl}
 - **${kind}:** ${mdText(plan.title)}${plan.product.isNew ? '' : ` (\`${plan.product.slug}\`)`}
 - **Report:** \`${plan.reportId}\` (verification: pending)
@@ -271,7 +283,7 @@ export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, phot
 The photos were re-encoded in the submitter's browser and their metadata stripped again by the submission service.
 ${gallery}${hints}
 ### Maintainer checklist
-- [ ] Photos show what the findings say, and nothing private (names, addresses, order numbers, faces, house interiors)
+- [ ] Photos show what the ${plan.noProblems ? 'passed checks' : 'findings'} say, and nothing private (names, addresses, order numbers, faces, house interiors)
 - [ ] Findings are facts, not opinions; the account follows the [evidence standard](${siteUrl})
 - [ ] Not a duplicate product (if it is, point the listing at the existing product)
 - [ ] Once checked, comment \`/verify\` (sets \`verification: reviewed\`; add a note after it if useful), then merge when CI passes

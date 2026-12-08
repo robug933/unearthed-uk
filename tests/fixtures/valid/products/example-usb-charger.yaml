@@ -1,0 +1,5 @@
+name: White USB plug charger (5 V 2 A)
+category: charger
+summary: A single-port USB plug charger. Only ever checked with no problems found.
+identifiers:
+  model_codes: [UC-52]

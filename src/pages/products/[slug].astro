@@ -12,12 +12,13 @@ import Callout from '../../components/Callout.astro';
 import ResponseBox from '../../components/ResponseBox.astro';
 import ShareLinks from '../../components/ShareLinks.astro';
 import DraftTag from '../../components/DraftTag.astro';
+import CheckedNotice from '../../components/CheckedNotice.astro';
 import { getModel, BUILD_DATE } from '../../lib/site-data';
 import type { ProductView } from '../../lib/model';
 import { servePhoto } from '../../lib/images';
 import { absoluteUrl, paths, url } from '../../lib/links';
 import { listingAnchor } from '../../lib/already-reported';
-import { evidenceSummary, groupFindings, groupListings, listingName, listingSummary } from '../../lib/product-page';
+import { evidenceSummary, groupFindings, groupListings, groupPassed, latestCheck, listingName, listingSummary } from '../../lib/product-page';
 import {
   CATEGORY_LABEL,
   formatDate,
@@ -62,7 +63,17 @@ for (const r of p?.reports ?? []) {
       photoLabels.set(key, [...(photoLabels.get(key) ?? []), f.hazard.data.title]);
     }
   }
+  for (const c of r.passed) {
+    for (const ph of c.photos) {
+      const key = `${ph.reportId}/${ph.file}`;
+      photoLabels.set(key, [...(photoLabels.get(key) ?? []), `Checked: ${c.hazard.data.title.toLowerCase()}`]);
+    }
+  }
 }
+/** Only "no problems found" reports: not a product with problems. */
+const checked = p?.kind === 'checked';
+const lastCheck = p ? latestCheck(p) : undefined;
+const passedGroups = p ? groupPassed(p) : [];
 const manyReports = (p?.reports.length ?? 0) > 1;
 const findingGroups = p ? groupFindings(p) : [];
 const listingGroups = p ? groupListings(p) : [];
@@ -74,11 +85,13 @@ const photoNumber = new Map(allPhotos.map((ph, i) => [`${ph.reportId}/${ph.file}
 const isDraft = p ? p.draft || p.reports.some((r) => r.draft) : false;
 const pageUrl = p ? absoluteUrl(`products/${p.id}/`) : '';
 const shareText = p
-  ? p.status === 'on-sale' && p.daysOnSaleSinceReported !== undefined
+  ? checked
+    ? `${p.data.name}: checked, no problems found.`
+    : p.status === 'on-sale' && p.daysOnSaleSinceReported !== undefined
     ? `${p.data.name}: ${p.hazards[0]?.data.title.toLowerCase() ?? 'safety defect'}, and still on sale ${p.daysOnSaleSinceReported} days after being reported.`
     : `${p.data.name}: ${p.hazards[0]?.data.title.toLowerCase() ?? 'safety defect'}.`
   : '';
-const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).join('; ')}.` : '';
+const description = p ? (checked ? `${p.data.summary} Checked: no problems found.` : `${p.data.summary} ${p.hazards.map((h) => h.data.title).join('; ')}.`) : '';
 ---
 
 {
@@ -92,7 +105,7 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
             <span data-pagefind-filter="Category">{CATEGORY_LABEL[p.data.category]}</span>
             {p.marketplaces.map((m) => <span data-pagefind-filter="Marketplace">{m.data.name}</span>)}
             {p.hazards.map((h) => <span data-pagefind-filter="Hazard">{h.data.title}</span>)}
-            <span data-pagefind-filter="Status">{PRODUCT_STATUS_LABEL[p.status]}</span>
+            <span data-pagefind-filter="Status">{checked ? 'Checked: no problems found' : PRODUCT_STATUS_LABEL[p.status]}</span>
             {p.worstSeverity && <span data-pagefind-filter="Severity">{SEVERITY_LABEL[p.worstSeverity]}</span>}
           </div>
 
@@ -151,7 +164,9 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                 )}
               </dl>
               <div class="mt-6">
-                {p.status === 'on-sale' && p.onSaleSince && p.daysOnSaleSinceReported !== undefined ? (
+                {checked && lastCheck ? (
+                  <CheckedNotice check={lastCheck} />
+                ) : p.status === 'on-sale' && p.onSaleSince && p.daysOnSaleSinceReported !== undefined ? (
                   <OnSaleCounter
                     since={p.onSaleSince}
                     days={p.daysOnSaleSinceReported}
@@ -213,6 +228,8 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                         <dd>
                           {l.data.sold_by === 'marketplace' ? (
                             l.marketplace.data.name
+                          ) : !l.hasProblems ? (
+                            'A third-party seller'
                           ) : l.seller ? (
                             <a href={paths.seller(l.seller.id)}>{l.seller.data.name}</a>
                           ) : (
@@ -221,6 +238,20 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                         </dd>
                         <dt class="text-muted">Fulfilment</dt>
                         <dd class:list={[l.data.fulfilled_by === 'marketplace' && 'font-semibold']}>{FULFILMENT_LABEL[l.data.fulfilled_by]}</dd>
+                        {l.fixedSince && (
+                          <>
+                            <dt class="text-muted">Fixed</dt>
+                            <dd class="font-semibold text-ok">A check on {formatDate(l.fixedSince)} found no problems</dd>
+                          </>
+                        )}
+                        {l.lastChecked && !l.fixedSince && (
+                          <>
+                            <dt class="text-muted">Checked</dt>
+                            <dd>
+                              <CheckedNotice check={l.lastChecked} size="card" />
+                            </dd>
+                          </>
+                        )}
                         {l.firstReported && (
                           <>
                             <dt class="text-muted">First reported</dt>
@@ -276,6 +307,7 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
             ))}
           </section>
 
+          {findingGroups.length > 0 && (
           <section aria-labelledby="findings" class="mt-14">
             <h2 id="findings" class="display text-2xl font-bold">What’s wrong</h2>
             <ul class="mt-4 space-y-4">
@@ -318,6 +350,49 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
               ))}
             </ul>
           </section>
+          )}
+
+          {passedGroups.length > 0 && (
+            <section aria-labelledby="passed" class="mt-14">
+              <h2 id="passed" class="display text-2xl font-bold">
+                {checked ? 'What was checked' : 'Checks that found nothing wrong'}
+              </h2>
+              <ul class="mt-4 space-y-4">
+                {passedGroups.map((g) => (
+                  <li class="card p-4">
+                    <p class="font-bold">
+                      {g.hazard.data.title}: <span class="text-ok">not found</span>
+                    </p>
+                    <ul class="mt-2 space-y-2">
+                      {g.entries.map(({ report: r, finding: c }) => (
+                        <li>
+                          <p class="leading-relaxed">{c.description}</p>
+                          <p class="mt-1 text-sm">
+                            <span class="font-semibold">Evidence:</span>{' '}
+                            {c.photos.map((ph, i) => (
+                              <>
+                                {i > 0 && ', '}
+                                <a href={photoAnchor(ph.reportId, ph.file)}>photo {photoNumber.get(`${ph.reportId}/${ph.file}`)}</a>
+                              </>
+                            ))}
+                            <span class="text-muted">
+                              {' '}
+                              · {formatDate(r.checkedOn)}, {listingName(r.listing)}
+                              {manyReports && (
+                                <>
+                                  , <a href={reportAnchor(r.id)}>report {r.id}</a>
+                                </>
+                              )}
+                            </span>
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {allPhotos.length > 0 && (
             <section aria-labelledby="evidence" class="mt-14">
@@ -354,6 +429,17 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
               <Timeline events={p.timeline} today={BUILD_DATE} stillOnSale={p.status === 'on-sale'} />
             </section>
             <aside class="space-y-6">
+              {checked ? (
+                <Callout title="What “no problems found” means">
+                  <p>
+                    Someone bought this, checked it against our list and found nothing wrong, with photos to show it. A maintainer reviewed the evidence. It is not a
+                    safety test or a certificate, and the same listing can later ship something different.
+                  </p>
+                  <p>
+                    Found a problem with it? <a href={paths.guide('submit')}>Send your evidence</a>.
+                  </p>
+                </Callout>
+              ) : (
               <Callout tone="danger" title="Own one of these?">
                 <p>
                   <strong>Stop using it and unplug it.</strong> Keep it, its packaging and your order details as evidence.
@@ -363,6 +449,7 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                   <a href={paths.guide('report-it')}>Report it to Trading Standards</a>
                 </p>
               </Callout>
+              )}
               <Callout title="Seen this product elsewhere?">
                 <p>
                   The same design is often sold under different names and listings. <a href={paths.guide('submit')}>Add your evidence</a> or a listing we
@@ -386,6 +473,7 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                       {r.data.submitted_by === 'anonymous' ? 'an anonymous buyer' : r.data.submitted_by}
                     </p>
                     <span class="flex gap-2">
+                      {r.noProblems && <span class="rounded-sm border border-ok/40 bg-ok-soft px-2 py-0.5 text-xs font-bold text-ok">No problems found</span>}
                       {r.draft && <DraftTag />}
                       <VerificationBadge level={r.data.verification} />
                     </span>
