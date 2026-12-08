@@ -7,12 +7,12 @@ describe('model built from the fixture', async () => {
 
   it('computes site-wide counters', () => {
     expect(m.problems).toEqual([]);
-    expect(m.stats).toEqual({ products: 2, listings: 3, liveAfterReport: 2, marketplaces: 2, reports: 3, sellers: 2 });
+    expect(m.stats).toEqual({ products: 2, listings: 4, liveAfterReport: 2, marketplaces: 2, reports: 4, sellers: 2 });
   });
 
-  it('groups listings from different marketplaces into one product', () => {
+  it('groups listings from different marketplaces, and several on one marketplace, into one product', () => {
     const lamp = m.byId.product.get('example-metal-desk-lamp')!;
-    expect(lamp.listings.map((l) => l.id).sort()).toEqual(['amazon-uk/B0TEST0001', 'ebay-uk/123456789012']);
+    expect(lamp.listings.map((l) => l.id).sort()).toEqual(['amazon-uk/B0TEST0001', 'amazon-uk/B0TEST0003', 'ebay-uk/123456789012']);
     expect(lamp.marketplaces.map((x) => x.id).sort()).toEqual(['amazon-uk', 'ebay-uk']);
     expect(lamp.status).toBe('on-sale');
     expect(lamp.onSaleSince).toBe('2026-09-25');
@@ -32,10 +32,10 @@ describe('model built from the fixture', async () => {
     const amazon = m.byId.marketplace.get('amazon-uk')!;
     expect(amazon.stats).toMatchObject({
       products: 2,
-      listings: 2,
+      listings: 3,
       liveListings: 1,
       liveAfterReport: 1,
-      removedListings: 1,
+      removedListings: 2,
       safetyReportsToMarketplace: 2,
       refusedReports: 1,
       medianDaysToRemoval: 11,
@@ -87,11 +87,58 @@ describe('publishing rules', () => {
 
   it('hides a pending report but keeps reviewed ones on the same product', async () => {
     const parsed = await parsedFixture();
-    const reports = parsed.reports.map((r) => (r.id === '2026-11-02-test2' ? { ...r, data: { ...r.data, verification: 'pending' as const } } : r));
+    const pending = new Set(['2026-11-02-test2', '2026-11-20-test4']);
+    const reports = parsed.reports.map((r) => (pending.has(r.id) ? { ...r, data: { ...r.data, verification: 'pending' as const } } : r));
     const m = buildModel({ ...parsed, reports }, { showDrafts: false, today: TODAY });
     const lamp = m.byId.product.get('example-metal-desk-lamp')!;
     expect(lamp.reports.map((r) => r.id)).toEqual(['2026-10-01-test1']);
     expect(m.byId.listing.get('ebay-uk/123456789012')!.public).toBe(false);
     expect(lamp.verification).toBe('reviewed');
+  });
+});
+
+describe('product pages with several reports', () => {
+  it('groups findings by hazard, listings by marketplace, and counts buyers', async () => {
+    const { groupFindings, groupListings, evidenceSummary, listingSummary, buyerCount, listingName } = await import('../../src/lib/product-page.ts');
+    const m = await fixtureModel();
+    const lamp = m.byId.product.get('example-metal-desk-lamp')!;
+
+    // Three reports, two of them finding the same fault: one group with three entries, worst first.
+    const findings = groupFindings(lamp);
+    expect(findings[0]).toMatchObject({ hazard: { id: 'no-earth-connection' }, reports: 3 });
+    expect(findings[0]!.entries.map((e) => e.report.id)).toEqual(['2026-10-01-test1', '2026-11-02-test2', '2026-11-20-test4']);
+    expect(findings.map((g) => g.hazard.id)).toEqual(['no-earth-connection', 'fuse-missing-or-wrong', 'suspect-conformity-marking']);
+
+    // Two listings on Amazon (one removed), one on eBay: Amazon first, live listings first.
+    const listings = groupListings(lamp);
+    expect(listings.map((g) => [g.marketplace.id, g.listings.map((l) => l.nativeId), g.live])).toEqual([
+      ['amazon-uk', ['B0TEST0001', 'B0TEST0003'], 1],
+      ['ebay-uk', ['123456789012'], 1],
+    ]);
+    expect(listingName(listings[0]!.listings[1]!)).toBe('Amazon UK (ASIN B0TEST0003)');
+
+    // An anonymous report counts as its own buyer.
+    expect(buyerCount(lamp)).toBe(3);
+    expect(evidenceSummary(lamp)).toBe('3 reports from 3 buyers');
+    expect(listingSummary(lamp)).toBe('3 listings on 2 marketplaces, 2 still on sale');
+    expect(listingSummary(m.byId.product.get('example-travel-adaptor')!)).toBeUndefined();
+    expect(evidenceSummary(m.byId.product.get('example-travel-adaptor')!)).toBe('1 report');
+  });
+
+  it('counts one person’s reports once', async () => {
+    const { buyerCount, evidenceSummary } = await import('../../src/lib/product-page.ts');
+    const r = (submitted_by: string) => ({ data: { submitted_by } }) as never;
+    expect(buyerCount({ reports: [r('@a'), r('@a'), r('anonymous'), r('anonymous')] })).toBe(3);
+    expect(evidenceSummary({ reports: [r('@a'), r('@a')] })).toBe('2 reports from 1 buyer');
+  });
+
+  it('names the listing in the timeline when there are several on one marketplace', async () => {
+    const m = await fixtureModel();
+    const titles = m.byId.product.get('example-metal-desk-lamp')!.timeline.map((e) => e.title);
+    expect(titles).toContain('Bought on Amazon UK (ASIN B0TEST0003)');
+    expect(titles).toContain('Listing removed from Amazon UK (ASIN B0TEST0003)');
+    expect(titles).toContain('Bought on eBay UK'); // the only eBay listing
+    // The travel adaptor has one listing: just the marketplace.
+    expect(m.byId.product.get('example-travel-adaptor')!.timeline.map((e) => e.title)).toContain('Listing removed from Amazon UK');
   });
 });

@@ -48,6 +48,27 @@ test('product page shows the evidence and the on-sale counter', async ({ page })
   expect(errors).toEqual([]);
 });
 
+test('a product with several reports and listings groups them', async ({ page }) => {
+  await page.goto('products/example-metal-desk-lamp/');
+  await expect(page.getByText('3 reports from 3 buyers, 8 photos')).toBeVisible();
+  await expect(page.getByRole('link', { name: '3 listings on 2 marketplaces, 2 still on sale' })).toBeVisible();
+  // Two listings on Amazon UK, one on eBay UK.
+  await expect(page.getByRole('heading', { level: 3, name: /^Amazon UK · 2 listings, 1 still on sale$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: /^eBay UK · 1 listing$/ })).toBeVisible();
+  // One finding card per hazard, however many reports found it.
+  const earth = page.locator('#findings + ul > li').filter({ hasText: 'Found in 3 reports' });
+  await expect(earth).toHaveCount(1);
+  await expect(earth.getByRole('link', { name: /^report / })).toHaveText(['report 2026-10-01-test1', 'report 2026-11-02-test2', 'report 2026-11-20-test4']);
+  // Photos grouped by report; the same file name in two reports keeps its own label.
+  await expect(page.locator('#evidence-2026-11-02-test2 [data-gallery] li').first()).not.toContainText('No earth connection');
+  await expect(page.locator('#evidence-2026-11-20-test4 [data-gallery] li').first()).toContainText('No earth connection');
+  // A report links to its listing, and the listing back to the report.
+  await page.locator('#report-2026-11-20-test4').getByRole('link', { name: 'Amazon UK (ASIN B0TEST0003)' }).click();
+  await expect(page).toHaveURL(/#listing-amazon-uk-B0TEST0003$/);
+  await page.locator('#listing-amazon-uk-B0TEST0003').getByRole('link', { name: '2026-11-20-test4' }).click();
+  await expect(page).toHaveURL(/#report-2026-11-20-test4$/);
+});
+
 test('a merged product redirects to the surviving record', async ({ page }) => {
   await page.goto('products/example-old-duplicate/');
   await expect(page).toHaveURL(/products\/example-metal-desk-lamp\/$/);

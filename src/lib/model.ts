@@ -677,12 +677,18 @@ const TARGET_TEXT: Record<Action['to'], string> = {
 
 function buildTimeline(p: ProductView): TimelineEvent[] {
   const events: TimelineEvent[] = [];
+  // "Amazon UK", or "Amazon UK (ASIN B0…)" when the product has several listings there.
+  const where = (l: ListingView) =>
+    p.listings.filter((x) => x.marketplaceId === l.marketplaceId).length > 1
+      ? `${l.marketplace.data.name} (${l.marketplace.data.listing_id.label} ${l.nativeId})`
+      : l.marketplace.data.name;
+  const several = p.reports.length > 1;
   for (const r of p.reports) {
     if (r.data.purchased) {
       events.push({
         date: r.data.purchased,
         kind: 'purchased',
-        title: `Bought on ${r.listing.marketplace.data.name}`,
+        title: `Bought on ${where(r.listing)}`,
         detail: r.data.price_gbp !== undefined ? `£${r.data.price_gbp.toFixed(2)}` : undefined,
         report: r,
         listing: r.listing,
@@ -700,7 +706,7 @@ function buildTimeline(p: ProductView): TimelineEvent[] {
         listing: r.listing,
       });
     }
-    events.push({ date: r.data.submitted, kind: 'submitted', title: 'Evidence submitted to Unearthed', report: r, listing: r.listing });
+    events.push({ date: r.data.submitted, kind: 'submitted', title: 'Evidence submitted to Unearthed', ...(several && { detail: `Report ${r.id}` }), report: r, listing: r.listing });
   }
   for (const l of p.listings) {
     for (const c of l.data.checks) {
@@ -709,10 +715,10 @@ function buildTimeline(p: ProductView): TimelineEvent[] {
         kind: 'check',
         title:
           c.status === 'live'
-            ? `Still on sale on ${l.marketplace.data.name}`
+            ? `Still on sale on ${where(l)}`
             : c.status === 'removed'
-              ? `Listing removed from ${l.marketplace.data.name}`
-              : `Listing unavailable on ${l.marketplace.data.name}`,
+              ? `Listing removed from ${where(l)}`
+              : `Listing unavailable on ${where(l)}`,
         detail: c.price_gbp !== undefined ? `Price £${c.price_gbp.toFixed(2)}` : undefined,
         outcome: c.status,
         listing: l,

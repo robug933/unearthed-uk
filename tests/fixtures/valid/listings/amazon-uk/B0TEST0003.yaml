@@ -1,0 +1,9 @@
+product: example-metal-desk-lamp
+url: https://www.amazon.co.uk/dp/B0TEST0003
+title_as_listed: Industrial Black Metal Desk Lamp with Plug, Bedside Reading Light
+seller: amazon-uk/A1EXAMPLE0001
+sold_by: third-party
+fulfilled_by: seller
+checks:
+  - { date: 2026-11-20, status: live, price_gbp: 14.99 }
+  - { date: 2026-11-28, status: removed }
