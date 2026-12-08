@@ -25,7 +25,7 @@ them here, in a pull request, rather than in the dashboards.
 
 - **A pull request that touches `infra/`** is formatted and validated (`tofu fmt`, `tofu validate`; no credentials).
 - **Merged to `main`:** [the Infrastructure workflow](../.github/workflows/infra.yml) plans, then waits for your approval before it applies.
-  - **The plan uses read-only credentials** (the `infra-plan` environment, [docs/credentials.md](../docs/credentials.md)). It can look at everything and change nothing.
+  - **The plan runs in the `infra-plan` environment** ([docs/credentials.md](../docs/credentials.md)), with read-only Cloudflare and state credentials. It never applies.
   - **If anything would change, the `apply` job waits for a maintainer's approval** (the `infra` environment; `approvers` in `envs/<env>.tfvars`). Read the plan in the run's summary, then approve it (the run page → *Review deployments*). With one maintainer you approve your own runs: the point is the pause, not a second person.
   - **The apply plans again** with the credentials that can change things, and only goes ahead if it changes the same resources in the same ways as the plan you approved. If not, run the workflow again and read the new plan.
   - **Deletions and replacements stop the run.** To go ahead, run the workflow by hand with **allow_destroy** ticked.

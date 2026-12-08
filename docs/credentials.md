@@ -62,14 +62,14 @@ Jobs here wait for a maintainer's approval (`approvers` in `infra/envs/productio
 
 ## `infra-plan` environment
 
-Used by the *Infrastructure* workflow's `plan` job: every plan, and the weekly check that what's live matches `infra/`. Everything here can read, not change. A plan that needs to change something waits for a maintainer's approval in the `infra` environment, which holds the credentials that can.
+Used by the *Infrastructure* workflow's `plan` job: every plan, and the weekly check that what's live matches `infra/`. The Cloudflare and state credentials can read, not change; the job itself never applies. A plan that needs to change something waits for a maintainer's approval in the `infra` environment, which holds the credentials that can.
 
 | Name | Kind | What it is |
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | secret | Cloudflare token "Unearthed infra (read)": the **Read** version of each permission the infra token has ([infra/README.md](../infra/README.md#bootstrap-once)). Account: AI Gateway Read, Workers R2 Storage Read, Email Sending Read, Email Routing Addresses Read. Zone `unearthed.org.uk`: Zone Read, Zone Settings Read, DNS Read, Transform Rules Read, Cache Rules Read, Single Redirect Read, Email Routing Rules Read |
 | `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | secret | R2 token "Unearthed infra state (read)": **Object Read only**, the state bucket only. Plans don't lock the state, so they don't need to write |
 | `INFRA_APP_CLIENT_ID` | variable | the same as in `infra` |
-| `INFRA_APP_PRIVATE_KEY` | secret | the same key as in `infra`. The workflow asks GitHub for a token with read permissions only |
+| `INFRA_APP_PRIVATE_KEY` | secret | the same key as in `infra`. The workflow asks GitHub for a token that reads, except Administration: GitHub only shows a ruleset's bypass list to a token that can edit it. So the key here is not read-only in itself; the Cloudflare and state credentials are |
 | `CONTACT_FORWARD_TO` | secret | the same as in `infra`, exactly (plans compare it, and never show it; a different address shows as a change on every plan) |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | the same as in `infra` |
 
