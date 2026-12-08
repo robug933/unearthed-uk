@@ -14,6 +14,7 @@ import ResponseBox from '../../components/ResponseBox.astro';
 import ShareLinks from '../../components/ShareLinks.astro';
 import DraftTag from '../../components/DraftTag.astro';
 import CheckedNotice from '../../components/CheckedNotice.astro';
+import EvidenceNote from '../../components/EvidenceNote.astro';
 import { getModel, BUILD_DATE } from '../../lib/site-data';
 import type { ProductView } from '../../lib/model';
 import { servePhoto } from '../../lib/images';
@@ -189,6 +190,7 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
               </a>
             )}
           </header>
+          <EvidenceNote class="mt-6" />
 
           <section aria-labelledby="seen-on" class="mt-14">
             <h2 id="seen-on" class="display text-2xl font-bold">Seen on</h2>

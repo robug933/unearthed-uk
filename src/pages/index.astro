@@ -51,7 +51,7 @@ const longest = publicProducts
   </section>
 
   <section aria-label="Totals" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-    <StatTile value={stats.products} label="dangerous products documented" href={paths.products()} />
+    <StatTile value={stats.products} label="products reported, with photo evidence" href={paths.products()} />
     <StatTile value={stats.listings} label="listings named" />
     <StatTile value={stats.liveAfterReport} label="listings still on sale after being reported" tone="alert" />
     <StatTile value={stats.marketplaces} label="marketplaces involved" href={paths.marketplaces()} />
@@ -105,7 +105,7 @@ const longest = publicProducts
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h2 id="scoreboard" class="display text-3xl font-bold">Marketplace scoreboard</h2>
-        <p class="mt-1 text-muted">How each marketplace responds when buyers report a dangerous product.</p>
+        <p class="mt-1 text-muted">How each marketplace responds when buyers report a product as dangerous.</p>
       </div>
       <a href={paths.marketplaces()} class="font-semibold">All marketplaces →</a>
     </div>

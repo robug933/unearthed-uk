@@ -240,3 +240,18 @@ test('a product only ever checked is listed as "no problems found", never as saf
   expect(product.product.listings[0]).toMatchObject({ has_problems: false, seller: null });
   expect(errors).toEqual([]);
 });
+
+test('pages about named products, sellers and marketplaces say whose evidence it is and what was checked', async ({ page }) => {
+  for (const path of ['products/example-metal-desk-lamp/', 'sellers/amazon-uk/A1EXAMPLE0001/', 'marketplaces/amazon-uk/']) {
+    await page.goto(path);
+    const note = page.locator('[data-evidence-note]');
+    await expect(note).toContainText('reports are buyers’ own photos and accounts');
+    await expect(note.getByRole('link', { name: 'How we check' })).toHaveAttribute('href', /about\/methodology\/#verification$/);
+  }
+  // Named sellers are linked to reported products, not called sellers of dangerous ones.
+  await page.goto('sellers/amazon-uk/A1EXAMPLE0001/');
+  await expect(page.locator('main')).not.toContainText(/dangerous/i);
+  await page.goto('about/legal/');
+  await expect(page.getByRole('heading', { name: 'What maintainers check, and what they don’t' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'If you think something here is wrong or unlawful' })).toBeVisible();
+});
