@@ -14,6 +14,8 @@ import { isPending, list as listOf, pullRequestItem, STATE_LABEL, STATE_TONE, su
 const SESSION_KEY = 'unearthed-session';
 /** A listing link handed over by the "Is it already on Unearthed?" check (`#url=`), kept through sign-in. */
 const LINK_KEY = 'unearthed-listing-link';
+/** The route chosen on the check (`#route=none|problems`), kept through sign-in like the link. */
+const ROUTE_KEY = 'unearthed-route';
 const MAX_PHOTOS = 12;
 const MAX_EDGE = 2000;
 const MAX_BYTES = 950_000;
@@ -113,7 +115,9 @@ export function startSubmitForm() {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.get('session')) sessionStorage.setItem(SESSION_KEY, hash.get('session')!);
   if (hash.get('error')) status(slot(app, 'auth-error'), hash.get('error')!, 'error');
-  if (hash.has('session') || hash.has('error') || hash.has('url')) history.replaceState(null, '', location.pathname + location.search);
+  if (hash.has('session') || hash.has('error') || hash.has('url') || hash.has('route')) history.replaceState(null, '', location.pathname + location.search);
+  const routeHandedOver = hash.get('route');
+  if (routeHandedOver === 'none' || routeHandedOver === 'problems') sessionStorage.setItem(ROUTE_KEY, routeHandedOver);
 
   let token = sessionStorage.getItem(SESSION_KEY);
   // A link from the check: remember it, as GitHub sign-in comes back to this page without it.
@@ -208,7 +212,9 @@ export function startSubmitForm() {
     }
     const data = r.body as unknown as Lookup;
     looked = { url, data };
+    // Both kept through sign-in until now.
     sessionStorage.removeItem(LINK_KEY);
+    sessionStorage.removeItem(ROUTE_KEY);
     showYourSubmission(data.yourSubmission);
     if (data.existing) {
       newListing.hidden = true;
@@ -367,11 +373,23 @@ export function startSubmitForm() {
   urlInput.addEventListener('change', () => void lookup());
 
   // --- Hazards ------------------------------------------------------------------------------------
-  /** True when the submitter found nothing wrong: the ticked hazards are then checks that passed. */
-  const noProblems = () => form.querySelector<HTMLInputElement>('input[name="outcome"]:checked')?.value === 'none';
+  /** Which route: 'none' (no problems found: the ticked hazards are checks that passed) or 'problems'. */
+  const route = () => form.querySelector<HTMLInputElement>('input[name="outcome"]:checked')?.value as 'none' | 'problems' | undefined;
+  const noProblems = () => route() === 'none';
   const showOutcome = () => {
     const mode = noProblems() ? 'none' : 'problems';
+    slot(form, 'after-route').hidden = !route();
     form.querySelectorAll<HTMLElement>('[data-when-outcome]').forEach((el) => (el.hidden = el.dataset.whenOutcome !== mode));
+    slot(form, 'found-legend').textContent = noProblems() ? 'Checks you made' : 'What’s wrong';
+    slot(form, 'account-legend').textContent = noProblems() ? 'Anything else to add?' : 'In your own words';
+    slot(form, 'account-label').textContent = noProblems() ? 'Anything else to add (optional)' : 'What you bought, what you found, and what happened next';
+    field<HTMLTextAreaElement>('account')!.required = !noProblems();
+    // Number the steps that are showing.
+    let n = 1;
+    form.querySelectorAll<HTMLElement>('fieldset.form-section').forEach((f) => {
+      const step = f.querySelector<HTMLElement>(':scope > legend [data-step]');
+      if (step && !f.hidden && !f.closest('[hidden]')) step.textContent = String(++n);
+    });
     // The label's first text node, so its accessible name stays "<text>: <hazard>".
     form.querySelectorAll<HTMLLabelElement>('[data-desc-label]').forEach((l) => {
       const text = [...l.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue!.trim());
@@ -380,6 +398,11 @@ export function startSubmitForm() {
     for (const p of photos) $(p.el, '[data-slot="photo-hazards-label"]')!.textContent = noProblems() ? 'Which checks does it show?' : 'Which problems does it show?';
   };
   form.querySelectorAll<HTMLInputElement>('input[name="outcome"]').forEach((r) => r.addEventListener('change', showOutcome));
+  const routeFromCheck = sessionStorage.getItem(ROUTE_KEY);
+  if (routeFromCheck) {
+    const radio = form.querySelector<HTMLInputElement>(`input[name="outcome"][value="${routeFromCheck}"]`);
+    if (radio) radio.checked = true;
+  }
   const chosenHazards = () => [...form.querySelectorAll<HTMLInputElement>('input[name="hazard"]:checked')].map((i) => i.value);
   form.querySelectorAll<HTMLElement>('[data-hazard]').forEach((wrap) => {
     const box = $<HTMLInputElement>(wrap, 'input[type="checkbox"]')!;
@@ -525,14 +548,16 @@ export function startSubmitForm() {
     }
   });
 
+  showOutcome();
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const submitStatus = slot(form, 'submit-status');
     const button = $<HTMLButtonElement>(form, 'button[type="submit"]')!;
     const hazards = chosenHazards();
     const none = noProblems();
-    if (!none && !hazards.length) return status(submitStatus, 'Tick at least one problem in section 4.', 'error');
-    if (none && hazards.length < options.minPassed) return status(submitStatus, `Tick at least ${options.minPassed} checks you made in section 4.`, 'error');
+    if (!route()) return status(submitStatus, 'Choose “No problems found” or “I found a problem”.', 'error');
+    if (!none && !hazards.length) return status(submitStatus, 'Tick at least one problem under “What’s wrong”.', 'error');
+    if (none && hazards.length < options.minPassed) return status(submitStatus, `Tick at least ${options.minPassed} checks under “Checks you made”.`, 'error');
     if (!field<HTMLInputElement>('confirmPublic')!.checked) return status(submitStatus, 'Please tick the box to confirm the submission is public.', 'error');
     const captionless = photos.find((p) => !$<HTMLInputElement>(p.el, 'input[name="ph-caption"]')!.value.trim());
     if (captionless) {
@@ -545,32 +570,32 @@ export function startSubmitForm() {
     const undescribed = hazards.find((h) => !(field<HTMLTextAreaElement>(`desc-${h}`)?.value ?? '').trim());
     if (undescribed) {
       field(`desc-${undescribed}`)?.focus();
-      return status(submitStatus, `Say what you saw or measured for “${hazardName(undescribed)}” (section 4).`, 'error');
+      return status(submitStatus, `Say what you ${none ? 'checked and saw' : 'saw or measured'} for “${hazardName(undescribed)}”.`, 'error');
     }
     const unphotographed = hazards.find((h) => !photos.some((p) => $<HTMLInputElement>(p.el, `[data-slot="photo-hazards"] input[value="${h}"]:checked`)));
     if (unphotographed) {
       (photos[0] ? $<HTMLInputElement>(photos[0].el, '[data-slot="photo-hazards"] input') : photoInput)?.focus();
       return status(
         submitStatus,
-        `Every ${none ? 'check' : 'problem'} needs at least one photo that shows it. Tick “${hazardName(unphotographed)}” under a photo in section 5, or add one.`,
+        `Every ${none ? 'check' : 'problem'} needs at least one photo that shows it. Tick “${hazardName(unphotographed)}” under a photo, or add one.`,
         'error',
       );
     }
-    if (!val('account')) {
+    if (!none && !val('account')) {
       field('account')!.focus();
-      return status(submitStatus, 'Tell us what happened in your own words (section 7).', 'error');
+      return status(submitStatus, 'Tell us what happened under “In your own words”.', 'error');
     }
 
     button.disabled = true;
     try {
       const found = await lookup();
-      if (!found) return status(submitStatus, 'Check the listing link in section 2.', 'error');
+      if (!found) return status(submitStatus, 'Check the listing link under “The listing”.', 'error');
       const existingProduct = found.existing ? '' : chosenProduct();
       if (!found.existing) {
         for (const name of existingProduct ? ['title'] : ['title', 'productName', 'summary']) {
           if (!val(name)) {
             field(name)!.focus();
-            return status(submitStatus, 'Fill in the listing and product details in section 2.', 'error');
+            return status(submitStatus, 'Fill in the listing and product details under “The listing”.', 'error');
           }
         }
       }
@@ -613,7 +638,8 @@ export function startSubmitForm() {
           caption: $<HTMLInputElement>(p.el, 'input[name="ph-caption"]')!.value.trim(),
           kind: $<HTMLSelectElement>(p.el, 'select[name="ph-kind"]')!.value,
         })),
-        actions: [...actionList.querySelectorAll<HTMLElement>('[data-action-row]')].map((row) => {
+        // Nobody is told about a product that passed: that route has no "Who you told".
+        actions: none ? [] : [...actionList.querySelectorAll<HTMLElement>('[data-action-row]')].map((row) => {
           const get = (n: string) => ($<HTMLInputElement>(row, `[name="${n}"]`)?.value ?? '').trim();
           return { to: get('to'), date: get('date'), organisation: get('organisation'), outcome: get('outcome'), ...(get('quote') && { quote: get('quote') }) };
         }),
@@ -690,6 +716,7 @@ export function startSubmitForm() {
     form.hidden = false;
     for (const name of ['submit-status', 'lookup-status', 'already', 'fallback']) slot(form, name).hidden = true;
     form.querySelectorAll<HTMLElement>('[data-hazard] .field').forEach((f) => (f.hidden = true));
+    form.querySelectorAll<HTMLInputElement>('input[name="outcome"]').forEach((r) => (r.checked = false));
     showOutcome();
     newListing.hidden = true;
     matchBox.hidden = true;

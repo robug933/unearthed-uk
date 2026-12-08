@@ -193,7 +193,9 @@ test('checks whether a listing is already on Unearthed, and links to it', async 
   await expect(result).toContainText('Not on Unearthed yet.');
   await expect(result.getByRole('link', { name: 'search by its name or model code' })).toHaveAttribute('href', /search\/$/);
   // Hands the clean link to the submission form.
-  await expect(result.getByRole('link', { name: /^(Submit evidence online|Send your evidence)$/ })).toHaveAttribute('href', /#url=https%3A%2F%2Fwww\.ebay\.co\.uk%2Fitm%2F999999999999$/);
+  // Both routes through the form, each with the link and the route.
+  await expect(result.getByRole('link', { name: 'No problems found' })).toHaveAttribute('href', /#url=https%3A%2F%2Fwww\.ebay\.co\.uk%2Fitm%2F999999999999&route=none$/);
+  await expect(result.getByRole('link', { name: 'I found a problem' })).toHaveAttribute('href', /#url=https%3A%2F%2Fwww\.ebay\.co\.uk%2Fitm%2F999999999999&route=problems$/);
 
   await link.fill('https://shop.example.com/lamp');
   await link.press('Enter');

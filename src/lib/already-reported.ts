@@ -87,6 +87,8 @@ export function checkListingLink(input: string, index: ListingIndex): CheckResul
 
 /** The anchor of a listing's card on its product page. */
 /** The online form, with the listing's clean link handed over in the fragment (never sent to a server). */
-export const submitLinkFor = (submitPage: string, canonicalUrl: string) => `${submitPage}#${new URLSearchParams({ url: canonicalUrl })}`;
+/** The submission page with the listing link (and, for the online form, the route: problems or none) filled in. */
+export const submitLinkFor = (submitPage: string, canonicalUrl: string, route?: 'problems' | 'none') =>
+  `${submitPage}#${new URLSearchParams({ url: canonicalUrl, ...(route && { route }) })}`;
 
 export const listingAnchor = (marketplaceId: string, listingId: string) => `listing-${marketplaceId}-${listingId}`;

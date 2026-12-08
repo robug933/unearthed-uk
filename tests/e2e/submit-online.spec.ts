@@ -160,6 +160,7 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
   await expect(page.getByLabel('Price paid in £ (optional)')).toHaveValue('45.99');
   await page.getByLabel('Short, neutral product name').fill('Retro lamp sold as T1004');
 
+  await page.getByRole('radio', { name: /I found a problem/ }).check();
   await page.getByRole('checkbox', { name: /No earth connection/i }).check();
   await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
 
@@ -175,7 +176,7 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
   await expect(page.getByText(/Please tick the box/)).toBeVisible();
   await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
   await page.getByRole('button', { name: 'Submit evidence' }).click();
-  await expect(page.getByText(/in your own words \(section 7\)/)).toBeVisible();
+  await expect(page.getByText('Tell us what happened under “In your own words”.')).toBeVisible();
   await page.getByLabel('What you bought, what you found, and what happened next').fill('I bought it and opened the plug.');
   await page.getByLabel('Email me about this submission (optional)').fill('buyer@example.com');
   await page.getByRole('button', { name: 'Submit evidence' }).click();
@@ -225,6 +226,7 @@ test('the signed-in form has no detectable accessibility violations', async ({ p
   await page.goto('guides/submit/online/#session=good-token');
   await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
   await page.getByRole('button', { name: 'Look up' }).click();
+  await page.getByRole('radio', { name: /I found a problem/ }).check();
   await page.getByRole('checkbox', { name: /No earth connection/i }).check();
   await page.getByRole('button', { name: 'Add someone you told' }).click();
   for (const theme of ['light', 'dark'] as const) {
@@ -257,6 +259,7 @@ test('if a submission fails, offers the GitHub form and copies the answers', asy
   await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
   await page.getByRole('button', { name: 'Look up' }).click();
   await expect(page.getByLabel('Short, neutral product name')).not.toHaveValue('');
+  await page.getByRole('radio', { name: /I found a problem/ }).check();
   await page.getByRole('checkbox', { name: /No earth connection/i }).check();
   await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
   await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
@@ -294,6 +297,7 @@ test('suggests a product already on Unearthed and adds the new listing to it', a
   await match.check();
   await expect(page.getByLabel('Short, neutral product name')).toBeHidden();
 
+  await page.getByRole('radio', { name: /I found a problem/ }).check();
   await page.getByRole('checkbox', { name: /No earth connection/i }).check();
   await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('No earth wire inside.');
   await page.getByLabel('Add photos').setInputFiles(PHOTO);
@@ -392,14 +396,17 @@ test('the listing check mentions evidence for it that’s waiting to be checked,
 
   // Sending evidence: the form gets the clean link (in the fragment, never sent to a server), keeps
   // it through sign-in, and looks it up.
-  const send = result.getByRole('link', { name: 'Submit evidence online' });
-  await expect(send).toHaveAttribute('href', /guides\/submit\/online\/#url=https%3A%2F%2Fwww\.amazon\.co\.uk%2Fdp%2FB0WEBLAMP1$/);
+  const send = result.getByRole('link', { name: 'No problems found' });
+  await expect(send).toHaveAttribute('href', /guides\/submit\/online\/#url=https%3A%2F%2Fwww\.amazon\.co\.uk%2Fdp%2FB0WEBLAMP1&route=none$/);
   await send.click();
   await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
   await expect(page).toHaveURL(/guides\/submit\/online\/$/);
   await page.goto('about:blank');
   await page.goto('guides/submit/online/#session=good-token'); // back from GitHub
   await expect(page.getByLabel('Listing link')).toHaveValue('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  // …and the route chosen on the check.
+  await expect(page.getByRole('radio', { name: /No problems found/ })).toBeChecked();
+  await expect(page.getByRole('group', { name: /Checks you made/ })).toBeVisible();
   await expect(page.getByText('Amazon UK B0WEBLAMP1: new to Unearthed.', { exact: false })).toBeVisible();
   await expect(page.getByLabel('Seller name')).toHaveValue('Lamp Shop');
 });
@@ -424,8 +431,13 @@ test('sends a "checked: no problems found" report: at least three checks, each w
   await page.getByRole('button', { name: 'Look up' }).click();
   await expect(page.getByText('new to Unearthed. We filled in')).toBeVisible();
 
-  await page.getByRole('radio', { name: /I checked it and found no problems/ }).check();
+  // Nothing after the choice shows until one is made.
+  await expect(page.getByLabel('Add photos')).toBeHidden();
+  await page.getByRole('radio', { name: /No problems found/ }).check();
   await expect(page.getByText(/Tick at least 3 checks you made/)).toBeVisible();
+  // A shorter route: nobody to tell, and the notes are optional.
+  await expect(page.getByRole('group', { name: /Who you told/ })).toBeHidden();
+  await expect(page.getByRole('group', { name: /Checks you made/ })).toBeVisible();
   const checks = [
     ['Plug does not meet BS 1363', 'Moulded plug marked BS 1363/A.'],
     ['Live and neutral pins not sleeved', 'Live and neutral pins are sleeved.'],
@@ -436,9 +448,9 @@ test('sends a "checked: no problems found" report: at least three checks, each w
     await page.getByLabel(new RegExp(`What you checked, and what you saw: ${name}`, 'i')).fill(text);
   }
   await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
-  await page.getByLabel('What you bought, what you found, and what happened next').fill('Checked it on arrival; everything passed.');
+  await expect(page.getByLabel('Anything else to add (optional)')).toBeVisible();
   await page.getByRole('button', { name: 'Submit evidence' }).click();
-  await expect(page.getByText('Tick at least 3 checks you made in section 4.')).toBeVisible();
+  await expect(page.getByText('Tick at least 3 checks under “Checks you made”.')).toBeVisible();
 
   const [name, text] = checks[2];
   await page.getByRole('checkbox', { name: new RegExp(name, 'i') }).first().check();
@@ -454,4 +466,5 @@ test('sends a "checked: no problems found" report: at least three checks, each w
   expect(json.findings).toBeUndefined();
   expect(json.passed).toHaveLength(3);
   expect(json.passed[0]).toMatchObject({ photos: [0] });
+  expect(json).toMatchObject({ actions: [], account: '' });
 });

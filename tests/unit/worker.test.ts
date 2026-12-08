@@ -244,6 +244,10 @@ describe('web submission', () => {
     const report = plan.files.find((f) => f.path.endsWith('report.md'))!.content;
     expect(report).toContain('passed:');
     expect(report).toContain('findings: []');
+    // Nothing else to add: fine for "no problems found", not for a problem.
+    const quiet = await planSubmission(submissionSchema.parse({ ...checked, account: '' }), user, { ...ctx, suffix: 'chk2' });
+    expect(quiet.files.find((f) => f.path.endsWith('report.md'))!.content).toContain('I made the checks listed above and found no problems.');
+    expect(submissionSchema.safeParse({ ...base, account: '' }).success).toBe(false);
   });
 
   it('requires a description and a photo for every problem, and an account', () => {

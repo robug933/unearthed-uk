@@ -125,7 +125,7 @@ function setUp(root: HTMLElement) {
           'p',
           { className: 'mt-3 flex flex-wrap gap-2' },
           ...(page ? [el('a', { className: 'btn btn-primary', href: page, textContent: 'See what was checked' })] : []),
-          el('a', { className: 'btn btn-secondary', href: submitLinkFor(d.submit!, r.canonicalUrl), textContent: 'Found a problem? Send evidence' }),
+          el('a', { className: 'btn btn-secondary', href: submitLinkFor(d.submit!, r.canonicalUrl, d.online ? 'problems' : undefined), textContent: 'Found a problem? Send evidence' }),
         ),
       );
     }
@@ -147,7 +147,7 @@ function setUp(root: HTMLElement) {
       );
     }
 
-    const submitHere = submitLinkFor(d.submit!, r.canonicalUrl);
+    const submitHere = submitLinkFor(d.submit!, r.canonicalUrl, d.online ? 'problems' : undefined);
     show(
       null,
       el('p', {}, el('strong', { textContent: 'Not on Unearthed yet.' }), ` We haven’t recorded ${what}.`),
@@ -161,11 +161,15 @@ function setUp(root: HTMLElement) {
       d.next === 'checks'
         ? el('p', { className: 'mt-2' }, 'Do the checks below. If it fails any of them, please ', el('a', { href: submitHere, textContent: 'send your evidence' }), '.')
         : el('p', { className: 'mt-2' }, 'Haven’t checked it yet? ', el('a', { href: d.checks!, textContent: 'Do the unplugged checks' }), ' first.'),
-      el(
-        'p',
-        { className: 'mt-3 flex flex-wrap gap-2' },
-        el('a', { className: d.next === 'checks' ? 'btn btn-secondary' : 'btn btn-primary', href: submitHere, textContent: d.online ? 'Submit evidence online' : 'Send your evidence' }),
-      ),
+      d.online
+        ? el(
+            'p',
+            { className: 'mt-3 flex flex-wrap gap-2' },
+            // The two routes through the form, as on the form itself.
+            el('a', { className: 'btn btn-ok', href: submitLinkFor(d.submit!, r.canonicalUrl, 'none'), textContent: 'No problems found' }),
+            el('a', { className: 'btn btn-primary', href: submitLinkFor(d.submit!, r.canonicalUrl, 'problems'), textContent: 'I found a problem' }),
+          )
+        : el('p', { className: 'mt-3 flex flex-wrap gap-2' }, el('a', { className: d.next === 'checks' ? 'btn btn-secondary' : 'btn btn-primary', href: submitHere, textContent: 'Send your evidence' })),
     );
     const waiting = await pending(r.key);
     if (waiting && thisRun === run) {
