@@ -1,7 +1,8 @@
 ---
 import Prose from '../../layouts/Prose.astro';
 import { paths } from '../../lib/links';
-import { newIssueUrl, SITE } from '../../lib/site';
+import { newIssueUrl } from '../../lib/site';
+import ContactNotForProducts from '../../components/ContactNotForProducts.astro';
 
 const replyUrl = newIssueUrl('right-of-reply.yml');
 ---
@@ -15,16 +16,16 @@ const replyUrl = newIssueUrl('right-of-reply.yml');
   {
     replyUrl ? (
       <p>
-        Use the <a href={replyUrl}>right-of-reply form</a>.{SITE.contactEmail && <> Or email <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a>.</>}
-      </p>
-    ) : SITE.contactEmail ? (
-      <p>
-        Email <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a>.
+        Use the <a href={replyUrl}>right-of-reply form</a>.
       </p>
     ) : (
       <p>A response form will be available here shortly.</p>
     )
   }
+  <p>
+    To ask for something to be changed or removed, use the <a href={paths.about('corrections')}>correction form</a>.
+  </p>
+  <ContactNotForProducts />
   <p>Please include:</p>
   <ul>
     <li>which product or listing you are responding about (a link to the page is enough);</li>
@@ -35,7 +36,7 @@ const replyUrl = newIssueUrl('right-of-reply.yml');
   <h2>What we do with it</h2>
   <ul>
     <li>We publish your response <strong>in full and unedited</strong> next to the report, usually within a few days.</li>
-    <li>If you can show it comes from you (for example from the email address on your seller profile), we mark the sender as verified.</li>
+    <li>If you can show it comes from you, we mark the sender as verified.</li>
     <li>If you show that something we published is wrong, we correct it and log the correction publicly. See <a href={paths.about('corrections')}>corrections</a>.</li>
     <li>If you have removed the listing, recalled the product or refunded buyers, tell us and we will record it.</li>
   </ul>

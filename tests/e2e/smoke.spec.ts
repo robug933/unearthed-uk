@@ -254,4 +254,10 @@ test('pages about named products, sellers and marketplaces say whose evidence it
   await page.goto('about/legal/');
   await expect(page.getByRole('heading', { name: 'What maintainers check, and what they don’t' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'If you think something here is wrong or unlawful' })).toBeVisible();
+  // Every complaint and change goes through the correction form; nowhere offers the contact address for them.
+  for (const path of ['about/legal/', 'about/corrections/', 'about/right-of-reply/']) {
+    await page.goto(path);
+    await expect(page.locator('main a[href^="mailto:"]')).toHaveCount(0);
+    await expect(page.locator('main').getByText(/correction form/i).first()).toBeVisible();
+  }
 });
