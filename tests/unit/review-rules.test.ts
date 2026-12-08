@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkMergeGroup,
+  checkOpenPullRequests,
   checkPullRequest,
   decide,
   ownerOf,
@@ -169,6 +170,22 @@ describe('on GitHub', () => {
     expect(await checkMergeGroup('t', 'unearthed-report/uk', ref, group)).toBeNull();
     expect(await checkMergeGroup('t', 'unearthed-report/uk', 'refs/heads/feature/x', group)).toBeNull();
     expect(posted).toEqual([]);
+  });
+
+  it('checks open pull requests and waiting merge queue groups every hour, in case a request was missed', async () => {
+    const group = 'b'.repeat(40);
+    const ref = `refs/heads/gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`;
+    const posted = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross', queueRef: group });
+    const orig = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const p = new URL(input).pathname;
+      if (p.endsWith('/pulls')) return new Response(JSON.stringify([{ number: 7 }]));
+      if (p.includes('/git/matching-refs/')) return new Response(JSON.stringify([{ ref, object: { sha: group } }]));
+      if (p.endsWith(`/commits/${group}/check-runs`)) return new Response(JSON.stringify({ total_count: 0 }));
+      return orig(input, init);
+    });
+    expect(await checkOpenPullRequests('t', 'unearthed-report/uk')).toBe(2);
+    expect(posted.map((c) => c.head_sha)).toEqual([SHA, SHA, group]);
   });
 });
 

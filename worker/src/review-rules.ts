@@ -262,11 +262,19 @@ export async function checkMergeGroup(token: string, repo: string, ref: string, 
   return d;
 }
 
-/** Hourly backstop: every open pull request, in case a workflow's request didn't arrive. */
+/**
+ * Hourly backstop, in case a workflow's request didn't arrive: every open pull request, and every
+ * merge queue group waiting for this check.
+ */
 export async function checkOpenPullRequests(token: string, repo: string): Promise<number> {
   const open = await pages<{ number: number }>(token, `/repos/${repo}/pulls?state=open`, 3);
   for (const p of open) await checkPullRequest(token, repo, p.number);
-  return open.length;
+  const groups = await gh<{ ref: string; object: { sha: string } }[]>(token, 'GET', `/repos/${repo}/git/matching-refs/heads/gh-readonly-queue/`);
+  for (const g of groups) {
+    const done = await gh<{ total_count: number }>(token, 'GET', `/repos/${repo}/commits/${g.object.sha}/check-runs?check_name=${encodeURIComponent(CHECK_NAME)}`);
+    if (!done.total_count) await checkMergeGroup(token, repo, g.ref, g.object.sha);
+  }
+  return open.length + groups.length;
 }
 
 export const reviewToken = (env: Env) => installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_REPO, REVIEW_PERMISSIONS);
