@@ -3,7 +3,8 @@
  * "possibly the same product" hints in submission pull requests. Built from the data on every
  * deploy. Cached for 10 minutes; if it can't be read, there are simply no hints.
  */
-import { findProductMatches, type ProductCandidate, type ProductMatch } from '../../src/lib/product-match.ts';
+import { findProductMatches, withSimilar, type ProductCandidate, type ProductMatch } from '../../src/lib/product-match.ts';
+import { similarProducts } from './ai.ts';
 import type { Env } from './env.ts';
 import type { Submission } from './submission.ts';
 
@@ -35,12 +36,15 @@ export async function productCandidates(env: Env): Promise<ProductCandidate[]> {
   }
 }
 
-/** Existing products that may be the same as the one in this submission. */
+/**
+ * Existing products that may be the same as the one in this submission: by identifiers and title
+ * words, then (if AI is available) by a similar description.
+ */
 export async function possibleMatches(env: Env, input: Submission): Promise<ProductMatch[]> {
   if (!input.listing) return []; // a report on a listing we already have
   const candidates = await productCandidates(env);
   if (!candidates.length) return [];
-  return findProductMatches(
+  const matches = findProductMatches(
     {
       titles: [input.listing.title, input.product?.name ?? ''].filter(Boolean),
       modelCodes: input.product?.modelCodes ?? [],
@@ -49,4 +53,6 @@ export async function possibleMatches(env: Env, input: Submission): Promise<Prod
     },
     candidates,
   );
+  const similar = await similarProducts(env, input.listing.title, candidates).catch(() => []);
+  return withSimilar(matches, candidates, similar.map((m) => m.slug));
 }

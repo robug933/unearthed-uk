@@ -253,7 +253,7 @@ export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, phot
   const kind = lookup.existing ? 'Adds a report to' : plan.product.isNew ? 'New product' : 'New listing of an existing product (chosen by the submitter)';
   const others = matches.filter((m) => m.slug !== plan.product.slug);
   const hints = others.length
-    ? `\n### Possibly the same product\nAlready on Unearthed, judged by model codes, EANs, brands and title words. If it's the same design, point the listing's \`product:\` at it and drop the new product file.\n\n${others
+    ? `\n### Possibly the same product\nAlready on Unearthed, judged by model codes, EANs, brands and title words (and, when AI was available, a similar description). If it's the same design, point the listing's \`product:\` at it and drop the new product file.\n\n${others
         .map((m) => `- [${mdText(m.name)}](${m.page}) (\`${m.slug}\`): ${mdText(m.reasons.join('; '))}`)
         .join('\n')}\n`
     : '';

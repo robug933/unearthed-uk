@@ -52,6 +52,11 @@ import { paths } from '../../lib/links';
       be opened, we keep it until a maintainer sorts it out.
     </li>
     <li>
+      <strong>Suggestions:</strong> after a lookup, the listing title (and nothing else about you) is sent to <strong>Cloudflare Workers AI</strong> to
+      suggest a plain product name, a category and similar products already on Unearthed. We ask Cloudflare not to log it; its AI Gateway keeps the answer for
+      a day so the same title isn’t sent twice. The suggestions are only a starting point you can change, and the form works the same without them.
+    </li>
+    <li>
       <strong>Tracking:</strong> so you and others can see what’s pending, we keep a short record of each submission (your account number and username, the
       listing, the product title and the pull request) for a year after its pull request is merged or closed. Counts used to limit submissions per account
       are kept for two days.

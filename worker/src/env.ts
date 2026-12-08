@@ -1,4 +1,6 @@
 /** Minimal Workers binding interfaces (avoids pulling in @cloudflare/workers-types). */
+import type { AiLike } from './ai.ts';
+
 export interface KVLike {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, opts?: { expirationTtl?: number; metadata?: unknown }): Promise<void>;
@@ -100,6 +102,18 @@ export interface Env {
   EVENTS?: AnalyticsEngineLike;
   /** Events per IP address (events.ts). */
   EVENT_LIMIT?: RateLimiterLike;
+  /** Workers AI (ai.ts): optional; nothing depends on it. */
+  AI?: AiLike;
+  /** "0" turns AI off everywhere (the kill switch; repository variable AI_ENABLED). */
+  AI_ENABLED?: string;
+  /** AI Gateway the calls go through (caching, rate limit, daily budget). */
+  AI_GATEWAY?: string;
+  /** AI calls per day across everyone, at most. */
+  AI_DAILY_CALLS?: string;
+  /** KV: product embeddings for "similar products" (ai.ts). */
+  AI_INDEX?: KVLike;
+  /** /api/suggest calls per account. */
+  SUGGEST_LIMIT?: RateLimiterLike;
 }
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;

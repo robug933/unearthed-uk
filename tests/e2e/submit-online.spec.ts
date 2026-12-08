@@ -21,7 +21,7 @@ const OPENED = { ...SUBMISSION, state: 'open', pr: { number: 9, url: 'https://gi
 async function stubApi(
   page: Page,
   onSubmit: (body: Buffer) => void = () => {},
-  opts: { open?: boolean; submitError?: boolean; alreadySubmitted?: boolean; details?: Record<string, unknown>; newAccount?: boolean } = {},
+  opts: { open?: boolean; submitError?: boolean; alreadySubmitted?: boolean; details?: Record<string, unknown>; newAccount?: boolean; suggest?: Record<string, unknown> } = {},
 ) {
   let submitted = false;
   await page.route(`${API}/**`, async (route) => {
@@ -98,6 +98,8 @@ async function stubApi(
           ...(opts.alreadySubmitted && { yourSubmission: OPENED }),
         }),
       });
+    // Optional AI help; without `suggest` it's "not found", like any failure, and the form carries on.
+    if (path === '/api/suggest' && opts.suggest) return route.fulfill({ headers, body: JSON.stringify(opts.suggest) });
     if (path === '/api/submit') {
       onSubmit(req.postDataBuffer()!);
       if (opts.submitError)
@@ -313,6 +315,43 @@ test('suggests nothing for a product it doesn’t know, and asks for its details
   // Typing a known model code brings up the suggestion.
   await page.getByLabel('Model codes (optional, comma-separated)').fill('X100');
   await expect(page.getByRole('radio', { name: /Black metal desk lamp sold as "X100"/ })).toBeVisible();
+});
+
+test('takes AI suggestions in place of its own guesses only, and similar products as hints', async ({ page }) => {
+  const suggest = { name: 'Oil filled warmer', category: 'heater', similar: ['example-travel-adaptor', 'not-a-product'] };
+  await stubApi(page, () => {}, { details: { title: 'Portable Oil Filled Warmer 2kW, 7 Fins', soldBy: 'marketplace', fulfilledBy: 'seller' }, suggest });
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByLabel('Short, neutral product name')).toHaveValue('Oil filled warmer');
+  await expect(page.getByLabel('Category')).toHaveValue('heater');
+  await expect(page.getByLabel('One plain sentence describing it')).toHaveValue('Oil filled warmer, sold on Amazon UK.');
+  const group = page.getByRole('group', { name: 'Is it one of these products already on Unearthed?' });
+  await expect(group.getByRole('radio', { name: /EU-to-UK travel adaptor with no fuse/ })).toBeVisible();
+  await expect(group.getByText('similar description')).toBeVisible();
+  await expect(group.getByRole('radio')).toHaveCount(2); // that one and "No, it's a different product"
+});
+
+test('keeps what you changed yourself when it asks again', async ({ page }) => {
+  const suggest = { name: 'Oil filled warmer', category: 'heater', similar: [] };
+  await stubApi(page, () => {}, { details: { title: 'Portable Oil Filled Warmer 2kW, 7 Fins', soldBy: 'marketplace', fulfilledBy: 'seller' }, suggest });
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/suggest') && r.method() === 'POST') asked.push(JSON.parse(r.postData()!).title);
+  });
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByLabel('Short, neutral product name')).toHaveValue('Oil filled warmer');
+  await page.getByLabel('Short, neutral product name').fill('My own name');
+  await page.getByLabel('Category').selectOption('other');
+  // Editing the title asks again; what was changed by hand stays.
+  await page.getByLabel('Listing title, exactly as shown').fill('Portable Oil Filled Warmer 2kW, 9 Fins');
+  await page.getByLabel('Listing title, exactly as shown').blur();
+  await expect.poll(() => asked).toEqual(['Portable Oil Filled Warmer 2kW, 7 Fins', 'Portable Oil Filled Warmer 2kW, 9 Fins']);
+  await page.waitForTimeout(200);
+  await expect(page.getByLabel('Short, neutral product name')).toHaveValue('My own name');
+  await expect(page.getByLabel('Category')).toHaveValue('other');
 });
 
 test('warns when you already have a submission in progress for the listing', async ({ page }) => {

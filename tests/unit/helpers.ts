@@ -30,3 +30,44 @@ export function fixtureWithOverlay(overlay?: string): string {
   }
   return dir;
 }
+
+/**
+ * A stand-in for the Workers AI binding. Embeddings are word counts hashed into 384 dimensions,
+ * so titles sharing words come out similar. `mode` makes it fail like the real thing can.
+ */
+export function fakeAi() {
+  const embed = (text: string) => {
+    const v = new Array<number>(384).fill(0);
+    for (const w of text.toLowerCase().match(/[a-z0-9]+/g) ?? []) {
+      let h = 0;
+      for (const ch of w) h = (h * 31 + ch.charCodeAt(0)) % 384;
+      v[h]! += 1;
+    }
+    return v;
+  };
+  const ai = {
+    calls: [] as { model: string; inputs: any; options: any }[],
+    mode: 'ok' as 'ok' | 'rate-limited' | 'hang',
+    /** What the text model answers. */
+    answer: { response: '{"name": "black desk lamp", "category": "lamp"}' } as unknown,
+    async run(model: string, inputs: any, options?: unknown) {
+      ai.calls.push({ model, inputs, options });
+      if (ai.mode === 'rate-limited') throw new Error('3040: Capacity temporarily exceeded, please try again. (429)');
+      if (ai.mode === 'hang') return new Promise(() => undefined);
+      if (model.includes('bge')) return { shape: [inputs.text.length, 384], data: (inputs.text as string[]).map(embed) };
+      return ai.answer;
+    },
+  };
+  return ai;
+}
+
+/** A KV namespace in memory. */
+export function memoryKv() {
+  const store = new Map<string, string>();
+  return {
+    store,
+    get: async (k: string) => store.get(k) ?? null,
+    put: async (k: string, v: string) => void store.set(k, v),
+    delete: async (k: string) => void store.delete(k),
+  };
+}

@@ -13,12 +13,14 @@
  *   GET  /photos/<sha256>.jpg      → a full-size evidence photo (older links; new ones point at PHOTOS_URL, see photos.ts)
  *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
  *   POST /api/events/listing-check → a beacon from "Is it already on Unearthed?": outcome and website, never the link (events.ts)
+ *   POST /api/suggest              → { title } → { name?, category?, similar }: optional AI help for the form (ai.ts)
  *
  * Queue consumer: opens the pull request for each submission, paced to GitHub's limits (see jobs.ts
  * and pacing.ts).
  * Cron: hourly, refreshes the state of open submission pull requests, deletes the photos of ones
  * closed without merging (see cleanup.ts) and moves old photos to the public bucket (photos.ts);
- * daily, checks every recorded listing and commits what changed (see checks.ts).
+ * daily, checks every recorded listing and commits what changed (see checks.ts). Hourly too, embeds new
+ * products for "similar description" matches (ai.ts).
  *
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
  * opened by the GitHub App, with the commit authored as the user so they're credited.
@@ -36,6 +38,8 @@ import { removeUnpublishedPhotos } from './cleanup.ts';
 import { acceptSubmission, handleMessage } from './jobs.ts';
 import { movePhotosToPublicBucket, servePhoto } from './photos.ts';
 import { listingCheck } from './events.ts';
+import { aiEnabled, refreshProductEmbeddings, suggest as aiSuggest } from './ai.ts';
+import { productCandidates } from './product-index.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
@@ -234,6 +238,28 @@ const listingPage = (env: Env, canonicalUrl: string, marketplace: string) =>
     };
   });
 
+/** Longest listing title /api/suggest takes (ai.ts reads the first 300 characters). */
+const MAX_SUGGEST_TITLE = 1000;
+
+/**
+ * Optional AI help for the form: a plain name and category for a listing title, and products with
+ * a similar description. Only for people who could submit (signed in, account old enough), rate
+ * limited per account, and it only ever answers with words from the title, one of our categories
+ * and slugs of our own products (ai.ts). Any problem on our side is an empty answer, never an error.
+ */
+const suggest: Handler = async (req, env) => {
+  const user = await session(req, env);
+  if (!user) return SIGNED_OUT();
+  const empty = () => json({ similar: [] }, 200, NO_STORE);
+  if (!accountOldEnough(env, user) || !aiEnabled(env)) return empty();
+  const body = (await req.json().catch(() => ({}))) as { title?: unknown };
+  if (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.length > MAX_SUGGEST_TITLE) {
+    return fail(400, 'invalid', `Send { "title": "…" }, 3 to ${MAX_SUGGEST_TITLE} characters.`);
+  }
+  if (env.SUGGEST_LIMIT && !(await env.SUGGEST_LIMIT.limit({ key: `suggest:${user.id}` }).catch(() => ({ success: false }))).success) return empty();
+  return json(await aiSuggest(env, body.title, () => productCandidates(env)).catch(() => ({ similar: [] })), 200, NO_STORE);
+};
+
 const status: Handler = async (_req, env) => json(await capacity(env), 200, { 'Cache-Control': 'no-store' });
 
 /** Read and check a list of JPEG files, stripping their metadata. */
@@ -377,6 +403,7 @@ const routes: Record<string, Handler> = {
   'POST /api/lookup': lookup,
   'POST /api/submit': submit,
   'POST /api/events/listing-check': listingCheck,
+  'POST /api/suggest': suggest,
 };
 
 /** Must match the daily entry in wrangler.jsonc's triggers. */
@@ -458,6 +485,10 @@ export default {
     const moved = await movePhotosToPublicBucket(env).catch((e: unknown) => ({ error: String(e) }));
     if ('error' in moved) console.error('moving photos to the public bucket failed:', moved.error);
     else if (moved.moved || moved.skipped.length) console.log(`photos moved to the public bucket: ${moved.moved}${moved.skipped.length ? `; left (not a photo, or doesn't match its hash): ${moved.skipped.join(', ')}` : ''}`);
+    // Optional: embeddings for "similar description" matches. Never in the way of anything else.
+    const embedded = await refreshProductEmbeddings(env, await productCandidates(env)).catch((e: unknown) => ({ error: String(e) }));
+    if (embedded && 'error' in embedded) console.warn('product embeddings not refreshed:', embedded.error);
+    else if (embedded?.embedded || embedded?.removed) console.log(`product embeddings: ${embedded.embedded} made, ${embedded.removed} removed`);
     if (event.cron === LISTING_CHECKS_CRON) {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });
