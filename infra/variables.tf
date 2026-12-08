@@ -45,6 +45,15 @@ variable "public_photos_bucket" {
 
 # --- The submission App -------------------------------------------------------------------------
 
+variable "branch_prefixes" {
+  description = "Prefixes people may start a branch name with, as in feature/<name>. The App's and tools' own are added in github.tf."
+  type        = list(string)
+  validation {
+    condition     = alltrue([for p in var.branch_prefixes : can(regex("^[a-z][a-z0-9-]*$", p))])
+    error_message = "Prefixes are lowercase words, without the slash."
+  }
+}
+
 variable "submission_app" {
   description = "The GitHub App that opens pull requests for submissions, listing checks and photo moves."
   type = object({

@@ -47,6 +47,9 @@ code_scanning = {
 
 # Only GitHub's own actions and the ones listed; CI never gets a write token by default; and nobody
 # from outside runs our workflows until a maintainer approves their pull request.
+# feature/<name>, fix/<name> and so on (CONTRIBUTING.md, "Branches and pull requests").
+branch_prefixes = ["feature", "fix", "docs", "data", "infra", "ci", "chore"]
+
 actions_policy = {
   allowed_actions              = ["opentofu/setup-opentofu@*"]
   workflow_token               = "read"

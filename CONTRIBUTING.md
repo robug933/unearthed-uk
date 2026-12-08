@@ -232,9 +232,12 @@ each pass alone but break together never reach `main`.
   (`data/reports`, `data/listings`, `data/products`, `data/sellers`, `data/corrections.yaml`) or
   everything else: the site, the API Worker, tooling, and the hazard, marketplace and regulation
   lists the code depends on. The *Pull request scope* check fails if one mixes the two.
-- **`submission/*` branches are the website's.** Only the submission App can create them, and
-  they may only change evidence data.
-- **Site and API work:** use any other branch name, for example `site/…`, `api/…` or `docs/…`.
+- **Branch names** start with one of `feature/`, `fix/`, `docs/`, `data/`, `infra/`, `ci/` or
+  `chore/`, then a short lowercase name: `fix/lamp-dates`. GitHub refuses to create a branch with
+  any other name (the list is `branch_prefixes` in `infra/envs/`). GitHub's *Revert* button picks
+  its own name, so revert with `git revert -m 1 <merge>` on a `fix/` branch instead.
+- **`submission/*` branches are the website's.** Only the submission App can create them (and
+  `checks/*` and `photos/*`, below), and they may only change evidence data.
 - **Automatic changes:** the daily listing checks (`checks/*` branches) and the photo moves
   (`photos/*`) arrive as pull requests from the submission App, which merge themselves through the
   merge queue once CI passes. The *Pull request scope* check keeps every pull request the App opens

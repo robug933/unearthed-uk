@@ -162,16 +162,17 @@ resource "github_repository_ruleset" "main" {
   }
 }
 
-# Only the submission App may create submission/ branches.
+# Only the submission App may create its own branches: submissions, the daily listing checks
+# (worker/src/checks.ts) and photo moves (.github/workflows/photos.yml).
 resource "github_repository_ruleset" "submission_branches" {
-  name        = "submission branches"
+  name        = "App branches"
   repository  = github_repository.site.name
   target      = "branch"
   enforcement = "active"
 
   conditions {
     ref_name {
-      include = ["refs/heads/submission/**"]
+      include = [for prefix in local.app_branch_prefixes : "refs/heads/${prefix}/**"]
       exclude = []
     }
   }
@@ -180,6 +181,35 @@ resource "github_repository_ruleset" "submission_branches" {
     actor_id    = var.submission_app.id
     actor_type  = "Integration"
     bypass_mode = "always"
+  }
+
+  rules {
+    creation = true
+  }
+}
+
+# Branch names: a new branch must start with one of the agreed prefixes, the App's or the
+# tools' (Dependabot, the merge queue). Anyone, admins included, gets an error pushing any other
+# name; existing branches are left alone.
+locals {
+  app_branch_prefixes  = ["submission", "checks", "photos"]
+  tool_branch_prefixes = ["dependabot", "gh-readonly-queue"]
+}
+
+resource "github_repository_ruleset" "branch_names" {
+  name        = "branch names"
+  repository  = github_repository.site.name
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["~ALL"]
+      exclude = concat(
+        ["~DEFAULT_BRANCH"],
+        [for prefix in concat(var.branch_prefixes, local.app_branch_prefixes, local.tool_branch_prefixes) : "refs/heads/${prefix}/**"],
+      )
+    }
   }
 
   rules {
