@@ -1,0 +1,65 @@
+# Credentials
+
+Every secret, token and setting Unearthed runs on: where it lives, what uses it, and how to replace
+it. No values here, ever.
+
+**Where secrets go:** only in the two GitHub environments, never as repository secrets.
+- Repository secrets reach any workflow on any branch.
+- Environment secrets reach only jobs that name the environment and run on `main`, and admins can't bypass that ([infra/github.tf](../infra/github.tf)).
+
+## `submission-worker` environment
+
+Used by the deploy (`worker`, `purge-cache`), photos, remove-photo and verify workflows. The Worker gets its copies when it deploys.
+
+| Secret | What it is | Rotate |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare token "Unearthed deploy". The **Edit Cloudflare Workers** template, plus Account: Workers R2 Storage Edit, Queues Edit, Workers AI Read; Zone `unearthed.org.uk`: DNS Edit, Cache Purge ([worker/README.md](../worker/README.md), steps 1 and 9) | make a new token, set it, run Deploy, delete the old one |
+| `SUBMIT_APP_PRIVATE_KEY` | the submission App's private key (the whole `.pem`) | [submission App](apps/submission-app.md#looking-after-it) |
+| `SUBMIT_APP_CLIENT_SECRET` | the submission App's client secret, for sign-in | [submission App](apps/submission-app.md#looking-after-it) |
+| `SUBMIT_SESSION_SECRET` | signs sign-in sessions, and keys the email links (HMAC) | `openssl rand -base64 48 \| gh secret set SUBMIT_SESSION_SECRET -e submission-worker`, then Deploy. Everyone is signed out, and older unsubscribe links stop working |
+| `CONTACT_FORWARD_TO` | the inbox that mail to contact@ is forwarded to | set the new address here **and** in `infra`, then Deploy and merge any `infra/` change |
+| `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` | optional eBay Browse API keys (read-only, public listings) | new keyset at developer.ebay.com, set both, Deploy |
+
+## `infra` environment
+
+Used only by the *Infrastructure* workflow. `npm run infra:bootstrap` sets these, and also writes `infra/.env` (git-ignored) for local runs.
+
+| Name | Kind | What it is |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | secret | Cloudflare token "Unearthed infra" (permissions in [infra/README.md](../infra/README.md#bootstrap-once)). A different token from the deploy one |
+| `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | secret | R2 token "Unearthed infra state": Object Read & Write, the state bucket only |
+| `INFRA_APP_CLIENT_ID` | variable | the [infra App](apps/infra-app.md)'s client ID |
+| `INFRA_APP_PRIVATE_KEY` | secret | the infra App's private key |
+| `CONTACT_FORWARD_TO` | secret | as above; the infra needs it to verify the forwarding address |
+
+**Rotate:** make the new credential, run `npm run infra:bootstrap` and answer "replace", then delete the old one.
+
+## Repository variables (not secret)
+
+Set by `infra/` (don't edit by hand): `CLOUDFLARE_ACCOUNT_ID`, `SUBMIT_APP_ID`, `SUBMIT_APP_CLIENT_ID`, `SUBMIT_APP_SLUG`, `PHOTOS_URL`.
+
+Set by hand:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AI_ENABLED` | on | `0` is the kill switch for AI suggestions ([runbook](runbook.md)) |
+| `EMAIL_ENABLED` | on | `0` turns every email off |
+| `SITE_URL`, `API_URL` | `https://unearthed.org.uk`, `https://api.unearthed.org.uk` | only for another environment |
+| `CLOUDFLARE_ZONE`, `CONTACT_EMAIL` | `unearthed.org.uk`, contact@ | only for another environment |
+
+## Not in GitHub
+
+| What | Where | Notes |
+|---|---|---|
+| The Worker's own bindings (KV, R2, queues, AI, email) | [worker/wrangler.jsonc](../worker/wrangler.jsonc) | no secrets: bindings, not tokens |
+| The AI Gateway | Cloudflare | reached through the `AI` binding. No token; budget in the dashboard ([infra/README.md](../infra/README.md)) |
+| Your `wrangler login` | `~/.config/.wrangler` in the dev container | your own Cloudflare session, for local commands only |
+| `infra/.env` | your machine, git-ignored | copies of the `infra` secrets, for local plans |
+
+## If one leaks
+
+1. **Revoke or rotate it first,** using the "Rotate" column above. Suspend the App first if it's an App key.
+2. **Check what it could reach.** The permissions above are the limit.
+3. **Look at the audit logs:** GitHub (organisation → Settings → Audit log) and Cloudflare (Manage Account → Audit Log).
+
+GitHub's secret scanning and push protection are on (`infra/`), so a key committed by mistake is usually blocked or reported.

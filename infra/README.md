@@ -6,7 +6,7 @@ them here, in a pull request, rather than in the dashboards.
 | File | What it manages |
 |---|---|
 | [cloudflare.tf](cloudflare.tf) | the site's DNS records (GitHub Pages, www, domain verification), SSL mode and Always Use HTTPS; its security headers, cache rule and www redirect; `photos.unearthed.org.uk` on the public R2 bucket; the AI Gateway (caching, rate limit, authentication) |
-| [github.tf](github.tf) | repository settings and Pages; the `main`, `App branches` and `branch names` rulesets (merge queue, required checks, which branches the App alone may create, allowed branch names); the `submission-worker` and `infra` environments; repository variables; the `submission` label; teams (who maintains the repository; `.github/CODEOWNERS` asks them to review); which GitHub Actions may run (GitHub's own plus a short list, all pinned), the workflows' default token, secret scanning, and approval before outside contributors' workflows run (set by the workflow, as the provider can't) |
+| [github.tf](github.tf) | repository settings and Pages; the `main`, `App branches`, `branch names` and `who pushes` rulesets (merge queue, required checks including the App's "Review rules", which branches the App alone may create, allowed branch names, who may push to which branches); the `submission-worker` and `infra` environments; repository variables; the `submission` label; teams (maintainers and the two reviewer teams; `.github/CODEOWNERS` says who reviews what); which GitHub Actions may run (GitHub's own plus a short list, all pinned), the workflows' default token, secret scanning, and approval before outside contributors' workflows run (set by the workflow, as the provider can't) |
 | [variables.tf](variables.tf) | every name, ID and limit the above use |
 | [envs/production.tfvars](envs/production.tfvars) | their values for production; one file per environment |
 | [imports.tf](imports.tf) | where each existing resource came from (importing is a no-op once it's in the state) |
@@ -14,7 +14,7 @@ them here, in a pull request, rather than in the dashboards.
 **Not here, on purpose:**
 - **The Worker and what it binds to:** its KV namespaces, R2 buckets, queues, rate limiters and `api.` domain. `wrangler deploy` makes those from [worker/wrangler.jsonc](../worker/wrangler.jsonc).
 - **Secrets:** they'd be stored in the state. Set them with `gh secret set` (worker/README.md, step 3).
-- **The GitHub Apps and the API tokens themselves:** the bootstrap below.
+- **The GitHub Apps and the API tokens themselves:** the bootstrap below. What each App does and needs: [docs/apps/](../docs/apps/README.md).
 - **The AI Gateway's daily budget:** it's a gateway *policy*, which the provider can't manage yet. Instead, the workflow checks on every run that the policy exists and is no more than `daily_budget_dollars`.
 - **Cloudflare's own rules:** for example the "Leaked credential check" rate limit, which Cloudflare added itself.
 - **DNS records owned by other services:** Email Routing (MX, SPF, DKIM, DMARC), the Worker (`api.`) and R2 (`photos.`).
@@ -27,7 +27,7 @@ them here, in a pull request, rather than in the dashboards.
 - **Merged to `main`:** [the Infrastructure workflow](../.github/workflows/infra.yml) plans and applies.
   - **Deletions and replacements stop the run.** To go ahead, run the workflow by hand with **allow_destroy** ticked.
   - **Rulesets, the repository and the environments also have `prevent_destroy`.**
-- **Only reviewed changes run.** The submission App can commit to `main` directly, so the workflow first checks that the latest change to `infra/` came through a pull request merged by an admin. A run started by hand must also be by an admin. It only installs the providers pinned in `.terraform.lock.hcl`.
+- **Only reviewed changes run.** As a second line behind the rulesets, the workflow first checks that the latest change to `infra/` came through a pull request merged by an admin. A run started by hand must also be by an admin. It only installs the providers pinned in `.terraform.lock.hcl`.
 - **The logs are public**, like the repository. So the run summary lists only which resources change, never their values. Run `npm run infra -- plan` locally for the detail.
 - **Every Monday** it plans only, and fails if what's live no longer matches, for example after someone changed something in a dashboard. GitHub emails you about the failed run. To resolve it, change `infra/` to match, or re-run it to put things back.
 
