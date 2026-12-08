@@ -51,7 +51,7 @@ required_checks = ["Validate data", "Test and build", "Pull request scope"]
 
 # "Review rules": who must approve what (CODEOWNERS), posted by the App. See worker/README.md
 # before switching it on.
-review_rules_required = false
+review_rules_required = true
 
 merge_queue = {
   merge_method                      = "MERGE"
