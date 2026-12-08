@@ -18,6 +18,7 @@
  */
 import type { Env } from './env.ts';
 import { gh, installationToken } from './github.ts';
+import { errorText, log } from './log.ts';
 
 export const CHECK_NAME = 'Review rules';
 export const MAINTAINERS_TEAM = 'maintainers';
@@ -327,7 +328,9 @@ export async function checkMergeGroup(token: string, repo: string, group: MergeG
 /** Hourly backstop, in case a webhook didn't arrive: every open pull request. */
 export async function checkOpenPullRequests(token: string, repo: string, opts: ReviewOptions = {}): Promise<number> {
   const open = await pages<{ number: number }>(token, `/repos/${repo}/pulls?state=open`, 3);
-  for (const p of open) await checkPullRequest(token, repo, p.number, opts);
+  const posted: number[] = [];
+  for (const p of open) if ((await checkPullRequest(token, repo, p.number, opts)).posted) posted.push(p.number);
+  log('review.backstop', { app: 'review', checked: open.length, posted });
   return open.length;
 }
 
@@ -374,42 +377,57 @@ interface WebhookPayload {
  * it under the App's recent deliveries, where it can be sent again.
  */
 export async function webhookRequest(req: Request, env: Env): Promise<Response> {
-  if (!env.REVIEW_WEBHOOK_SECRET) return Response.json({ error: 'unavailable' }, { status: 503 });
-  if (Number(req.headers.get('Content-Length') ?? 0) > MAX_WEBHOOK_BYTES) return Response.json({ error: 'too-large' }, { status: 413 });
-  const body = new Uint8Array(await req.arrayBuffer());
-  if (body.length > MAX_WEBHOOK_BYTES) return Response.json({ error: 'too-large' }, { status: 413 });
-  if (!(await validSignature(env.REVIEW_WEBHOOK_SECRET, body, req.headers.get('X-Hub-Signature-256')))) {
-    return Response.json({ error: 'bad-signature' }, { status: 401 });
-  }
+  const started = Date.now();
+  const delivery = req.headers.get('X-GitHub-Delivery') ?? undefined;
   const event = req.headers.get('X-GitHub-Event') ?? '';
+  const base = { app: 'review', delivery, ghEvent: event };
+  const refuse = (status: number, error: string) => {
+    log('review.webhook-refused', { ...base, status, error }, 'warn');
+    return Response.json({ error }, { status });
+  };
+  if (!env.REVIEW_WEBHOOK_SECRET) return refuse(503, 'unavailable');
+  if (Number(req.headers.get('Content-Length') ?? 0) > MAX_WEBHOOK_BYTES) return refuse(413, 'too-large');
+  const body = new Uint8Array(await req.arrayBuffer());
+  if (body.length > MAX_WEBHOOK_BYTES) return refuse(413, 'too-large');
+  if (!(await validSignature(env.REVIEW_WEBHOOK_SECRET, body, req.headers.get('X-Hub-Signature-256')))) return refuse(401, 'bad-signature');
   let p: WebhookPayload;
   try {
     p = JSON.parse(new TextDecoder().decode(body)) as WebhookPayload;
   } catch {
-    return Response.json({ error: 'invalid' }, { status: 400 });
+    return refuse(400, 'invalid');
   }
-  if (event === 'ping') return Response.json({ ok: true });
-  const ignored = () => Response.json({ ignored: true }, { status: 202 });
-  if (p.repository?.full_name?.toLowerCase() !== env.GITHUB_REPO.toLowerCase()) return ignored();
+  const action = p.action;
+  const ignored = (reason: string) => {
+    log('review.webhook-ignored', { ...base, action, reason });
+    return Response.json({ ignored: true }, { status: 202 });
+  };
+  if (event === 'ping') {
+    log('review.webhook-ping', base);
+    return Response.json({ ok: true });
+  }
+  if (p.repository?.full_name?.toLowerCase() !== env.GITHUB_REPO.toLowerCase()) return ignored('another repository');
 
   const opts = reviewOptions(env);
   try {
     if (event === 'pull_request' || event === 'pull_request_review') {
-      const relevant = event === 'pull_request' ? PR_ACTIONS.has(p.action ?? '') || (p.action === 'edited' && p.changes?.base !== undefined) : REVIEW_ACTIONS.has(p.action ?? '');
+      const relevant = event === 'pull_request' ? PR_ACTIONS.has(action ?? '') || (action === 'edited' && p.changes?.base !== undefined) : REVIEW_ACTIONS.has(action ?? '');
       const number = p.pull_request?.number;
-      if (!relevant || typeof number !== 'number') return ignored();
+      if (!relevant || typeof number !== 'number') return ignored('action not checked');
       const d = await checkPullRequest(await reviewToken(env), env.GITHUB_REPO, number, opts);
+      log('review.checked', { ...base, action, pr: number, sha: d.sha, ok: d.ok, title: d.title, posted: d.posted, ms: Date.now() - started });
       return Response.json({ ok: d.ok, title: d.title, posted: d.posted });
     }
-    if (event === 'merge_group' && p.action === 'checks_requested') {
+    if (event === 'merge_group' && action === 'checks_requested') {
       const g = p.merge_group;
-      if (typeof g?.head_sha !== 'string' || typeof g.head_ref !== 'string' || typeof g.base_ref !== 'string') return Response.json({ error: 'invalid' }, { status: 400 });
+      if (typeof g?.head_sha !== 'string' || typeof g.head_ref !== 'string' || typeof g.base_ref !== 'string') return refuse(400, 'invalid');
       const d = await checkMergeGroup(await reviewToken(env), env.GITHUB_REPO, { head_sha: g.head_sha, head_ref: g.head_ref, base_ref: g.base_ref }, opts);
-      return d ? Response.json({ ok: d.ok, title: d.title }) : ignored();
+      if (!d) return ignored('not a merge group into the base branch');
+      log('review.checked', { ...base, action, group: g.head_ref, sha: g.head_sha, ok: d.ok, title: d.title, ms: Date.now() - started });
+      return Response.json({ ok: d.ok, title: d.title });
     }
-    return ignored();
+    return ignored('event not checked');
   } catch (e) {
-    console.error(`review rules (${event}) failed:`, String(e));
+    log('review.webhook-failed', { ...base, action, pr: p.pull_request?.number, error: errorText(e) }, 'error');
     return Response.json({ error: 'unavailable' }, { status: 503 });
   }
 }

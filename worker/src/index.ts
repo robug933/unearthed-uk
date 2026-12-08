@@ -28,6 +28,7 @@
  * opened by the GitHub App, with the user as co-author of its commit so they're credited.
  */
 import { checkOpenPullRequests, reviewOptions, reviewToken, webhookRequest } from './review-rules.ts';
+import { errorText, log, nameApps } from './log.ts';
 import { lookUpListing } from '../../scripts/lib/marketplaces/index.ts';
 import { randomSuffix } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
@@ -152,9 +153,13 @@ const callback: Handler = async (req, env, url) => {
   const clearCookie = { 'Set-Cookie': `${STATE_COOKIE}=; Path=/auth; Max-Age=0; HttpOnly; Secure; SameSite=Lax` };
   const cookieNonce = req.headers.get('Cookie')?.match(new RegExp(`(?:^|;\\s*)${STATE_COOKIE}=([^;]+)`))?.[1];
   const state = await verify('oauth-state', url.searchParams.get('state') ?? '', env.SESSION_SECRET);
-  if (!state || !cookieNonce || state.nonce !== cookieNonce) return redirectToSite(env, { error: 'Sign-in expired. Please try again.' }, clearCookie);
+  const refused = (reason: string, message: string) => {
+    log('auth.sign-in-failed', { app: 'submission', reason }, 'warn');
+    return redirectToSite(env, { error: message }, clearCookie);
+  };
+  if (!state || !cookieNonce || state.nonce !== cookieNonce) return refused('state', 'Sign-in expired. Please try again.');
   const code = url.searchParams.get('code');
-  if (!code) return redirectToSite(env, { error: 'GitHub sign-in was cancelled.' }, clearCookie);
+  if (!code) return refused('cancelled', 'GitHub sign-in was cancelled.');
 
   const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST',
@@ -162,13 +167,14 @@ const callback: Handler = async (req, env, url) => {
     body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: `${url.origin}/auth/callback` }),
   });
   const tok = (await tokenRes.json()) as { access_token?: string; error_description?: string };
-  if (!tok.access_token) return redirectToSite(env, { error: tok.error_description ?? 'GitHub sign-in failed.' }, clearCookie);
+  if (!tok.access_token) return refused('token', tok.error_description ?? 'GitHub sign-in failed.');
 
   const userRes = await fetch('https://api.github.com/user', {
     headers: { Authorization: `Bearer ${tok.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'unearthed-submit' },
   });
-  if (!userRes.ok) return redirectToSite(env, { error: 'Could not read your GitHub profile.' }, clearCookie);
+  if (!userRes.ok) return refused(`profile ${userRes.status}`, 'Could not read your GitHub profile.');
   const user = (await userRes.json()) as { id: number; login: string; name?: string | null; created_at?: string };
+  log('auth.signed-in', { app: 'submission', userId: user.id });
   const token = await sign(
     'session',
     { id: user.id, login: user.login, name: user.name || user.login, ...(user.created_at && { created: user.created_at }) } satisfies Session,
@@ -343,6 +349,7 @@ const submit: Handler = async (req, env) => {
   const title = input.product?.name ?? input.listing?.title ?? listing;
   const rec = await acceptSubmission(env, { id, today, suffix, input, user, title, listing, full, previews: small });
   await recordSubmission(env, user).catch(() => undefined);
+  log('submission.accepted', { id, userId: user.id, listing, photos: full.length, credit: input.credit, emailUpdates: Boolean(notifyEmail) });
   // Optional: kept apart from the submission, which becomes public. Never stops it going through.
   if (notifyEmail && emailEnabled(env)) {
     await rememberAddress(env, id, notifyEmail).catch(() => undefined);
@@ -471,6 +478,7 @@ const MY_PRS_CACHE = 5 * 60;
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
+    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
     const url = new URL(req.url);
     const isApi = url.pathname.startsWith('/api/');
     let res: Response;
@@ -479,15 +487,26 @@ export default {
     } catch (e) {
       if (e instanceof SubmissionError) res = fail(400, e.code, e.message);
       else {
-        console.error(e);
+        log('api.error', { method: req.method, path: url.pathname, error: errorText(e), github: e instanceof GitHubError ? e.status : undefined }, 'error');
         const gh = e instanceof GitHubError ? ` (GitHub ${e.status})` : '';
         res = fail(502, 'server', `Something went wrong on our side${gh}. Nothing was submitted. Try again later, or send it through GitHub’s form.`, fallbackUrl(env));
       }
+    }
+    // Every refusal from the API, with its reason (the error code the site shows a message for).
+    if (isApi && res.status >= 400 && res.headers.get('Content-Type')?.includes('json')) {
+      const code = await res
+        .clone()
+        .json()
+        .then((b) => (b as { error?: { code?: string } | string }).error)
+        .then((err) => (typeof err === 'string' ? err : err?.code))
+        .catch(() => undefined);
+      log('api.refused', { method: req.method, path: url.pathname, status: res.status, code }, res.status >= 500 ? 'error' : 'info');
     }
     return secure(isApi ? cors(env, res) : res, { photo: PHOTO_PATH.test(url.pathname) });
   },
 
   async queue(batch: { messages: readonly QueueMessage<SubmissionMessage>[] }, env: Env): Promise<void> {
+    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
     for (const msg of batch.messages) {
       try {
         // Waits and retries are new messages (see jobs.ts), so this one is always finished with.
@@ -495,7 +514,7 @@ export default {
         msg.ack();
       } catch (e) {
         // KV or the queue itself failed: let Cloudflare deliver it again.
-        console.error(`queue message ${msg.body.id}:`, e);
+        log('queue.retry', { id: msg.body.id, error: errorText(e) }, 'error');
         msg.retry({ delaySeconds: 60 });
       }
     }
@@ -503,52 +522,64 @@ export default {
 
   /** Mail to contact@ (Email Routing → this Worker): forward it, and reply once (contact.ts). */
   async email(message: IncomingEmail, env: Env): Promise<void> {
+    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
     const { makeMessage } = await import('./runtime-email.ts');
     await handleContactEmail(message, env, makeMessage);
   },
 
   async scheduled(event: { cron: string }, env: Env): Promise<void> {
+    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
+    const started = Date.now();
+    log('cron.start', { cron: event.cron });
     // Hourly: notice merged or closed submission pull requests, so they leave the in-progress lists.
     await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 50, 0);
-    const cleanup = await removeUnpublishedPhotos(env, appToken(env)).catch((e: unknown) => ({ error: String(e) }));
-    if ('error' in cleanup) console.error('photo cleanup failed:', cleanup.error);
-    else if (cleanup.skipped) console.warn(`photo cleanup skipped: ${cleanup.skipped}`);
+    const cleanup = await removeUnpublishedPhotos(env, appToken(env)).catch((e: unknown) => ({ error: errorText(e) }));
+    if ('error' in cleanup) log('photos.cleanup-failed', { error: cleanup.error }, 'error');
+    else if (cleanup.skipped) log('photos.cleanup-skipped', { reason: cleanup.skipped }, 'warn');
     else if (cleanup.done.length || cleanup.cancelled.length || cleanup.hidden.length)
-      console.log(`photo cleanup: ${cleanup.hidden.length} photos hidden; ${cleanup.done.length} submissions done, ${cleanup.removed.length} photos deleted, ${cleanup.kept.length} kept (still used), ${cleanup.cancelled.length} cancelled (reopened or merged)`);
-    const moved = await movePhotosToPublicBucket(env).catch((e: unknown) => ({ error: String(e) }));
-    if ('error' in moved) console.error('moving photos to the public bucket failed:', moved.error);
-    else if (moved.moved || moved.skipped.length) console.log(`photos moved to the public bucket: ${moved.moved}${moved.skipped.length ? `; left (not a photo, or doesn't match its hash): ${moved.skipped.join(', ')}` : ''}`);
+      log('photos.cleanup', {
+        hidden: cleanup.hidden.length,
+        submissions: cleanup.done,
+        removed: cleanup.removed.length,
+        kept: cleanup.kept.length,
+        cancelled: cleanup.cancelled,
+      });
+    const moved = await movePhotosToPublicBucket(env).catch((e: unknown) => ({ error: errorText(e) }));
+    if ('error' in moved) log('photos.move-failed', { error: moved.error }, 'error');
+    else if (moved.moved || moved.skipped.length) log('photos.moved', { moved: moved.moved, skipped: moved.skipped }, moved.skipped.length ? 'warn' : 'info');
     // Backstop for the "Review rules" check, in case a webhook didn't arrive. Fails quietly until
     // the review App is set up (docs/apps/review-app.md).
     const reviewed = await reviewToken(env)
       .then((t) => checkOpenPullRequests(t, env.GITHUB_REPO, reviewOptions(env)))
-      .catch((e: unknown) => ({ error: String(e) }));
-    if (typeof reviewed === 'object') console.warn('review rules backstop failed:', reviewed.error);
+      .catch((e: unknown) => ({ error: errorText(e) }));
+    if (typeof reviewed === 'object') log('review.backstop-failed', { app: 'review', error: reviewed.error }, 'warn');
     // Optional: embeddings for "similar description" matches. Never in the way of anything else.
-    const embedded = await refreshProductEmbeddings(env, await productCandidates(env)).catch((e: unknown) => ({ error: String(e) }));
-    if (embedded && 'error' in embedded) console.warn('product embeddings not refreshed:', embedded.error);
-    else if (embedded?.embedded || embedded?.removed) console.log(`product embeddings: ${embedded.embedded} made, ${embedded.removed} removed`);
+    const embedded = await refreshProductEmbeddings(env, await productCandidates(env)).catch((e: unknown) => ({ error: errorText(e) }));
+    if (embedded && 'error' in embedded) log('ai.embeddings-failed', { error: embedded.error }, 'warn');
+    else if (embedded?.embedded || embedded?.removed) log('ai.embeddings', { made: embedded.embedded, removed: embedded.removed });
     if (event.cron === WATCH_DIGEST_CRON && env.WATCHES) {
       // Optional, like every email: a failure here is logged and nothing else waits on it.
       const digest = await productsFromSite(env)
         .then((products) => sendWatchDigest(env, products))
-        .catch((e: unknown) => ({ error: String(e) }));
-      if ('error' in digest) console.warn('watch digest failed:', digest.error);
-      else console.log(`watch digest: ${digest.changed} products changed, ${digest.emails} emails sent`);
+        .catch((e: unknown) => ({ error: errorText(e) }));
+      if ('error' in digest) log('watch.digest-failed', { error: digest.error }, 'warn');
+      else log('watch.digest', { changed: digest.changed, emails: digest.emails });
     }
     if (event.cron === LISTING_CHECKS_CRON) {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });
-      if (run.waitingFor) {
-        console.log(`listing checks ${today}: not run, the last pull request is still open (${run.waitingFor})`);
-        return;
-      }
       const count = (o: string) => run.results.filter((r) => r.outcome === o).length;
-      console.log(
-        `listing checks ${today}: ${count('recorded')} recorded, ${count('unchanged')} unchanged, ${count('skipped')} skipped` +
-          (run.pr ? `, pull request ${run.pr.url}` : '') +
-          (run.skipped.length ? `; left out (edited meanwhile): ${run.skipped.join(', ')}` : ''),
-      );
+      if (run.waitingFor) log('listing-checks.not-run', { app: 'submission', reason: 'last pull request still open', waitingFor: run.waitingFor });
+      else
+        log('listing-checks.run', {
+          app: 'submission',
+          recorded: count('recorded'),
+          unchanged: count('unchanged'),
+          skipped: count('skipped'),
+          pr: run.pr?.number,
+          leftOut: run.skipped.length ? run.skipped : undefined,
+        });
     }
+    log('cron.done', { cron: event.cron, ms: Date.now() - started });
   },
 };

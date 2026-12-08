@@ -42,7 +42,14 @@ The merge queue waits for every required check: Validate data, Test and build, P
 
   The issue form always works, so nothing is lost.
 - **A "Web submission … failed" issue opened** (label `submission-failed`): the queue gave up on it after its retries. The issue says why.
-- **Worker logs:** `npx wrangler tail --config worker/wrangler.jsonc`.
+- **Worker logs:** Cloudflare dashboard → Workers & Pages → unearthed → Observability (kept up to a week), or live with `npx wrangler tail --config worker/wrangler.jsonc`. Each line has an `event` to filter on, for example:
+  - `submission.*` (`id` is the submission's reference), plus `queue.retry`;
+  - `review.*` (`delivery` matches the review App's Recent deliveries on GitHub);
+  - `github.token` (`app` says which App, with the permissions asked for), `github.rate-limit-low` and `github.rate-limited`;
+  - `api.refused` and `api.error`, plus `auth.*`;
+  - `cron.*`, `listing-check`, `photos.*`, `email.*`, `watch.*`, `contact.*` and `ai.*`.
+
+  Logs never hold email addresses, IP addresses or what anyone wrote ([worker/src/log.ts](../worker/src/log.ts)).
 - **A bad Worker deploy:** revert the pull request (the merge queue redeploys), or `npx wrangler rollback --config worker/wrangler.jsonc` for the previous version straight away.
 
 ## A flood of submissions or spam

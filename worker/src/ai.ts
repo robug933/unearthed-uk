@@ -20,6 +20,7 @@
  * Product embeddings are made by the hourly cron (`refreshProductEmbeddings`) and kept in KV, so a
  * request only ever embeds its own title.
  */
+import { log } from './log.ts';
 import { CATEGORIES, type Category } from '../../src/lib/schema.ts';
 import type { ProductCandidate } from '../../src/lib/product-match.ts';
 import { sha256Hex } from './base64.ts';
@@ -66,10 +67,10 @@ async function run(env: Env, model: string, inputs: unknown, calls = 1): Promise
   try {
     return await Promise.race([
       env.AI!.run(model, inputs, { gateway: { id: env.AI_GATEWAY || DEFAULT_GATEWAY, cacheTtl: 86_400, collectLog: false } }),
-      new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), TIMEOUT_MS))),
+      new Promise<null>((resolve) => (timer = setTimeout(() => (log('ai.timeout', { model, ms: TIMEOUT_MS }, 'warn'), resolve(null)), TIMEOUT_MS))),
     ]);
   } catch (e) {
-    console.warn(`AI ${model} unavailable: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
+    log('ai.unavailable', { model, error: String((e as Error)?.message ?? e).slice(0, 200) }, 'warn');
     return null;
   } finally {
     clearTimeout(timer);

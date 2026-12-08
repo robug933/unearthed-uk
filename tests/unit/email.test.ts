@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isEmail, sendEmail } from '../../worker/src/email.ts';
+import { log, logSink } from '../../worker/src/log.ts';
 import type { Env } from '../../worker/src/env.ts';
 import {
   addressHash,
@@ -88,6 +89,31 @@ describe('sending email', () => {
   it('accepts ordinary addresses only', () => {
     expect(isEmail('someone@example.co.uk')).toBe(true);
     for (const bad of ['', 'someone', 'a@b', 'a b@example.com', '<a@example.com>', 'a@example.com, b@example.com']) expect(isEmail(bad)).toBe(false);
+  });
+});
+
+describe('logging', () => {
+  it('records what happened, never the address or what was written', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const write = logSink.write;
+    logSink.write = (level, line) => void lines.push({ level, ...line });
+    try {
+      log('test', { kept: 1, dropped: undefined });
+      expect(lines[0]).toEqual({ level: 'info', event: 'test', kept: 1 });
+      const { env: e, mail } = env();
+      await askToWatch(e, 'someone@example.com', lamp);
+      await confirmWatch(e, tokenFrom(mail[0]!.text));
+      await sendEmail(env({ EMAIL: { send: () => Promise.reject(new Error('to someone@example.com')) } }).env, { to: 'someone@example.com', subject: 'Hi', text: 'Private words', kind: 'test' });
+      expect(lines.map((l) => l.event)).toEqual(['test', 'email.sent', 'email.not-sent']);
+      expect(lines[1]).toMatchObject({ kind: 'watch-confirm' });
+      const all = JSON.stringify(lines);
+      expect(all).not.toContain('Private words');
+      expect(all).not.toContain('Hi');
+      expect(all).not.toContain('example.com');
+      expect(lines[2]).toMatchObject({ error: 'to [address]' });
+    } finally {
+      logSink.write = write;
+    }
   });
 });
 

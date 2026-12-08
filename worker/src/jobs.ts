@@ -13,6 +13,7 @@
  * message carries its booked slot and how many real failures it has had. Waiting for a slot, or
  * for GitHub to lift a rate limit, never counts as a failure, however long it takes.
  */
+import { errorText, log } from './log.ts';
 import { sha256Hex } from './base64.ts';
 import { photosOrigin, type Env, type SubmissionMessage } from './env.ts';
 import { GitHubError, openIssueOnce, openPullRequest } from './github.ts';
@@ -126,6 +127,7 @@ export async function handleMessage(env: Env, body: SubmissionMessage, deps: Dep
     await savePace(env.RATE_LIMIT, pace);
   }
   if (slotAt > now + 1000) {
+    log('submission.scheduled', { id: body.id, at: new Date(slotAt).toISOString(), writes });
     await sendLater(env, { ...body, writes, slotAt }, slotAt - now);
     if (rec && rec.expectedAt !== new Date(slotAt).toISOString()) await updateRecord(env.TRACKING, body.id, { expectedAt: new Date(slotAt).toISOString() });
     return;
@@ -140,7 +142,7 @@ export async function handleMessage(env: Env, body: SubmissionMessage, deps: Dep
     const t = Date.now();
     const paused = pause(await readPace(env.RATE_LIMIT), out.rateLimited, t);
     await savePace(env.RATE_LIMIT, paused);
-    console.warn(`GitHub is limiting us: pausing submissions until ${new Date(paused.pausedUntil).toISOString()}`);
+    log('submission.paused', { app: 'submission', id: body.id, until: new Date(paused.pausedUntil).toISOString() }, 'warn');
     await sendLater(env, { id: body.id, writes, failures }, paused.pausedUntil - t);
   } else {
     await sendLater(env, { id: body.id, writes, failures: failures + 1 }, out.retryInSeconds * 1000);
@@ -157,6 +159,7 @@ export async function processSubmission(env: Env, ctx: { id: string; failures: n
   const obj = await env.PHOTOS.get(jobKey(ctx.id));
   if (!obj) {
     await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message: 'The saved submission is missing.' });
+    log('submission.failed', { id: ctx.id, reason: 'saved job missing' }, 'error');
     return { done: true };
   }
   const job = JSON.parse(await obj.text()) as Job;
@@ -206,22 +209,26 @@ export async function processSubmission(env: Env, ctx: { id: string; failures: n
       expectedAt: undefined,
       checkedAt: new Date().toISOString(),
     });
+    log('submission.pr-opened', { app: 'submission', id: ctx.id, pr: pr.number, attempt: ctx.failures + 1 });
     if (opened) await notifySubmitter(env, opened);
     // The job holds the contributor's GitHub identity; the pull request is now the record.
     await env.PHOTOS.delete(jobKey(ctx.id)).catch(() => undefined);
     return { done: true };
   } catch (e) {
     if (e instanceof SubmissionError) {
+      log('submission.failed', { id: ctx.id, reason: e.code, error: errorText(e) }, 'warn');
       await failed(env, ctx, job, e.message, e.message);
       return { done: true };
     }
     if (e instanceof GitHubError && e.rateLimited) {
       await updateRecord(env.TRACKING, ctx.id, { state: 'waiting', message: 'GitHub asked us to slow down. It’s still in the queue and will go through.' });
+      log('submission.rate-limited', { app: 'submission', id: ctx.id, retryAfter: e.retryAfter }, 'warn');
       return { done: false, rateLimited: e.retryAfter! };
     }
     const attempt = ctx.failures + 1;
-    console.error(`submission ${ctx.id}, attempt ${attempt}:`, e);
+    log('submission.attempt-failed', { app: 'submission', id: ctx.id, attempt, of: MAX_ATTEMPTS, error: errorText(e), github: e instanceof GitHubError ? e.status : undefined }, 'error');
     if (attempt >= MAX_ATTEMPTS) {
+      log('submission.failed', { id: ctx.id, reason: 'attempts used up' }, 'error');
       await failed(env, ctx, job, 'We couldn’t open the pull request on GitHub. A maintainer will look at it.', String((e as Error).message ?? e));
       return { done: true };
     }
@@ -256,6 +263,6 @@ async function failed(env: Env, ctx: { id: string; token: () => Promise<string> 
       ].join('\n'),
     });
   } catch (e) {
-    console.error(`couldn't open an issue for failed submission ${ctx.id}:`, e);
+    log('submission.issue-failed', { app: 'submission', id: ctx.id, error: errorText(e) }, 'error');
   }
 }

@@ -7,6 +7,7 @@
  * The reply is careful not to make noise: never to automated mail, mailing lists or bounces, and
  * at most once a week per sender. A failed reply never stops the forward.
  */
+import { log } from './log.ts';
 import type { Env } from './env.ts';
 import { hmacHex, randomToken } from './email.ts';
 
@@ -91,18 +92,21 @@ async function firstThisWeek(env: Env, from: string): Promise<boolean> {
 export async function handleContactEmail(msg: IncomingEmail, env: Env, makeMessage: MakeMessage): Promise<{ forwarded: boolean; replied: boolean }> {
   if (!env.CONTACT_FORWARD_TO) {
     msg.setReject('This address is not accepting mail at the moment.');
+    log('contact.rejected', { reason: 'no forwarding address' }, 'warn');
     return { forwarded: false, replied: false };
   }
   await msg.forward(env.CONTACT_FORWARD_TO);
   let replied = false;
+  const automated = isAutomated(msg);
   try {
-    if (!isAutomated(msg) && (await firstThisWeek(env, msg.from))) {
+    if (!automated && (await firstThisWeek(env, msg.from))) {
       await msg.reply(makeMessage(msg.to, msg.from, replyMime(env, msg)));
       replied = true;
     }
   } catch (e) {
     // Never the sender's address in logs.
-    console.warn(`contact auto-reply not sent: ${(e as Error).message}`);
+    log('contact.reply-failed', { error: (e as Error).message }, 'warn');
   }
+  log('contact.received', { forwarded: true, replied, automated });
   return { forwarded: true, replied };
 }
