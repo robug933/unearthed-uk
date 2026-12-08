@@ -317,6 +317,16 @@ resource "github_repository_environment" "secrets" {
   repository        = github_repository.site.name
   environment       = each.key
   can_admins_bypass = false
+  # Whoever started a run may approve it: with one maintainer, nobody else could. The approval is a
+  # pause to read the plan before anything changes.
+  prevent_self_review = false
+
+  dynamic "reviewers" {
+    for_each = contains(keys(var.approvers), each.key) ? [var.approvers[each.key]] : []
+    content {
+      teams = [for team in reviewers.value : github_team.teams[team].id]
+    }
+  }
 
   deployment_branch_policy {
     protected_branches     = false

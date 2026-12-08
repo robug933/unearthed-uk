@@ -24,12 +24,15 @@ them here, in a pull request, rather than in the dashboards.
 ## How changes go live
 
 - **A pull request that touches `infra/`** is formatted and validated (`tofu fmt`, `tofu validate`; no credentials).
-- **Merged to `main`:** [the Infrastructure workflow](../.github/workflows/infra.yml) plans and applies.
+- **Merged to `main`:** [the Infrastructure workflow](../.github/workflows/infra.yml) plans, then waits for your approval before it applies.
+  - **The plan uses read-only credentials** (the `infra-plan` environment, [docs/credentials.md](../docs/credentials.md)). It can look at everything and change nothing.
+  - **If anything would change, the `apply` job waits for a maintainer's approval** (the `infra` environment; `approvers` in `envs/<env>.tfvars`). Read the plan in the run's summary, then approve it (the run page → *Review deployments*). With one maintainer you approve your own runs: the point is the pause, not a second person.
+  - **The apply plans again** with the credentials that can change things, and only goes ahead if it changes the same resources in the same ways as the plan you approved. If not, run the workflow again and read the new plan.
   - **Deletions and replacements stop the run.** To go ahead, run the workflow by hand with **allow_destroy** ticked.
   - **Rulesets, the repository and the environments also have `prevent_destroy`.**
 - **Only reviewed changes run.** As a second line behind the rulesets, the workflow first checks that the latest change to `infra/` came through a pull request merged by an admin. A run started by hand must also be by an admin. It only installs the providers pinned in `.terraform.lock.hcl`.
 - **The logs are public**, like the repository. So the run summary lists only which resources change, never their values. Run `npm run infra -- plan` locally for the detail.
-- **Every Monday** it plans only, and fails if what's live no longer matches, for example after someone changed something in a dashboard. GitHub emails you about the failed run. To resolve it, change `infra/` to match, or re-run it to put things back.
+- **Every Monday** it plans only (read-only, so nothing to approve), and fails if what's live no longer matches, for example after someone changed something in a dashboard. GitHub emails you about the failed run. To resolve it, change `infra/` to match, or re-run it to put things back.
 
 Pull requests don't show a plan, because credentials only reach jobs on `main`. To see one before merging, run it yourself: `npm run infra -- plan`.
 

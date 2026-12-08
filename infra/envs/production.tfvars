@@ -47,6 +47,12 @@ teams = {
   }
 }
 
+# Jobs in these environments wait for an approval from one of these teams: the Infrastructure
+# workflow's apply (the plan runs first, read-only, in infra-plan).
+approvers = {
+  infra = ["maintainers"]
+}
+
 required_checks = ["Validate data", "Test and build", "Pull request scope", "Dependency review"]
 
 # "Review rules": who must approve what (CODEOWNERS), posted by the App. See worker/README.md
