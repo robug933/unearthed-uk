@@ -147,3 +147,38 @@ import {
   to = cloudflare_email_sending_subdomain.noreply
   id = "${local.zone_id}/${each.value}"
 }
+
+# Email Routing as set up in the dashboard: the destination address (found by matching the secret,
+# so its value never appears in a plan), any existing contact@ rule, and the zone's catch-all.
+data "cloudflare_email_routing_addresses" "account" {
+  account_id = var.cloudflare_account_id
+}
+
+data "cloudflare_email_routing_rules" "zone" {
+  zone_id = local.zone_id
+}
+
+import {
+  # nonsensitive: the map holds only the address's ID, under a fixed key.
+  for_each = var.adopt.enabled ? nonsensitive({
+    for a in data.cloudflare_email_routing_addresses.account.result : "contact" => a.id
+    if lower(a.email) == lower(var.contact_forward_to)
+  }) : {}
+  to = cloudflare_email_routing_address.contact
+  id = "${var.cloudflare_account_id}/${each.value}"
+}
+
+import {
+  for_each = var.adopt.enabled ? {
+    for r in data.cloudflare_email_routing_rules.zone.result : "contact" => r.id...
+    if length([for m in r.matchers : m if m.type == "literal" && lower(m.value) == "${var.contact_address}@${var.zone_name}"]) > 0
+  } : {}
+  to = cloudflare_email_routing_rule.contact
+  id = "${local.zone_id}/${each.value[0]}"
+}
+
+import {
+  for_each = local.adopt
+  to       = cloudflare_email_routing_catch_all.zone
+  id       = local.zone_id
+}

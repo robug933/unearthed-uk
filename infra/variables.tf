@@ -38,6 +38,22 @@ variable "photos_subdomain" {
   type        = string
 }
 
+variable "contact_address" {
+  description = "The one address the zone receives mail at (its local part, e.g. contact). Everything else bounces."
+  type        = string
+}
+
+variable "contact_forward_to" {
+  description = "Where mail to the contact address goes: a maintainer's own inbox. From the infra environment's secret (TF_VAR_contact_forward_to), never from git."
+  type        = string
+  sensitive   = true
+}
+
+variable "worker_name" {
+  description = "The API Worker's name (worker/wrangler.jsonc), which handles mail to the contact address."
+  type        = string
+}
+
 variable "email_sending_subdomain" {
   description = "The subdomain the Worker sends email from (Cloudflare Email Service), e.g. noreply."
   type        = string

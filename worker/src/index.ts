@@ -46,6 +46,7 @@ import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSche
 import { sign, verify, verifySession, type Session } from './tokens.ts';
 import { activeRecords, getRecord, inProgressFor, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
 import { emailEnabled, isEmail, normaliseEmail } from './email.ts';
+import { handleContactEmail, type IncomingEmail } from './contact.ts';
 import { notifySubmitter, rememberAddress, stopSubmissionEmails } from './notify.ts';
 import { confirmRequest, productsFromSite, sendWatchDigest, stopRequest, watchRequest } from './watch.ts';
 
@@ -494,6 +495,12 @@ export default {
         msg.retry({ delaySeconds: 60 });
       }
     }
+  },
+
+  /** Mail to contact@ (Email Routing → this Worker): forward it, and reply once (contact.ts). */
+  async email(message: IncomingEmail, env: Env): Promise<void> {
+    const { makeMessage } = await import('./runtime-email.ts');
+    await handleContactEmail(message, env, makeMessage);
   },
 
   async scheduled(event: { cron: string }, env: Env): Promise<void> {

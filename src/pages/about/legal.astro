@@ -1,6 +1,10 @@
 ---
 import Prose from '../../layouts/Prose.astro';
 import { paths } from '../../lib/links';
+import { newIssueUrl } from '../../lib/site';
+import ContactNotForProducts from '../../components/ContactNotForProducts.astro';
+
+const correctionUrl = newIssueUrl('correction.yml');
 ---
 
 <Prose eyebrow="About" title="Legal" lede="What Unearthed is, what it isn’t, and how to raise a concern.">
@@ -8,6 +12,41 @@ import { paths } from '../../lib/links';
   <p>
     Unearthed publishes evidence submitted by buyers about products they bought, checked by volunteer maintainers before publication. We aim to publish only
     statements that are true, supported by the evidence on the same page, and in the public interest. Opinions are clearly identified as the buyer’s own account.
+  </p>
+
+  <h2 id="checks">What maintainers check, and what they don’t</h2>
+  <p>Before a report is published, a maintainer checks that:</p>
+  <ul>
+    <li>each finding is shown by the photos attached to it, and describes what they show in plain facts;</li>
+    <li>the listing, seller and product details match the screenshots and the marketplace;</li>
+    <li>it follows the <a href={paths.guide('evidence-standard')}>evidence standard</a>, and holds nothing private or unrelated.</li>
+  </ul>
+  <p>Maintainers don’t:</p>
+  <ul>
+    <li>examine or test the products themselves, or confirm that every unit sold under a listing has the same fault;</li>
+    <li>verify who the buyer is, or that their account of what happened (for example what a seller said) is complete. Each account is the buyer’s own, in their words;</li>
+    <li>make findings about anyone’s intentions. A report says what a buyer found in what they received, not why.</li>
+  </ul>
+  <p>
+    The <a href={`${paths.about('methodology')}#verification`}>verification level</a> on each report says how far it has been confirmed: reviewed, corroborated by
+    other buyers, or confirmed by an official source such as a recall.
+  </p>
+
+  <h2 id="complaints">If you think something here is wrong or unlawful</h2>
+  <p>
+    Every complaint and every request for a change goes through the <a href={correctionUrl ?? paths.about('corrections')}>correction form</a>. Say which page and
+    which statement, what’s wrong, and how you know. We take every complaint seriously, whoever it’s from.
+  </p>
+  <p>
+    The form is public, on GitHub. If the problem is private information (for example something readable in a photo), say which photo and what kind of information,
+    without repeating it.
+  </p>
+  <p>If you’re named on the site, you can also <a href={paths.about('right-of-reply')}>reply</a>, and we publish your response in full.</p>
+  <ContactNotForProducts />
+  <p>
+    We aim to acknowledge complaints within two working days. If we may have got something wrong, we can take a statement or a report down while we look into
+    it. We tell the buyer who submitted it, so they can respond, without passing on their details. Whatever we decide, we tell you, and any change is logged on
+    the <a href={paths.about('corrections')}>corrections page</a>.
   </p>
   <p>
     Named businesses can <a href={paths.about('right-of-reply')}>respond</a>, and their response is published in full. Errors are corrected promptly and logged on

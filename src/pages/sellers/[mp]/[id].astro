@@ -1,6 +1,7 @@
 ---
 import Base from '../../../layouts/Base.astro';
 import PageHeader from '../../../components/PageHeader.astro';
+import EvidenceNote from '../../../components/EvidenceNote.astro';
 import ProductCard from '../../../components/ProductCard.astro';
 import StatusPill from '../../../components/StatusPill.astro';
 import ResponseBox from '../../../components/ResponseBox.astro';
@@ -19,8 +20,9 @@ interface Props {
 const { s } = Astro.props;
 ---
 
-<Base title={`${s.data.name} on ${s.marketplace.data.name}`} description={`${s.data.name} sold ${plural(s.products.length, 'dangerous product')} documented on Unearthed.`}>
-  <PageHeader eyebrow={`Seller on ${s.marketplace.data.name}`} title={s.data.name} lede={`Linked to ${plural(s.products.length, 'dangerous product')} across ${plural(s.listings.length, 'listing')}.`} />
+<Base title={`${s.data.name} on ${s.marketplace.data.name}`} description={`${s.data.name}: ${plural(s.products.length, 'product')} reported by buyers on Unearthed.`}>
+  <PageHeader eyebrow={`Seller on ${s.marketplace.data.name}`} title={s.data.name} lede={`Linked to ${plural(s.products.length, 'reported product')} across ${plural(s.listings.length, 'listing')}.`} />
+  <EvidenceNote class="mb-6" />
 
   <dl class="card grid max-w-3xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 p-5 text-sm">
     <dt class="font-semibold">Marketplace</dt>

@@ -165,3 +165,39 @@ resource "cloudflare_email_sending_subdomain" "noreply" {
   drop_suppressed_recipients = true
   preview_enabled            = false
 }
+
+# --- Email: receiving at contact@ only -------------------------------------------------------------
+
+# Mail to contact@ goes to the Worker (worker/src/contact.ts), which forwards it to a maintainer
+# and replies once a week per sender: anything about a product, listing, seller or report goes
+# through the public GitHub forms. Email Routing itself (its MX, SPF and DKIM records) was switched
+# on in the dashboard and keeps its own records.
+resource "cloudflare_email_routing_address" "contact" {
+  account_id = var.cloudflare_account_id
+  email      = var.contact_forward_to
+}
+
+resource "cloudflare_email_routing_rule" "contact" {
+  zone_id  = local.zone_id
+  name     = "${var.contact_address}@: the Worker forwards it and replies"
+  enabled  = true
+  priority = 0
+  matchers = [{
+    type  = "literal"
+    field = "to"
+    value = "${var.contact_address}@${var.zone_name}"
+  }]
+  actions = [{
+    type  = "worker"
+    value = [var.worker_name]
+  }]
+}
+
+# No catch-all: mail to any other address bounces, so nobody thinks a guessed address reaches us.
+resource "cloudflare_email_routing_catch_all" "zone" {
+  zone_id  = local.zone_id
+  name     = "Everything else bounces"
+  enabled  = false
+  matchers = [{ type = "all" }]
+  actions  = [{ type = "drop" }]
+}

@@ -1,0 +1,16 @@
+---
+/**
+ * The contact address is for Unearthed itself. Anything about a product, listing, seller or report
+ * goes through the public forms, so it's on the record.
+ */
+import { SITE } from '../lib/site';
+---
+
+{
+  SITE.contactEmail && (
+    <p data-contact-note>
+      <strong>{SITE.contactEmail}</strong> is for questions about Unearthed itself, not about a product, listing, seller or report. We don’t act on emails about those:
+      use the forms on this page, so every request and what we did about it is on the record.
+    </p>
+  )
+}

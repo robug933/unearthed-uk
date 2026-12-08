@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ site }) => {
   const reports = model.reports.filter((r) => r.public && r.product.public && r.product.kind === 'problems').slice(0, 50);
   return rss({
     title: 'Unearthed: new reports',
-    description: 'New evidence of dangerous electrical products sold online to UK buyers.',
+    description: 'New buyer reports, with photo evidence, of electrical products sold online to UK buyers.',
     site: absoluteUrl('', site),
     trailingSlash: true,
     items: reports.map((r) => ({

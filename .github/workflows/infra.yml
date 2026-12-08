@@ -78,6 +78,9 @@ jobs:
       # else the repository variable.
       AWS_ENDPOINT_URL_S3: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
       TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      # Where mail to contact@ is forwarded (infra/cloudflare.tf). A secret, so it never reaches git
+      # or the logs; the variable is marked sensitive, so plans don't show it either.
+      TF_VAR_contact_forward_to: ${{ secrets.CONTACT_FORWARD_TO }}
       TF_IN_AUTOMATION: '1'
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

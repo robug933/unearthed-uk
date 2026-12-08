@@ -88,6 +88,12 @@ It walks you through these steps, and is safe to run again:
    - The submission App can't change the repository's settings.
    - This App's key only reaches jobs on `main`.
 
+   For mail to contact@ (`cloudflare.tf`), the Cloudflare token also needs **Account: Email Routing
+   Addresses Edit** and **Zone: Email Routing Rules Edit**. Add the secret `CONTACT_FORWARD_TO` to
+   the `infra` environment too: the inbox that mail to contact@ is forwarded to. It never goes in
+   git, and plans don't show it. The `submission-worker` environment needs the same secret, where
+   the Worker reads it.
+
 4. **A first plan:** it should only import what already exists, ending "N to import, 0 to add, 0 to destroy". Merging `infra/` then applies it.
 
 **Rotating a credential:** make a new one, run the bootstrap again and answer "replace", then delete the old one.
