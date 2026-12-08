@@ -57,6 +57,20 @@ Used only by the *Infrastructure* workflow. `npm run infra:bootstrap` sets these
 
 **Rotate:** make the new credential, run `npm run infra:bootstrap` and answer "replace", then delete the old one.
 
+## `infra-plan` environment
+
+Used by the *Infrastructure* workflow's `plan` job: every plan, and the weekly check that what's live matches `infra/`. Everything here can read, not change. A plan that needs to change something waits for a maintainer's approval in the `infra` environment, which holds the credentials that can.
+
+| Name | Kind | What it is |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | secret | Cloudflare token "Unearthed infra (read)": the **Read** version of each permission the infra token has ([infra/README.md](../infra/README.md#bootstrap-once)). Account: AI Gateway Read, Workers R2 Storage Read, Email Sending Read, Email Routing Addresses Read. Zone `unearthed.org.uk`: Zone Read, Zone Settings Read, DNS Read, Transform Rules Read, Cache Rules Read, Single Redirect Read, Email Routing Rules Read |
+| `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | secret | R2 token "Unearthed infra state (read)": **Object Read only**, the state bucket only. Plans don't lock the state, so they don't need to write |
+| `INFRA_APP_CLIENT_ID` | variable | the same as in `infra` |
+| `INFRA_APP_PRIVATE_KEY` | secret | the same key as in `infra`. The workflow asks GitHub for a token with read permissions only |
+| `CONTACT_FORWARD_TO` | secret | the same as in `infra` (plans compare it, and never show it) |
+
+**Rotate:** make the new credential, set it with `gh secret set <name> --env infra-plan --repo unearthed-report/uk`, then delete the old one.
+
 ## Repository variables (not secret)
 
 Set by `infra/` (don't edit by hand): `CLOUDFLARE_ACCOUNT_ID`, `SUBMIT_APP_ID`, `SUBMIT_APP_CLIENT_ID`, `SUBMIT_APP_SLUG`, `PHOTOS_URL`.

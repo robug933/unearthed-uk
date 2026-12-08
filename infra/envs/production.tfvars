@@ -90,9 +90,10 @@ secret_scanning_non_provider_patterns = false
 #   submission-worker  the Worker's deploy, and /verify (the App key)
 #   photo-storage      photo moves and removals: an R2-only token, and the App key
 #   cache-purge        a token that can only clear this zone's cache
-#   infra              the Infrastructure workflow
+#   infra              the Infrastructure workflow's apply: credentials that can change things
+#   infra-plan         its plan and the weekly drift check: read-only credentials
 #   github-pages       no secrets, but it deploys the site
-secret_environments = ["submission-worker", "photo-storage", "cache-purge", "infra", "github-pages"]
+secret_environments = ["submission-worker", "photo-storage", "cache-purge", "infra", "infra-plan", "github-pages"]
 
 dns_records = [
   # GitHub Pages
