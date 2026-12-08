@@ -8,6 +8,7 @@ const pages = [
   'products/example-metal-desk-lamp/',
   'products/example-usb-charger/',
   'checked/',
+  'alerts/',
   'marketplaces/',
   'marketplaces/amazon-uk/',
   'sellers/amazon-uk/A1EXAMPLE0001/',

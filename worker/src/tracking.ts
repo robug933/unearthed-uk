@@ -13,6 +13,7 @@
  */
 import type { Env, KVLike } from './env.ts';
 import { gh } from './github.ts';
+import { notifySubmitter } from './notify.ts';
 
 export type State =
   /** Saved and queued; the pull request hasn't been opened yet. */
@@ -44,6 +45,8 @@ export interface SubmissionRecord {
   /** When the pull request's state was last read from GitHub. */
   checkedAt?: string;
   pr?: { number: number; url: string };
+  /** The product's slug, once the pull request is open (for the "published" email's link). */
+  product?: string;
   /** Why it's waiting or failed. */
   message?: string;
   /** When busy: when its pull request should open (its booked slot, see pacing.ts). */
@@ -191,7 +194,10 @@ export async function refreshPullRequest(
     const state: State = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
     const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
     await saveRecord(env.TRACKING, next);
-    if (state !== rec.state) await afterFinished(env.TRACKING, next, now);
+    if (state !== rec.state) {
+      await afterFinished(env.TRACKING, next, now);
+      await notifySubmitter(env, next);
+    }
     if (state !== 'open') {
       // Tidy up the branch the App made (GitHub may already have deleted it on merge).
       await gh(await token(), 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`).catch(() => undefined);

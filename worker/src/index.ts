@@ -45,6 +45,9 @@ import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
 import { activeRecords, getRecord, inProgressFor, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
+import { emailEnabled, isEmail, normaliseEmail } from './email.ts';
+import { notifySubmitter, rememberAddress, stopSubmissionEmails } from './notify.ts';
+import { confirmRequest, productsFromSite, sendWatchDigest, stopRequest, watchRequest } from './watch.ts';
 
 const DATA = data as WorkerData;
 const SESSION_TTL = 2 * 60 * 60;
@@ -289,6 +292,9 @@ const submit: Handler = async (req, env) => {
     return fail(400, 'invalid', `${i.path.join('.') || 'form'}: ${i.message}`);
   }
   const input = parsed.data;
+  const rawEmail = form.get('notifyEmail');
+  const notifyEmail = typeof rawEmail === 'string' && rawEmail.trim() ? normaliseEmail(rawEmail) : '';
+  if (notifyEmail && !isEmail(notifyEmail)) return fail(400, 'invalid', 'notifyEmail: that doesn’t look like an email address.');
   // Problems the contributor can fix are reported now, not after queueing.
   checkSubmission(input, DATA);
   const listing = listingKey(input.listingUrl)!;
@@ -333,6 +339,11 @@ const submit: Handler = async (req, env) => {
   const title = input.product?.name ?? input.listing?.title ?? listing;
   const rec = await acceptSubmission(env, { id, today, suffix, input, user, title, listing, full, previews: small });
   await recordSubmission(env, user).catch(() => undefined);
+  // Optional: kept apart from the submission, which becomes public. Never stops it going through.
+  if (notifyEmail && emailEnabled(env)) {
+    await rememberAddress(env, id, notifyEmail).catch(() => undefined);
+    await notifySubmitter(env, rec);
+  }
   return json({ reportId: id, submission: toPublic(rec), statusUrl: statusUrl(env, id) }, 202);
 };
 
@@ -397,10 +408,28 @@ const routes: Record<string, Handler> = {
   'POST /api/lookup': lookup,
   'POST /api/submit': submit,
   'POST /api/events/listing-check': listingCheck,
+  'POST /api/watch': (req, env) => watchRequest(req, env, async (slug) => (await productsFromSite(env)).find((p) => p.slug === slug)),
+  'POST /api/watch/confirm': confirmRequest,
+  'POST /api/watch/stop': stopRequest,
+  'POST /api/email/stop-submission': stopSubmissionRequest,
 };
 
-/** Must match the daily entry in wrangler.jsonc's triggers. */
+/** From the alerts page (JSON), or a mail client's one-click unsubscribe (query string). */
+async function stopSubmissionRequest(req: Request, env: Env, url: URL): Promise<Response> {
+  let id = url.searchParams.get('id');
+  let k = url.searchParams.get('k');
+  if (!id && req.headers.get('Origin') === siteOrigin(env)) {
+    const b = (await req.json().catch(() => null)) as { id?: unknown; k?: unknown } | null;
+    id = typeof b?.id === 'string' ? b.id : null;
+    k = typeof b?.k === 'string' ? b.k : null;
+  }
+  const ok = !!id && !!k && (await stopSubmissionEmails(env, id, k));
+  return ok ? json({ ok: true }, 200, NO_STORE) : fail(400, 'invalid', 'That link isn’t valid.');
+}
+
+/** Must match the daily entries in wrangler.jsonc's triggers. */
 export const LISTING_CHECKS_CRON = '40 5 * * *';
+export const WATCH_DIGEST_CRON = '10 17 * * *';
 
 const PHOTO_PATH = /^\/photos\/([a-f0-9]{64})\.jpg$/;
 const SUBMISSION_PATH = /^\/api\/submissions\/(\d{4}-\d{2}-\d{2}-[a-z0-9]{4})$/;
@@ -482,6 +511,14 @@ export default {
     const embedded = await refreshProductEmbeddings(env, await productCandidates(env)).catch((e: unknown) => ({ error: String(e) }));
     if (embedded && 'error' in embedded) console.warn('product embeddings not refreshed:', embedded.error);
     else if (embedded?.embedded || embedded?.removed) console.log(`product embeddings: ${embedded.embedded} made, ${embedded.removed} removed`);
+    if (event.cron === WATCH_DIGEST_CRON && env.WATCHES) {
+      // Optional, like every email: a failure here is logged and nothing else waits on it.
+      const digest = await productsFromSite(env)
+        .then((products) => sendWatchDigest(env, products))
+        .catch((e: unknown) => ({ error: String(e) }));
+      if ('error' in digest) console.warn('watch digest failed:', digest.error);
+      else console.log(`watch digest: ${digest.changed} products changed, ${digest.emails} emails sent`);
+    }
     if (event.cron === LISTING_CHECKS_CRON) {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });

@@ -22,6 +22,7 @@ import { mdText } from './markdown.ts';
 import { possibleMatches } from './product-index.ts';
 import type { Session } from './tokens.ts';
 import { getRecord, rememberPhotos, saveRecord, updateRecord, type SubmissionRecord } from './tracking.ts';
+import { notifySubmitter } from './notify.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 
 export interface Job {
@@ -196,7 +197,16 @@ export async function processSubmission(env: Env, ctx: { id: string; failures: n
       ),
       labels: ['submission'],
     });
-    await updateRecord(env.TRACKING, ctx.id, { state: 'open', pr, title: plan.title, message: undefined, expectedAt: undefined, checkedAt: new Date().toISOString() });
+    const opened = await updateRecord(env.TRACKING, ctx.id, {
+      state: 'open',
+      pr,
+      title: plan.title,
+      product: plan.product.slug,
+      message: undefined,
+      expectedAt: undefined,
+      checkedAt: new Date().toISOString(),
+    });
+    if (opened) await notifySubmitter(env, opened);
     // The job holds the contributor's GitHub identity; the pull request is now the record.
     await env.PHOTOS.delete(jobKey(ctx.id)).catch(() => undefined);
     return { done: true };
@@ -229,6 +239,7 @@ export const FAILED_LABEL = 'submission-failed';
  */
 async function failed(env: Env, ctx: { id: string; token: () => Promise<string> }, job: Job, message: string, detail: string) {
   const rec = await updateRecord(env.TRACKING, ctx.id, { state: 'failed', message });
+  if (rec) await notifySubmitter(env, rec);
   try {
     const who = job.input.credit === 'github' ? `@${job.user.login}` : 'an anonymous contributor';
     await openIssueOnce(await ctx.token(), env.GITHUB_REPO, {

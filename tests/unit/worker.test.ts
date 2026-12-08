@@ -665,6 +665,62 @@ describe('worker HTTP handler', () => {
     expect((await h.call('POST', '/api/submit', h.form())).status).toBe(202);
   });
 
+  it('emails the submitter who asked, keeping the address out of the submission and the pull request', async () => {
+    const h = await harness();
+    const mail: { to: string; subject: string; text: string; headers?: Record<string, string> }[] = [];
+    Object.assign(h.env, { EMAIL: { send: async (m: (typeof mail)[number]) => (mail.push(m), { messageId: 'm' }) } });
+    const f = h.form();
+    f.set('notifyEmail', 'Buyer@Example.com ');
+    const sent = await h.call('POST', '/api/submit', f);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    const id = sent.body.reportId as string;
+    expect(mail.map((m) => [m.to, m.subject])).toEqual([['buyer@example.com', `We’ve got your evidence (${id})`]]);
+    expect(mail[0]!.headers?.['List-Unsubscribe']).toMatch(/^<https:\/\/api\.example\.org\/api\/email\/stop-submission\?id=/);
+    expect(mail[0]!.text).toContain('https://example.org/unearthed/alerts/#submission=');
+    // Not in the saved job, which is the submission as sent.
+    expect(new TextDecoder().decode(h.r2store.get(`submissions/${id}.json`)!)).not.toContain('example.com');
+
+    await h.drain();
+    expect(mail.at(-1)!.subject).toBe(`Your evidence is waiting for review (${id})`);
+    expect(JSON.stringify(h.calls)).not.toContain('buyer@example.com');
+
+    h.gh.prState = 'closed';
+    h.gh.merged = true;
+    await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
+    expect(mail.at(-1)!.subject).toBe('Published: Web lamp');
+    expect(mail.at(-1)!.text).toContain('https://example.org/unearthed/products/web-lamp/');
+    // Finished: the address is gone.
+    expect(await h.env.TRACKING.get(`notify:${id}`)).toBeNull();
+    expect(mail).toHaveLength(3);
+  });
+
+  it('stops submission emails from the link, and only with the right key', async () => {
+    const h = await harness();
+    const mail: unknown[] = [];
+    Object.assign(h.env, { EMAIL: { send: async (m: unknown) => (mail.push(m), { messageId: 'm' }) } });
+    const f = h.form();
+    f.set('notifyEmail', 'buyer@example.com');
+    const id = (await h.call('POST', '/api/submit', f)).body.reportId as string;
+    const k = new URL((mail[0] as { headers: Record<string, string> }).headers['List-Unsubscribe']!.slice(1, -1)).searchParams.get('k')!;
+    expect((await h.call('POST', `/api/email/stop-submission?id=${id}&k=${'0'.repeat(64)}`)).status).toBe(400);
+    expect(await h.env.TRACKING.get(`notify:${id}`)).toBe('buyer@example.com');
+    expect((await h.call('POST', `/api/email/stop-submission?id=${id}&k=${k}`)).status).toBe(200);
+    expect(await h.env.TRACKING.get(`notify:${id}`)).toBeNull();
+    await h.drain();
+    expect(mail).toHaveLength(1);
+  });
+
+  it('takes a submission even when email fails, or is given a bad address', async () => {
+    const h = await harness();
+    Object.assign(h.env, { EMAIL: { send: async () => Promise.reject(Object.assign(new Error('x'), { code: 'E_DELIVERY_FAILED' })) } });
+    const f = h.form();
+    f.set('notifyEmail', 'buyer@example.com');
+    expect((await h.call('POST', '/api/submit', f)).status).toBe(202);
+    const bad = h.form('B0WEBLAMP2');
+    bad.set('notifyEmail', 'not an address');
+    expect((await h.call('POST', '/api/submit', bad)).body.error.message).toMatch(/email address/);
+  });
+
   it('keeps submissions when GitHub is down, and retries with backoff', async () => {
     const h = await harness({ github: 'down' });
     const sent = await h.call('POST', '/api/submit', h.form());

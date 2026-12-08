@@ -125,6 +125,22 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
     budget** (Workers AI's free 10,000 neurons a day cover about 4,000 suggestions). Calls ask the
     gateway not to log the title.
   - **Off switch:** set the repository variable `AI_ENABLED` to `0` and run Deploy.
+- **Email** ([src/email.ts](src/email.ts)), optional like AI: a failure is logged and nothing waits on
+  it. Sent through Cloudflare Email Service (Workers Paid: 3,000 a month included, then $0.35 per
+  1,000) from `updates@noreply.unearthed.org.uk`, the sending subdomain in `infra/cloudflare.tf`.
+  Plain text, at most `EMAIL_DAILY_LIMIT` (500) a day, with a one-click unsubscribe header.
+  - **Submission updates** ([src/notify.ts](src/notify.ts)): if the submitter gives an address on the
+    form, an email when it's received, when the pull request opens, when it's published or closed,
+    and if it fails. The address is sent as its own form field and kept at `notify:<id>` in
+    `TRACKING`, never in the saved submission or the pull request, and deleted when it's finished.
+  - **Product watches** ([src/watch.ts](src/watch.ts)): "Get updates by email" on product pages.
+    Double opt-in, 3 confirmation emails a day per address at most, 5 requests a minute per IP
+    (`WATCH_LIMIT`). Daily at 17:10 UTC the Worker compares each product in the site's
+    `api/v1/products.json` with the day before and emails each watcher once about what changed.
+    Stored in `WATCHES`, keyed by an HMAC of the address. Confirm and stop links open the site's
+    `/alerts/` page with their token in the URL fragment; nothing happens until a button is pressed.
+  - Never to sellers.
+  - **Off switch:** set the repository variable `EMAIL_ENABLED` to `0` and run Deploy.
 - **Listing checks** (daily, 05:40 UTC; [src/checks.ts](src/checks.ts), rules in
   `scripts/lib/listing-check.ts`): fetches every recorded listing, oldest-checked first, up to 60 a
   day. It appends a check (`by: unearthed-checker`) when the status (live, unavailable, removed) or
@@ -209,6 +225,7 @@ The steps stay here as a record of what each setting is for. Change those settin
    | `SUBMIT_APP_CLIENT_ID` | the Client ID |
    | `SITE_URL`, `API_URL` | optional; default `https://unearthed.org.uk` and `https://api.unearthed.org.uk` |
    | `AI_ENABLED` | optional; `0` turns the AI suggestions off |
+   | `EMAIL_ENABLED` | optional; `0` turns every email off |
 
    **Secrets go in the `submission-worker` environment, never the repository.** Repository secrets
    can be read by a workflow pushed to any branch; environment secrets only by jobs that name the

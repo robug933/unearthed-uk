@@ -1,0 +1,174 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isEmail, sendEmail } from '../../worker/src/email.ts';
+import type { Env } from '../../worker/src/env.ts';
+import {
+  addressHash,
+  askToWatch,
+  confirmWatch,
+  describeChanges,
+  fingerprint,
+  sendWatchDigest,
+  stopKey,
+  stopRequest,
+  stopWatching,
+  watchRequest,
+  type ApiProduct,
+} from '../../worker/src/watch.ts';
+
+function kv() {
+  const store = new Map<string, { value: string; metadata?: unknown }>();
+  return {
+    store,
+    get: async (k: string) => store.get(k)?.value ?? null,
+    put: async (k: string, value: string, o: { metadata?: unknown } = {}) => void store.set(k, { value, metadata: o.metadata }),
+    delete: async (k: string) => void store.delete(k),
+    list: async ({ prefix }: { prefix: string }) => ({
+      keys: [...store].filter(([k]) => k.startsWith(prefix)).map(([name, v]) => ({ name, metadata: v.metadata })),
+      list_complete: true,
+    }),
+  };
+}
+
+type Mail = { to: string; subject: string; text: string; headers?: Record<string, string> };
+
+function env(over: Partial<Env> = {}) {
+  const mail: Mail[] = [];
+  const e = {
+    SUBMIT_PAGE: 'https://example.org/unearthed/guides/submit/online/',
+    API_URL: 'https://api.example.org',
+    SESSION_SECRET: 'sss',
+    RATE_LIMIT: kv(),
+    WATCHES: kv(),
+    EMAIL: { send: async (m: Mail) => (mail.push(m), { messageId: 'm' }) },
+    ...over,
+  } as unknown as Env & { WATCHES: ReturnType<typeof kv> };
+  return { env: e, mail };
+}
+
+const lamp: ApiProduct = {
+  slug: 'example-lamp',
+  name: 'Black metal desk lamp',
+  page: 'https://example.org/unearthed/products/example-lamp/',
+  status: 'on-sale',
+  listing_count: 1,
+  report_count: 1,
+};
+
+const tokenFrom = (text: string) => new URLSearchParams(text.match(/#(confirm=[^\s]+)/)![1]).get('confirm')!;
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('sending email', () => {
+  it('fails quietly: no binding, switched off, an error, or the daily cap', async () => {
+    const msg = { to: 'a@example.com', subject: 'Hi', text: 'Hello' };
+    expect(await sendEmail(env({ EMAIL: undefined }).env, msg)).toBe(false);
+    expect(await sendEmail(env({ EMAIL_ENABLED: '0' }).env, msg)).toBe(false);
+    const failing = env({ EMAIL: { send: () => Promise.reject(Object.assign(new Error('no'), { code: 'E_DELIVERY_FAILED' })) } });
+    expect(await sendEmail(failing.env, msg)).toBe(false);
+    const capped = env({ EMAIL_DAILY_LIMIT: '2' });
+    expect([await sendEmail(capped.env, msg), await sendEmail(capped.env, msg), await sendEmail(capped.env, msg)]).toEqual([true, true, false]);
+    expect(capped.mail).toHaveLength(2);
+  });
+
+  it('sends again without the unsubscribe headers if the service refuses them', async () => {
+    const sent: Mail[] = [];
+    const e = env({
+      EMAIL: {
+        send: async (m: Mail) => {
+          if (m.headers) throw Object.assign(new Error('no'), { code: 'E_HEADER_NOT_ALLOWED' });
+          sent.push(m);
+          return { messageId: 'm' };
+        },
+      },
+    });
+    expect(await sendEmail(e.env, { to: 'a@example.com', subject: 'Hi\r\nBcc: x', text: 'Hello', unsubscribe: 'https://api.example.org/stop' })).toBe(true);
+    expect(sent[0]!.subject).toBe('Hi Bcc: x');
+  });
+
+  it('accepts ordinary addresses only', () => {
+    expect(isEmail('someone@example.co.uk')).toBe(true);
+    for (const bad of ['', 'someone', 'a@b', 'a b@example.com', '<a@example.com>', 'a@example.com, b@example.com']) expect(isEmail(bad)).toBe(false);
+  });
+});
+
+describe('watching a product', () => {
+  it('needs the emailed link confirmed, and keys never hold the address', async () => {
+    const { env: e, mail } = env();
+    expect(await askToWatch(e, 'Someone@Example.com', lamp)).toBe('sent');
+    expect(mail[0]!.to).toBe('someone@example.com');
+    expect(mail[0]!.text).toContain('https://example.org/unearthed/alerts/#confirm=');
+    // Nothing is watched until the link is used.
+    expect([...e.WATCHES.store.keys()].some((k) => k.startsWith('w:'))).toBe(false);
+    expect(await confirmWatch(e, 'not-a-real-token-at-all')).toBeNull();
+    expect(await confirmWatch(e, tokenFrom(mail[0]!.text))).toEqual({ product: 'example-lamp' });
+    expect(await confirmWatch(e, tokenFrom(mail[0]!.text))).toBeNull(); // used
+    const h = await addressHash(e, 'someone@example.com');
+    expect(await e.WATCHES.get(`w:example-lamp:${h}`)).toBe('someone@example.com');
+    expect([...e.WATCHES.store.keys()].join(' ')).not.toContain('example.com');
+  });
+
+  it('sends at most 3 confirmation emails a day to one address, without saying so', async () => {
+    const { env: e, mail } = env();
+    for (let i = 0; i < 5; i++) expect(await askToWatch(e, 'someone@example.com', lamp)).toBe('sent');
+    expect(mail).toHaveLength(3);
+    expect(await askToWatch(e, 'nope', lamp)).toBe('invalid-email');
+    expect(await askToWatch(e, 'someone@example.com', undefined)).toBe('unknown-product');
+  });
+
+  it('emails a digest of what changed, once per address, and only after a product was first seen', async () => {
+    const { env: e, mail } = env();
+    await askToWatch(e, 'someone@example.com', lamp);
+    await confirmWatch(e, tokenFrom(mail[0]!.text));
+    mail.length = 0;
+    expect(await sendWatchDigest(e, [lamp])).toEqual({ changed: 0, emails: 0 }); // first sight: remembered only
+    expect(await sendWatchDigest(e, [lamp])).toEqual({ changed: 0, emails: 0 });
+    const changed = { ...lamp, report_count: 3, status: 'removed' as const };
+    expect(await sendWatchDigest(e, [changed])).toEqual({ changed: 1, emails: 1 });
+    expect(mail[0]).toMatchObject({ to: 'someone@example.com', subject: 'Update: Black metal desk lamp' });
+    expect(mail[0]!.text).toContain('2 new reports published.');
+    expect(mail[0]!.text).toContain('No longer on sale');
+    expect(mail[0]!.text).toContain('https://example.org/unearthed/alerts/#stop=');
+    expect(mail[0]!.headers?.['List-Unsubscribe']).toMatch(/^<https:\/\/api\.example\.org\/api\/watch\/stop\?h=/);
+    expect(await sendWatchDigest(e, [changed])).toEqual({ changed: 0, emails: 0 });
+  });
+
+  it('describes changes without ever calling a product safe', () => {
+    const before = fingerprint(lamp);
+    expect(describeChanges(before, before)).toEqual([]);
+    const lines = describeChanges({ ...before, status: 'removed' }, { ...before, status: 'on-sale', listings: 2, checked: '2026-12-01' });
+    expect(lines).toEqual([
+      'Found on 1 more listing.',
+      'Back on sale.',
+      'Checked on 2026-12-01: no problems found. (That’s one buyer’s unit, not a safety certificate.)',
+    ]);
+    expect(lines.join(' ')).not.toMatch(/\bsafe\b/i);
+  });
+
+  it('stops everything and forgets the address, with the right key only', async () => {
+    const { env: e, mail } = env();
+    for (const p of [lamp, { ...lamp, slug: 'other', name: 'Other' }]) {
+      await askToWatch(e, 'someone@example.com', p);
+      await confirmWatch(e, tokenFrom(mail.at(-1)!.text));
+    }
+    const h = await addressHash(e, 'someone@example.com');
+    expect(await stopWatching(e, h, 'f'.repeat(32))).toBe(false);
+    expect(await stopWatching(e, h, await stopKey(e, h), 'other')).toBe(true);
+    expect(await e.WATCHES.get(`w:other:${h}`)).toBeNull();
+    expect(await e.WATCHES.get(`w:example-lamp:${h}`)).toBe('someone@example.com');
+    // One-click unsubscribe from a mail client: a POST with the key in the query string.
+    const url = new URL(`https://api.example.org/api/watch/stop?h=${h}&k=${await stopKey(e, h)}`);
+    expect((await stopRequest(new Request(url, { method: 'POST', body: 'List-Unsubscribe=One-Click' }), e, url)).status).toBe(200);
+    expect([...e.WATCHES.store.keys()].filter((k) => k.startsWith('w:') || k.startsWith('a:'))).toEqual([]);
+  });
+
+  it('only takes requests from the site, and says nothing about who is subscribed', async () => {
+    const { env: e } = env();
+    const req = (origin: string, body: unknown) =>
+      new Request('https://api.example.org/api/watch', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const find = async (slug: string) => (slug === lamp.slug ? lamp : undefined);
+    expect((await watchRequest(req('https://evil.example', { email: 'a@example.com', product: 'example-lamp' }), e, find)).status).toBe(403);
+    expect((await watchRequest(req('https://example.org', { email: 'a@example.com', product: 'example-lamp' }), e, find)).status).toBe(202);
+    expect((await watchRequest(req('https://example.org', { email: 'a@example.com', product: 'nope' }), e, find)).status).toBe(400);
+    expect((await watchRequest(req('https://example.org', { email: 'a@example.com', product: 'example-lamp' }), { ...e, EMAIL: undefined }, find)).status).toBe(503);
+  });
+});

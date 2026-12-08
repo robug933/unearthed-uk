@@ -1,5 +1,6 @@
 /** Minimal Workers binding interfaces (avoids pulling in @cloudflare/workers-types). */
 import type { AiLike } from './ai.ts';
+import type { EmailBinding } from './email.ts';
 
 export interface KVLike {
   get(key: string): Promise<string | null>;
@@ -119,6 +120,18 @@ export interface Env {
   /** eBay Browse API keys (secrets), optional: without them eBay listings are read from the page. */
   EBAY_CLIENT_ID?: string;
   EBAY_CLIENT_SECRET?: string;
+  /** Cloudflare Email Service (email.ts): optional; nothing depends on it. */
+  EMAIL?: EmailBinding;
+  /** "0" turns email off (repository variable EMAIL_ENABLED). */
+  EMAIL_ENABLED?: string;
+  /** The sender, on the sending subdomain. */
+  EMAIL_FROM?: string;
+  /** Emails per day across everyone, at most. */
+  EMAIL_DAILY_LIMIT?: string;
+  /** KV: product watches and their addresses (watch.ts). */
+  WATCHES?: KVLike;
+  /** "Email me about this product" requests per IP address. */
+  WATCH_LIMIT?: RateLimiterLike;
 }
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;

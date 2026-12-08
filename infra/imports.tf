@@ -133,3 +133,17 @@ import {
   to       = cloudflare_ai_gateway.ai
   id       = "${var.cloudflare_account_id}/${var.ai_gateway.id}"
 }
+
+# The sending subdomain was set up in the dashboard; its ID comes from the zone's list.
+data "cloudflare_email_sending_subdomains" "zone" {
+  zone_id = local.zone_id
+}
+
+import {
+  for_each = var.adopt.enabled ? {
+    for s in data.cloudflare_email_sending_subdomains.zone.result : s.name => s.id
+    if s.name == "${var.email_sending_subdomain}.${var.zone_name}"
+  } : {}
+  to = cloudflare_email_sending_subdomain.noreply
+  id = "${local.zone_id}/${each.value}"
+}

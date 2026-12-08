@@ -623,6 +623,8 @@ export function startSubmitForm() {
       };
       const body = new FormData();
       body.set('data', JSON.stringify(data));
+      // Separate from data: the Worker keeps it out of the submission, which becomes public.
+      if (val('notifyEmail')) body.set('notifyEmail', val('notifyEmail'));
       photos.forEach((p, i) => {
         body.append('photos', new File([p.blob], `photo-${i + 1}.jpg`, { type: 'image/jpeg' }));
         body.append('previews', new File([p.preview], `photo-${i + 1}-preview.jpg`, { type: 'image/jpeg' }));

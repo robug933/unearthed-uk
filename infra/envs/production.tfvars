@@ -11,6 +11,9 @@ zone_name            = "unearthed.org.uk"
 photos_subdomain     = "photos"
 public_photos_bucket = "unearthed-public-photos"
 
+# The Worker's emails come from updates@noreply.unearthed.org.uk (worker/wrangler.jsonc).
+email_sending_subdomain = "noreply"
+
 submission_app = {
   id        = 6104531
   client_id = "Iv23lizaWuzCMdjFLrID"

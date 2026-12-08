@@ -177,6 +177,7 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
   await page.getByRole('button', { name: 'Submit evidence' }).click();
   await expect(page.getByText(/in your own words \(section 7\)/)).toBeVisible();
   await page.getByLabel('What you bought, what you found, and what happened next').fill('I bought it and opened the plug.');
+  await page.getByLabel('Email me about this submission (optional)').fill('buyer@example.com');
   await page.getByRole('button', { name: 'Submit evidence' }).click();
 
   // The form is replaced by a thank-you panel that follows the submission until its pull request opens.
@@ -211,6 +212,9 @@ test('fills in from the listing and submits evidence with a cleaned photo', asyn
     credit: 'anonymous',
     confirmPublic: true,
   });
+  // The address goes as its own field, never inside the submission.
+  expect(sent).toContain('name="notifyEmail"\r\n\r\nbuyer@example.com');
+  expect(JSON.stringify(json)).not.toContain('buyer@example.com');
   expect(sent).toContain('filename="photo-1.jpg"');
   expect(sent).toContain('name="previews"; filename="photo-1-preview.jpg"');
   expect(sent).not.toContain('Exif');

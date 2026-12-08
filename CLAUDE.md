@@ -9,7 +9,9 @@
   - optional AI suggestions (Workers AI);
   - product pages that handle several reports and listings;
   - infrastructure as code (`infra/`), a merge queue, a CodeQL rule, the `maintainers` team and CODEOWNERS;
-  - the App's listing checks and photo moves opening self-merging PRs.
+  - the App's listing checks and photo moves opening self-merging PRs;
+  - "checked: no problems found" reports (never "safe");
+  - optional emails through Cloudflare Email Service: submission updates, and product watches with double opt-in. No seller emails.
 
   Next, in order:
   1. Take the submission App off `main`'s bypass list (`infra/github.tf`), once one of its `checks/` or `photos/` PRs has merged by itself.

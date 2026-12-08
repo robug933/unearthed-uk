@@ -152,3 +152,16 @@ resource "cloudflare_ai_gateway" "ai" {
   # the older setting the dashboard calls deprecated). The Infrastructure workflow checks that the
   # policy exists and matches var.ai_gateway.daily_budget_dollars.
 }
+
+# --- Email: sending from noreply. ----------------------------------------------------------------
+
+# The Worker's emails (worker/src/email.ts) come from this subdomain. Email Service makes and
+# keeps its own DNS records (the cf-bounce. return path, DKIM and a p=reject DMARC policy), like
+# Email Routing's, so they aren't listed here. A suppressed address (it bounced or complained) is
+# dropped from a send rather than failing it.
+resource "cloudflare_email_sending_subdomain" "noreply" {
+  zone_id                    = local.zone_id
+  name                       = "${var.email_sending_subdomain}.${var.zone_name}"
+  drop_suppressed_recipients = true
+  preview_enabled            = false
+}
