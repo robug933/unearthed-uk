@@ -23,14 +23,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
+  # Who commented, checked before any job that uses the secrets: a comment from anyone starts this
+  # workflow, and only people with write access may go on to the environment.
+  allowed:
     if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/verify')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The App key is an environment secret, available only to jobs on main (comment events always
-    # run on the default branch).
-    environment:
-      name: submission-worker
+    outputs:
+      allowed: ${{ steps.auth.outputs.allowed }}
     steps:
       - name: Check the commenter can write to the repository
         id: auth
@@ -46,8 +46,18 @@ jobs:
           else
             gh api "repos/$REPO/issues/$PR/comments" -f body="Only maintainers can use \`/verify\`." >/dev/null
           fi
+
+  verify:
+    needs: allowed
+    if: needs.allowed.outputs.allowed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The App key is an environment secret, available only to jobs on main (comment events always
+    # run on the default branch).
+    environment:
+      name: submission-worker
+    steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        if: steps.auth.outputs.allowed == 'true'
         id: app
         with:
           client-id: ${{ vars.SUBMIT_APP_CLIENT_ID }}
@@ -55,19 +65,15 @@ jobs:
           permission-contents: write
           permission-pull-requests: read
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.auth.outputs.allowed == 'true'
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.auth.outputs.allowed == 'true'
         with:
           node-version: 24
           cache: npm
-      - if: steps.auth.outputs.allowed == 'true'
-        run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts
       - name: Set verification
-        if: steps.auth.outputs.allowed == 'true'
         env:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.issue.number }}

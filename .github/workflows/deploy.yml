@@ -83,7 +83,8 @@ jobs:
           if [ "$WORKER_ON" = true ] && [ "$EVENT" != schedule ]; then
             if [ "$EVENT" = workflow_dispatch ]; then worker=true
             else
-              live=$(curl -sf "$API_URL/api/version" | jq -r '.commit // empty' || true)
+              # With its own user agent: Cloudflare turns away curl's default one from CI runners.
+              live=$(curl -sf -A unearthed-deploy "$API_URL/api/version" | jq -r '.commit // empty' || true)
               echo "Worker live at ${live:-unknown}."
               files=$(changed_since "$live")
               if [ "$files" = ALL ] || [ -n "$(echo "$files" | grep -E "$worker_inputs")" ]; then worker=true; fi
