@@ -5,10 +5,13 @@
 # Worker's hourly backstop asks anyway).
 #
 # No checkout and no secrets: it sends a pull request number, or a merge queue group's ref and sha.
+# Plain pull_request, not pull_request_target (GitHub blocks that on public repositories by
+# default, and nothing here needs it). Pull requests from outside contributors' forks run once a
+# maintainer approves the workflow; until then the hourly backstop checks them.
 name: Review rules
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
   pull_request_review:
     types: [submitted, edited, dismissed]
@@ -39,5 +42,5 @@ jobs:
             body=$(jq -n --argjson pr "$PR" '{pr: $pr}')
           fi
           # Retries cover the Worker's per-pull-request gap (429) and brief outages.
-          curl -fsS --retry 6 --retry-delay 12 --retry-all-errors -X POST "$API/api/review-rules" \
-            -H 'Content-Type: application/json' --data "$body"
+          curl -sS --fail-with-body --retry 6 --retry-delay 12 --retry-all-errors -X POST "$API/api/review-rules" \
+            -H 'Content-Type: application/json' -A 'unearthed-review-rules' --data "$body"
