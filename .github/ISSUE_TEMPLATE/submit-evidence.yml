@@ -87,8 +87,8 @@ body:
   - type: checkboxes
     id: hazards
     attributes:
-      label: What's wrong with it? (or, if you found no problems, what you checked)
-      description: Tick everything you found, or everything you checked. Each one is explained on the hazards page of the site.
+      label: "If you found problems: what's wrong with it?"
+      description: Tick everything you found. Each one is explained on the hazards page of the site.
       options:
         - label: No earth connection [no-earth-connection]
         - label: Poor earth continuity [earth-continuity-fail]
@@ -107,6 +107,26 @@ body:
         - label: Suspect CE or UKCA marking [suspect-conformity-marking]
         - label: No safety instructions in English [no-safety-instructions]
         - label: Listing makes misleading safety claims [listing-misleading]
+  - type: checkboxes
+    id: passed
+    attributes:
+      label: "If you found no problems: which checks did you make?"
+      description: Tick at least 3, each shown in a photo.
+      options:
+        - label: Earth wire connected to the earth pin [no-earth-connection]
+        - label: Every metal part connected to earth [earth-continuity-fail]
+        - label: Metal earth pin [insulated-earth-pin-on-class-i]
+        - label: Double insulated as marked [class-ii-not-double-insulated]
+        - label: Lampholder and joints held firm [parts-turn-and-twist-wiring]
+        - label: Plug marked BS 1363 [plug-not-bs1363]
+        - label: Marked fuse fitted [fuse-missing-or-wrong]
+        - label: Live and neutral pins sleeved [pin-sleeves-missing]
+        - label: No live parts within reach [live-parts-accessible]
+        - label: Flex clamped where it enters [no-cord-anchorage]
+        - label: Flex protected where it passes through metal [cable-abrasion-risk]
+        - label: Flex marked with its size [undersized-or-cca-conductors]
+        - label: UK importer or manufacturer named [missing-trader-markings]
+        - label: Safety instructions in English [no-safety-instructions]
   - type: textarea
     id: how_checked
     attributes:

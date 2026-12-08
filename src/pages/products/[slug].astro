@@ -16,7 +16,7 @@ import DraftTag from '../../components/DraftTag.astro';
 import CheckedNotice from '../../components/CheckedNotice.astro';
 import EvidenceNote from '../../components/EvidenceNote.astro';
 import { getModel, BUILD_DATE } from '../../lib/site-data';
-import type { ProductView } from '../../lib/model';
+import { checkTitle, type ProductView } from '../../lib/model';
 import { servePhoto } from '../../lib/images';
 import { absoluteUrl, paths, url } from '../../lib/links';
 import { listingAnchor } from '../../lib/already-reported';
@@ -68,7 +68,7 @@ for (const r of p?.reports ?? []) {
   for (const c of r.passed) {
     for (const ph of c.photos) {
       const key = `${ph.reportId}/${ph.file}`;
-      photoLabels.set(key, [...(photoLabels.get(key) ?? []), `Checked: ${c.hazard.data.title.toLowerCase()}`]);
+      photoLabels.set(key, [...(photoLabels.get(key) ?? []), `Checked: ${checkTitle(c.hazard)}`]);
     }
   }
 }
@@ -364,7 +364,7 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
                 {passedGroups.map((g) => (
                   <li class="card p-4">
                     <p class="font-bold">
-                      {g.hazard.data.title}: <span class="text-ok">not found</span>
+                      <span class="text-ok" aria-hidden="true">✓</span> {checkTitle(g.hazard)}
                     </p>
                     <ul class="mt-2 space-y-2">
                       {g.entries.map(({ report: r, finding: c }) => (

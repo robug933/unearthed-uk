@@ -213,6 +213,8 @@ export const apiSchemas = {
         title: z.string(),
         severity: z.enum(SEVERITIES),
         summary: z.string(),
+        /** How it reads as a check that passed; null if a photo can't show that. */
+        check: z.object({ title: z.string(), how: z.string() }).nullable(),
         page: z.string(),
         regulations: z.array(z.object({ id: z.string(), title: z.string(), url: z.string().nullable() })),
         product_count: z.number().int(),
@@ -400,6 +402,7 @@ export function buildApi(model: Model, ctx: ApiContext) {
         title: h.data.title,
         severity: h.data.severity,
         summary: h.data.summary,
+        check: h.data.check ?? null,
         page: ctx.pageUrl(`hazards/${h.id}/`),
         regulations: h.regulations.map((r) => ({ id: r.id, title: r.data.title, url: nul(r.data.url) })),
         product_count: h.products.length,

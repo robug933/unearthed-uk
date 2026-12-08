@@ -80,9 +80,18 @@ export function issueForms(marketplaces: Entry<Marketplace>[], hazards: Entry<Ha
         type: 'checkboxes',
         id: 'hazards',
         attributes: {
-          label: "What's wrong with it? (or, if you found no problems, what you checked)",
-          description: 'Tick everything you found, or everything you checked. Each one is explained on the hazards page of the site.',
+          label: "If you found problems: what's wrong with it?",
+          description: 'Tick everything you found. Each one is explained on the hazards page of the site.',
           options: hazards.map((h) => ({ label: `${h.data.title} [${h.id}]` })),
+        },
+      },
+      {
+        type: 'checkboxes',
+        id: 'passed',
+        attributes: {
+          label: 'If you found no problems: which checks did you make?',
+          description: `Tick at least ${MIN_PASSED_CHECKS}, each shown in a photo.`,
+          options: hazards.filter((h) => h.data.check).map((h) => ({ label: `${h.data.check!.title} [${h.id}]` })),
         },
       },
       {

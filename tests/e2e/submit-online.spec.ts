@@ -439,10 +439,13 @@ test('sends a "checked: no problems found" report: at least three checks, each w
   await expect(page.getByRole('group', { name: /Who you told/ })).toBeHidden();
   await expect(page.getByRole('group', { name: /Checks you made/ })).toBeVisible();
   const checks = [
-    ['Plug does not meet BS 1363', 'Moulded plug marked BS 1363/A.'],
-    ['Live and neutral pins not sleeved', 'Live and neutral pins are sleeved.'],
-    ['No earth connection', 'Earth wire connected; continuity 0.1 ohm.'],
+    ['Plug marked BS 1363', 'Moulded plug marked BS 1363/A.'],
+    ['Live and neutral pins sleeved', 'Live and neutral pins are sleeved.'],
+    ['Earth wire connected to the earth pin', 'Earth wire connected; continuity 0.1 ohm.'],
   ] as const;
+  // Checks are worded as passes, and a photo can't show something never overheats.
+  await expect(page.getByRole('checkbox', { name: /Plug does not meet BS 1363/ })).toBeHidden();
+  await expect(page.getByRole('checkbox', { name: /Overheating/ })).toBeHidden();
   for (const [name, text] of checks.slice(0, 2)) {
     await page.getByRole('checkbox', { name: new RegExp(name, 'i') }).first().check();
     await page.getByLabel(new RegExp(`What you checked, and what you saw: ${name}`, 'i')).fill(text);

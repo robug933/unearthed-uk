@@ -68,6 +68,9 @@ export interface HazardView {
   products: ProductView[];
 }
 
+/** How a hazard reads as a check that passed: "Plug marked BS 1363", not "Plug does not meet BS 1363". */
+export const checkTitle = (h: Pick<HazardView, 'data'>) => h.data.check?.title ?? h.data.title;
+
 export interface FindingView {
   hazard: HazardView;
   description: string;

@@ -48,6 +48,14 @@ const { h } = Astro.props;
             </Callout>
           </div>
           <div class="prose mt-4" set:html={miniMarkdown(h.data.how_to_check)} />
+          {
+            h.data.check && (
+              <p class="mt-4 max-w-[68ch]">
+                <strong>What a pass looks like:</strong> {h.data.check.title}. {h.data.check.how} A pass can go in a{' '}
+                <a href={paths.checked()}>“checked: no problems found”</a> report.
+              </p>
+            )
+          }
           <p class="mt-4 max-w-[68ch]">
             Found this on something you bought? <a href={paths.guide('own-one')}>Stop using it</a>, <a href={paths.guide('report-it')}>report it</a>, and{' '}
             <a href={paths.guide('submit')}>submit your evidence</a>.
