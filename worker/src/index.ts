@@ -12,6 +12,7 @@
  *   GET  /api/submissions/<id>     → one submission's progress
  *   GET  /photos/<sha256>.jpg      → a full-size evidence photo (older links; new ones point at PHOTOS_URL, see photos.ts)
  *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
+ *   POST /api/events/listing-check → a beacon from "Is it already on Unearthed?": outcome and website, never the link (events.ts)
  *
  * Queue consumer: opens the pull request for each submission, paced to GitHub's limits (see jobs.ts
  * and pacing.ts).
@@ -34,6 +35,7 @@ import { runListingChecks } from './checks.ts';
 import { removeUnpublishedPhotos } from './cleanup.ts';
 import { acceptSubmission, handleMessage } from './jobs.ts';
 import { movePhotosToPublicBucket, servePhoto } from './photos.ts';
+import { listingCheck } from './events.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
@@ -374,6 +376,7 @@ const routes: Record<string, Handler> = {
   'GET /api/submissions': submissionsList,
   'POST /api/lookup': lookup,
   'POST /api/submit': submit,
+  'POST /api/events/listing-check': listingCheck,
 };
 
 /** Must match the daily entry in wrangler.jsonc's triggers. */

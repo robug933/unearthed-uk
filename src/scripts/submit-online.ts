@@ -6,6 +6,7 @@
  * Submissions are queued: after sending, the form is replaced by a "thank you" panel that follows
  * the submission until its pull request opens.
  */
+import { listingAnchor } from '../lib/already-reported';
 import { guessCategory, guessModelCodes, shortTitle } from '../../scripts/lib/listing-page';
 import { findProductMatches, type ProductCandidate } from '../lib/product-match';
 import { isPending, list as listOf, pullRequestItem, STATE_LABEL, STATE_TONE, submissionItem, type OwnPullRequest, type PublicSubmission } from './submissions';
@@ -30,6 +31,7 @@ interface Photo {
   el: HTMLLIElement;
 }
 interface Lookup {
+  marketplace: string;
   marketplaceName: string;
   listingId: string;
   existing?: { product: string; productName?: string };
@@ -96,6 +98,7 @@ export function startSubmitForm() {
   if (!app) return;
   const api = app.dataset.api!;
   const fallbackDefault = app.dataset.fallback || '';
+  const productBase = app.dataset.productBase ?? '';
   const options = JSON.parse(app.dataset.options!) as Options;
   const form = document.getElementById('submit-form') as HTMLFormElement;
   const field = <T extends HTMLElement = HTMLInputElement>(name: string) => form.elements.namedItem(name) as T | null;
@@ -183,6 +186,10 @@ export function startSubmitForm() {
     if (data.existing) {
       newListing.hidden = true;
       status(lookupStatus, `${data.marketplaceName} ${data.listingId} is already on Unearthed as “${data.existing.productName ?? data.existing.product}”. Your report will be added to it.`, 'ok');
+      if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.existing.product)) {
+        const href = `${productBase}${data.existing.product}/#${listingAnchor(data.marketplace, data.listingId)}`;
+        lookupStatus.append(' ', Object.assign(document.createElement('a'), { href, target: '_blank', textContent: 'See it (opens in a new tab)' }));
+      }
     } else {
       newListing.hidden = false;
       const d = data.details ?? {};

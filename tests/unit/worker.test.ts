@@ -851,6 +851,50 @@ describe('worker HTTP handler', () => {
     });
   });
 
+  describe('listing check events', () => {
+    const post = async (h: Awaited<ReturnType<typeof harness>>, body: unknown, origin: string | null = 'https://example.org') =>
+      h.worker.fetch(
+        new Request('https://w.example/api/events/listing-check', {
+          method: 'POST',
+          body: typeof body === 'string' ? body : JSON.stringify(body),
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'CF-Connecting-IP': '203.0.113.9', ...(origin && { Origin: origin }) },
+        }),
+        h.env as never,
+      );
+    const withEvents = async (limit = Infinity) => {
+      const h = await harness();
+      const points: { blobs?: string[]; doubles?: number[]; indexes?: string[] }[] = [];
+      let used = 0;
+      Object.assign(h.env, { EVENTS: { writeDataPoint: (p: (typeof points)[number]) => void points.push(p) }, EVENT_LIMIT: { limit: async () => ({ success: used++ < limit }) } });
+      return { h, points };
+    };
+
+    it('counts the outcome, website and listing, and nothing else', async () => {
+      const { h, points } = await withEvents();
+      expect((await post(h, { outcome: 'unknown-marketplace', host: 'Shop.Example.co.uk', url: 'https://shop.example.co.uk/order/123', ip: 'x' })).status).toBe(204);
+      expect((await post(h, { outcome: 'new', host: 'www.amazon.co.uk', listing: 'amazon-uk/B0WEBLAMP1' })).status).toBe(204);
+      expect((await post(h, { outcome: 'invalid-url', host: '' })).status).toBe(204);
+      expect(points).toEqual([
+        { blobs: ['unknown-marketplace', 'shop.example.co.uk', ''], doubles: [1], indexes: ['unknown-marketplace'] },
+        { blobs: ['new', 'www.amazon.co.uk', 'amazon-uk/B0WEBLAMP1'], doubles: [1], indexes: ['new'] },
+        { blobs: ['invalid-url', '', ''], doubles: [1], indexes: ['invalid-url'] },
+      ]);
+    });
+
+    it('takes them only from our own pages, well formed, and not too many', async () => {
+      const { h, points } = await withEvents(1);
+      expect((await post(h, { outcome: 'new', host: 'a.example', listing: 'amazon-uk/B0X' }, 'https://evil.example')).status).toBe(403);
+      expect((await post(h, { outcome: 'new', host: 'a.example', listing: 'amazon-uk/B0X' }, null)).status).toBe(403);
+      for (const bad of ['not json', { outcome: 'made-up', host: 'a.example' }, { outcome: 'new', host: 'a.example' }, { outcome: 'unknown-marketplace', host: 'https://a.example/path' }, { outcome: 'unknown-marketplace', host: '' }, 'x'.repeat(2000)]) {
+        expect((await post(h, bad)).status, JSON.stringify(bad).slice(0, 60)).toBeGreaterThanOrEqual(400);
+      }
+      expect(points).toEqual([]);
+      expect((await post(h, { outcome: 'short-link', host: 'amzn.eu' })).status).toBe(204);
+      expect((await post(h, { outcome: 'short-link', host: 'amzn.eu' })).status).toBe(204); // over the limit: dropped quietly
+      expect(points).toHaveLength(1);
+    });
+  });
+
   it('enforces the daily limit and the hourly cap, pointing to the GitHub form', async () => {
     const h = await harness({ dailyLimit: '1' });
     expect((await h.call('GET', '/api/status', undefined, {})).body).toMatchObject({ open: true, fallbackUrl: 'https://github.com/unearthed-uk/unearthed/issues/new?template=submit-evidence.yml' });

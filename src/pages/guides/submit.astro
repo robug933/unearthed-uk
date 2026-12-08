@@ -1,6 +1,7 @@
 ---
 import Prose from '../../layouts/Prose.astro';
 import Callout from '../../components/Callout.astro';
+import AlreadyReported from '../../components/AlreadyReported.astro';
 import { paths } from '../../lib/links';
 import { newIssueUrl, SITE } from '../../lib/site';
 
@@ -12,6 +13,8 @@ const formUrl = newIssueUrl('submit-evidence.yml');
   title="Submit evidence"
   lede="Bought a dangerous electrical product online? Your photos and the marketplace’s replies can help get it taken off sale."
 >
+  <AlreadyReported next="submit" />
+
   <h2>Before you start</h2>
   <ul>
     <li>Do the <a href={paths.guide('check-your-product')}>unplugged checks</a> and take the photos.</li>

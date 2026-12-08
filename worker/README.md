@@ -78,6 +78,14 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   price. Marketplaces often block it; the form then asks for the details. What it read is kept
   per listing for a day (15 minutes if the page couldn't be read), in each Cloudflare data
   centre, so when a product is in the news its listing is fetched once, not once a person.
+- **"Is it already on Unearthed?"** (on the check and submit guides) runs in the browser against
+  the site's `/listing-index.json`. Each check sends a beacon to `POST /api/events/listing-check`
+  ([src/events.ts](src/events.ts)) with the outcome, the website's name and, on marketplaces we
+  cover, the listing; never the link, which can hold order or tracking numbers. They're counted in
+  Workers Analytics Engine (dataset `unearthed_listing_checks`, kept 3 months; only from the
+  site's origin, 30 a minute per IP address, and the IP isn't stored). `npm run
+  stats:listing-checks` lists the websites people buy from that we don't cover yet, and the
+  unrecorded listings people check most.
 - **Same product, another listing:** the same design is often sold under many listings and brand
   names. For a new listing, the form suggests products already on Unearthed (from the site's
   `/product-index.json`, matched by EAN, model code, brand and title words in

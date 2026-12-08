@@ -1,6 +1,7 @@
 ---
 import Prose from '../../layouts/Prose.astro';
 import Callout from '../../components/Callout.astro';
+import AlreadyReported from '../../components/AlreadyReported.astro';
 import { paths } from '../../lib/links';
 ---
 
@@ -9,6 +10,8 @@ import { paths } from '../../lib/links';
   title="Check your product"
   lede="These checks find the most common dangerous faults in cheap electricals bought online. Every one is done with the product unplugged."
 >
+  <AlreadyReported next="checks" />
+
   <Callout tone="danger" title="Safety first">
     <p><strong>Unplug the product at the wall before you start, and keep it unplugged.</strong> Never test anything while it is connected to the mains.</p>
     <p>

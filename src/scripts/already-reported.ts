@@ -1,0 +1,160 @@
+/**
+ * The "Is it already on Unearthed?" check (src/components/AlreadyReported.astro). The listing index
+ * is loaded on first use; submissions still waiting to be checked come from the API, if there is
+ * one. Everything shown is built as text nodes.
+ *
+ * With an API, each check is counted (worker/src/events.ts): the outcome, the website's name and,
+ * on marketplaces we cover, the listing. Never the link itself.
+ */
+import { checkListingLink, type CheckResult, type ListingIndex } from '../lib/already-reported';
+
+interface PendingSubmission {
+  id: string;
+  state: string;
+  listing: string;
+  createdAt: string;
+  pr?: { url: string };
+}
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+const date = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+/** Only ever link to our own pages. */
+const ownPage = (href: string) => {
+  try {
+    return new URL(href, location.href).origin === location.origin ? href : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Count a check: outcome, website, listing; never the link. */
+function record(api: string | undefined, r: CheckResult) {
+  if (!api || !navigator.sendBeacon) return;
+  if (r.kind === 'problem' && r.reason === 'empty') return;
+  const event = r.kind === 'problem' ? { outcome: r.reason, host: r.host } : { outcome: r.kind, host: r.host, listing: r.key };
+  try {
+    navigator.sendBeacon(`${api}/api/events/listing-check`, JSON.stringify(event));
+  } catch {
+    // Counting is best effort.
+  }
+}
+
+function statusLine(r: Extract<CheckResult, { kind: 'recorded' }>): string {
+  const when = r.entry.lastChecked ? ` on ${date(r.entry.lastChecked)}` : '';
+  switch (r.entry.status) {
+    case 'removed':
+      return `It was found taken down${when}.`;
+    case 'live':
+      return `It was still on sale when we last checked${when}.`;
+    case 'unavailable':
+      return `It was unavailable when we last checked${when}.`;
+    default:
+      return '';
+  }
+}
+
+function setUp(root: HTMLElement) {
+  const form = root.querySelector<HTMLFormElement>('[data-slot="form"]')!;
+  const input = form.querySelector<HTMLInputElement>('input')!;
+  const out = root.querySelector<HTMLElement>('[data-slot="result"]')!;
+  const d = root.dataset;
+  let index: Promise<ListingIndex> | null = null;
+  /** Which check is showing, so a slow answer about an earlier link isn't added to a later one. */
+  let run = 0;
+  const loadIndex = () =>
+    (index ??= fetch(d.index!).then((r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.json() as Promise<ListingIndex>;
+    }));
+  input.addEventListener('focus', () => void loadIndex().catch(() => (index = null)), { once: true });
+
+  const show = (tone: 'error' | null, ...nodes: (Node | string)[]) => {
+    if (tone) out.dataset.tone = tone;
+    else delete out.dataset.tone;
+    out.replaceChildren(...nodes);
+    out.hidden = false;
+  };
+
+  /** Someone's evidence for this listing that hasn't been published yet. */
+  async function pending(key: string): Promise<PendingSubmission | undefined> {
+    if (!d.api) return undefined;
+    try {
+      const r = await fetch(`${d.api}/api/submissions`);
+      if (!r.ok) return undefined;
+      const { submissions } = (await r.json()) as { submissions: PendingSubmission[] };
+      return submissions.find((s) => s.listing === key && ['queued', 'waiting', 'open'].includes(s.state));
+    } catch {
+      return undefined;
+    }
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const thisRun = ++run;
+    let idx: ListingIndex;
+    try {
+      idx = await loadIndex();
+    } catch {
+      index = null;
+      return show('error', 'Couldn’t load the list of listings just now. Please try again, or ', el('a', { href: d.search!, textContent: 'search Unearthed' }), ' instead.');
+    }
+    const r = checkListingLink(input.value, idx);
+    record(d.api, r);
+    if (r.kind === 'problem') {
+      const extra = r.reason === 'unknown-marketplace' ? [' ', el('a', { href: d.search!, textContent: 'Search Unearthed' })] : [];
+      return show('error', r.message, ...extra);
+    }
+    const what = `${r.marketplace} ${r.label} ${r.listingId}`;
+
+    if (r.kind === 'recorded') {
+      const page = ownPage(r.entry.page);
+      const reports = `${r.entry.reports} report${r.entry.reports === 1 ? '' : 's'}`;
+      return show(
+        null,
+        el('p', {}, el('strong', { textContent: 'Yes, it’s on Unearthed.' }), ` ${what} is recorded under “${r.entry.name}”, with ${reports}. ${statusLine(r)}`.trimEnd()),
+        el(
+          'p',
+          { className: 'mt-3 flex flex-wrap gap-2' },
+          ...(page ? [el('a', { className: 'btn btn-primary', href: page, textContent: 'See the evidence' })] : []),
+          el('a', { className: 'btn btn-secondary', href: d.submit!, textContent: 'Add your evidence' }),
+        ),
+        el('p', { className: 'mt-2 text-sm', textContent: 'Bought one too? Your photos and what the seller told you still help: more reports are harder to ignore.' }),
+      );
+    }
+
+    show(
+      null,
+      el('p', {}, el('strong', { textContent: 'Not on Unearthed yet.' }), ` We haven’t recorded ${what}.`),
+      el(
+        'p',
+        { className: 'mt-2' },
+        'The same product is often sold under other listings and brand names, so also ',
+        el('a', { href: d.search!, textContent: 'search by its name or model code' }),
+        '.',
+      ),
+      d.next === 'checks'
+        ? el('p', { className: 'mt-2' }, 'Do the checks below. If it fails any of them, please ', el('a', { href: d.submit!, textContent: 'send your evidence' }), '.')
+        : el('p', { className: 'mt-2' }, 'Haven’t checked it yet? ', el('a', { href: d.checks!, textContent: 'Do the unplugged checks' }), ' first, then send your evidence below.'),
+    );
+    const waiting = await pending(r.key);
+    if (waiting && thisRun === run) {
+      out.append(
+        el(
+          'p',
+          { className: 'mt-2' },
+          `Someone sent evidence for this listing on ${date(waiting.createdAt)}, and it’s waiting to be checked: `,
+          el('a', { href: `${d.submissions}#${waiting.id}`, textContent: `submission ${waiting.id}` }),
+          '. You can still send yours.',
+        ),
+      );
+    }
+  });
+}
+
+export function startAlreadyReported() {
+  document.querySelectorAll<HTMLElement>('[data-already-reported]').forEach(setUp);
+}

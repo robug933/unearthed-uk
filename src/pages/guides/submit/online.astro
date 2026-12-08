@@ -42,7 +42,7 @@ const options = {
         </p>
       </div>
     ) : (
-      <div id="submit-app" class="max-w-[68ch]" data-api={api} data-fallback={newIssueUrl('submit-evidence.yml') ?? ''} data-options={JSON.stringify(options)} data-products={url('product-index.json')}>
+      <div id="submit-app" class="max-w-[68ch]" data-api={api} data-fallback={newIssueUrl('submit-evidence.yml') ?? ''} data-options={JSON.stringify(options)} data-products={url('product-index.json')} data-product-base={url('products/')}>
         <div class="form-status mt-8" role="status" data-slot="service-status" data-tone="error" hidden>
           <p data-slot="service-message" />
           <p class="mt-2">
