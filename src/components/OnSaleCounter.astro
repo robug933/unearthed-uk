@@ -7,9 +7,11 @@ interface Props {
   since: string;
   days: number;
   lastConfirmedLive?: string | undefined;
+  /** How many buyers reported it; shown beside the days when more than one. */
+  buyers?: number;
   size?: 'lg' | 'sm';
 }
-const { since, days, lastConfirmedLive, size = 'lg' } = Astro.props;
+const { since, days, lastConfirmedLive, buyers = 1, size = 'lg' } = Astro.props;
 ---
 
 {
@@ -22,6 +24,12 @@ const { since, days, lastConfirmedLive, size = 'lg' } = Astro.props;
         </span>
         <span class="font-semibold text-alert">days since first reported</span>
       </div>
+      {buyers > 1 && (
+        <p class="flex items-baseline gap-x-3 border-t border-alert/30 px-4 py-2" data-buyer-count>
+          <span class="display text-3xl font-bold text-alert tabular-nums">{buyers.toLocaleString('en-GB')}</span>
+          <span class="font-semibold text-alert">buyers have reported it</span>
+        </p>
+      )}
       <p class="border-t border-alert/30 px-4 py-2 text-sm">
         First reported {formatDate(since)}.
         {lastConfirmedLive && <> Last confirmed on sale {formatDate(lastConfirmedLive)}.</>}
