@@ -18,7 +18,8 @@ locals {
 # --- The site: GitHub Pages behind Cloudflare ---------------------------------------------------
 
 # The site's own records (envs/*.tfvars). Others in the zone are made by the services that own
-# them: Email Routing (MX, SPF, DKIM, DMARC), the Worker (api.) and R2 (photos.).
+# them: Email Routing (MX, SPF, DKIM), the Worker (api.) and R2 (photos.). The DMARC record was
+# made by Cloudflare too, and is adopted below so its policy is set here.
 locals {
   dns_records = { for r in var.dns_records : "${r.type} ${r.name} ${r.content}" => r }
 }
@@ -33,6 +34,30 @@ resource "cloudflare_dns_record" "site" {
   proxied = each.value.proxied
   ttl     = each.value.ttl
   comment = each.value.comment
+}
+
+resource "cloudflare_dns_record" "dmarc" {
+  count = var.dmarc == null ? 0 : 1
+
+  zone_id = local.zone_id
+  type    = "TXT"
+  name    = "_dmarc.${var.zone_name}"
+  content = "\"${var.dmarc}\""
+  ttl     = 1
+}
+
+resource "cloudflare_dns_record" "caa" {
+  for_each = toset(var.caa_issuers)
+
+  zone_id = local.zone_id
+  type    = "CAA"
+  name    = var.zone_name
+  ttl     = 1
+  data = {
+    flags = 0
+    tag   = "issue"
+    value = each.value
+  }
 }
 
 # "Full", not "Full (strict)": behind the proxy GitHub serves its *.github.io certificate, which

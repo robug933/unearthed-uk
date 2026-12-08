@@ -118,6 +118,16 @@ dns_records = [
   { type = "TXT", name = "@", content = "\"google-site-verification=3XQ1k6y2Vz3ILfp3E9iHSy8MY7ZyInfEioDNUAZ6Zdk\"", ttl = 3600 },
 ]
 
+# Mail claiming to come from the domain must pass SPF or DKIM, or it goes to spam (Email Routing
+# signs the replies from contact@ with the domain's DKIM key). Reports go to Cloudflare's DMARC
+# Management (dashboard: Email → DMARC Management). Once they show nothing of ours failing, p=reject.
+dmarc = "v=DMARC1; p=quarantine; rua=mailto:3b6d60eeb1464338b8b9ac2b6518a218@dmarc-reports.cloudflare.net"
+
+# Who may issue certificates for the domain and its subdomains: the CAs Cloudflare uses for its
+# edge certificates (it adds its own records too, while there are any) and Let's Encrypt for
+# GitHub Pages.
+caa_issuers = ["letsencrypt.org", "pki.goog", "ssl.com", "sectigo.com"]
+
 security_headers = {
   "Strict-Transport-Security" = "max-age=31536000"
   "X-Content-Type-Options"    = "nosniff"

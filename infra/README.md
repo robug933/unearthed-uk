@@ -17,7 +17,7 @@ them here, in a pull request, rather than in the dashboards.
 - **The GitHub Apps and the API tokens themselves:** the bootstrap below. What each App does and needs: [docs/apps/](../docs/apps/README.md).
 - **The AI Gateway's daily budget:** it's a gateway *policy*, which the provider can't manage yet. Instead, the workflow checks on every run that the policy exists and is no more than `daily_budget_dollars`.
 - **Cloudflare's own rules:** for example the "Leaked credential check" rate limit, which Cloudflare added itself.
-- **DNS records owned by other services:** Email Routing (MX, SPF, DKIM, DMARC), the Worker (`api.`) and R2 (`photos.`).
+- **DNS records owned by other services:** Email Routing (MX, SPF, DKIM), the Worker (`api.`) and R2 (`photos.`). The domain's DMARC record (made by Cloudflare) is adopted and set from `dmarc` in the tfvars.
 - **The `AI_ENABLED` variable:** it's the kill switch, meant to be flipped by hand.
 - **The plan:** Workers Paid.
 
