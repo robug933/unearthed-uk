@@ -1,0 +1,43 @@
+---
+/**
+ * "Email me about this product": asks the API Worker to send a confirmation email
+ * (worker/src/watch.ts). Shown only when the site is built with the API.
+ */
+import { paths } from '../lib/links';
+import { SITE } from '../lib/site';
+
+interface Props {
+  product: string;
+}
+const { product } = Astro.props;
+const api = SITE.submitApi;
+---
+
+{
+  api && (
+    <section class="card p-5" aria-labelledby="watch-heading" data-watch data-api={api} data-product={product}>
+      <h2 id="watch-heading" class="font-bold">
+        Get updates by email
+      </h2>
+      <p class="mt-2 text-sm">
+        When there’s a new report, a new listing, or it’s taken down. One email a day at most. We’ll ask you to confirm first, and every email lets you stop. See{' '}
+        <a href={paths.about('privacy')}>privacy</a>.
+      </p>
+      <form class="mt-3 flex flex-wrap items-end gap-2" novalidate>
+        <div class="field m-0 min-w-0 flex-1">
+          <label for={`watch-email-${product}`}>Your email address</label>
+          <input id={`watch-email-${product}`} name="email" type="email" autocomplete="email" required maxlength="254" />
+        </div>
+        <button type="submit" class="btn btn-secondary">
+          Email me
+        </button>
+      </form>
+      <p class="form-status mt-3" role="status" aria-live="polite" data-slot="watch-status" hidden />
+    </section>
+  )
+}
+
+<script>
+  import { startWatchForms } from '../scripts/watch';
+  startWatchForms();
+</script>

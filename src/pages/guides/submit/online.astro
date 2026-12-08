@@ -294,6 +294,14 @@ const options = {
               </div>
               <span class="hint">Either way, the pull request on GitHub shows your username.</span>
             </div>
+            <div class="field">
+              <label for="f-notify-email">Email me about this submission (optional)</label>
+              <span class="hint" id="h-notify-email">
+                When it’s received, when the pull request opens, and when it’s published or closed. Your address is kept apart from the submission, never published,
+                and deleted once it’s finished. See <a href={paths.about('privacy')}>privacy</a>.
+              </span>
+              <input id="f-notify-email" name="notifyEmail" type="email" autocomplete="email" maxlength="254" aria-describedby="h-notify-email" />
+            </div>
             <label class="choice mt-4">
               <input type="checkbox" name="confirmPublic" required />
               <span>

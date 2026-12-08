@@ -1,0 +1,39 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHeader from '../components/PageHeader.astro';
+import { paths, url } from '../lib/links';
+import { SITE } from '../lib/site';
+
+const api = SITE.submitApi;
+---
+
+<Base title="Email updates" description="Confirm or stop email updates from Unearthed." noindex>
+  <PageHeader eyebrow="Email" title="Email updates" lede="Confirm or stop the emails you asked for." />
+  <div id="alerts-app" class="prose" data-api={api ?? ''} data-product-base={url('products/')}>
+    <div data-panel="none">
+      <p>
+        This page works with the links in our emails. To get updates about a product, use “Get updates by email” on <a href={paths.products()}>its page</a>. Every
+        email we send has a link to stop them.
+      </p>
+    </div>
+    <div data-panel="confirm" hidden>
+      <p>Press the button to start email updates. We’ll email you when something changes, at most once a day.</p>
+      <p><button type="button" class="btn btn-primary">Confirm</button></p>
+    </div>
+    <div data-panel="stop" hidden>
+      <p>Press the button to stop every update we send you and delete your email address.</p>
+      <p><button type="button" class="btn btn-primary">Stop all emails</button></p>
+    </div>
+    <div data-panel="stop-submission" hidden>
+      <p>Press the button to stop emails about your submission and delete your email address. The submission itself isn’t affected.</p>
+      <p><button type="button" class="btn btn-primary">Stop these emails</button></p>
+    </div>
+    <p class="form-status mt-4" role="status" aria-live="polite" data-slot="status" hidden></p>
+  </div>
+</Base>
+
+<script>
+  import { startAlertsPage } from '../scripts/watch';
+  const root = document.getElementById('alerts-app');
+  if (root?.dataset.api) startAlertsPage(root);
+</script>

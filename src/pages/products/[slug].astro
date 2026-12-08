@@ -9,6 +9,7 @@ import VerificationBadge from '../../components/VerificationBadge.astro';
 import EvidenceGallery from '../../components/EvidenceGallery.astro';
 import Timeline from '../../components/Timeline.astro';
 import Callout from '../../components/Callout.astro';
+import WatchForm from '../../components/WatchForm.astro';
 import ResponseBox from '../../components/ResponseBox.astro';
 import ShareLinks from '../../components/ShareLinks.astro';
 import DraftTag from '../../components/DraftTag.astro';
@@ -456,6 +457,7 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
                   have missed.
                 </p>
               </Callout>
+              <WatchForm product={p.id} />
               <ShareLinks url={pageUrl} text={shareText} />
             </aside>
           </div>

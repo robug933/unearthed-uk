@@ -38,6 +38,11 @@ variable "photos_subdomain" {
   type        = string
 }
 
+variable "email_sending_subdomain" {
+  description = "The subdomain the Worker sends email from (Cloudflare Email Service), e.g. noreply."
+  type        = string
+}
+
 variable "public_photos_bucket" {
   description = "The public R2 bucket of full-size photos (made by wrangler deploy)."
   type        = string
