@@ -14,6 +14,16 @@ public_photos_bucket = "unearthed-public-photos"
 submission_app = {
   id        = 6104531
   client_id = "Iv23lizaWuzCMdjFLrID"
+  slug      = "unearthed-report"
+}
+
+# Who looks after the repository. .github/CODEOWNERS asks the maintainers to review everything.
+teams = {
+  maintainers = {
+    description           = "Look after Unearthed: review and merge pull requests, run the infrastructure"
+    repository_permission = "admin"
+    maintainers           = ["rossbuggins"]
+  }
 }
 
 required_checks = ["Validate data", "Test and build", "Pull request scope"]
@@ -84,4 +94,5 @@ adopt = {
     "submission-worker" = 69956188
     "infra"             = 70018056
   }
+  actions_variables = ["CLOUDFLARE_ACCOUNT_ID", "SUBMIT_APP_ID", "SUBMIT_APP_CLIENT_ID", "PHOTOS_URL"]
 }

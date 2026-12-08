@@ -165,7 +165,7 @@ jobs:
       - name: AI Gateway budget
         run: |
           set -o pipefail
-          want=$(tofu output -json ai_gateway_budget)
+          want=$(tofu output -var-file="envs/$INFRA_ENV.tfvars" -json ai_gateway_budget)
           gateway=$(jq -r .gateway <<<"$want"); budget=$(jq -r .dollars <<<"$want")
           live=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$TF_VAR_cloudflare_account_id/ai-gateway/gateways/$gateway/policies" \

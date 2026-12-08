@@ -57,7 +57,7 @@ import {
 }
 
 import {
-  for_each = var.adopt.enabled ? local.actions_variables : {}
+  for_each = var.adopt.enabled ? toset(var.adopt.actions_variables) : toset([])
   to       = github_actions_variable.repo[each.key]
   id       = "${var.github_repo}:${each.key}"
 }

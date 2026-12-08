@@ -19,10 +19,11 @@ resource "github_repository" "site" {
 
   # Pull requests merge with merge commits only: the "main" ruleset says so, so the repository
   # leaves the other methods allowed rather than saying it twice.
-  allow_merge_commit          = true
-  allow_squash_merge          = true
-  allow_rebase_merge          = true
-  allow_auto_merge            = false
+  allow_merge_commit = true
+  allow_squash_merge = true
+  allow_rebase_merge = true
+  # The submission App's listing checks and photo moves merge themselves once CI passes.
+  allow_auto_merge            = true
   allow_update_branch         = false
   delete_branch_on_merge      = true
   merge_commit_title          = "MERGE_MESSAGE"
@@ -195,6 +196,7 @@ locals {
     CLOUDFLARE_ACCOUNT_ID = var.cloudflare_account_id
     SUBMIT_APP_ID         = tostring(var.submission_app.id)
     SUBMIT_APP_CLIENT_ID  = var.submission_app.client_id
+    SUBMIT_APP_SLUG       = var.submission_app.slug
     PHOTOS_URL            = "https://${local.photos_host}"
   }
 }
@@ -205,6 +207,35 @@ resource "github_actions_variable" "repo" {
   repository    = github_repository.site.name
   variable_name = each.key
   value         = each.value
+}
+
+# --- Teams ----------------------------------------------------------------------------------------
+
+resource "github_team" "teams" {
+  for_each = var.teams
+
+  name        = each.key
+  description = each.value.description
+  privacy     = "closed"
+}
+
+resource "github_team_membership" "people" {
+  for_each = merge([for team, t in var.teams : merge(
+    { for u in t.maintainers : "${team}/${u}" => { team = team, user = u, role = "maintainer" } },
+    { for u in t.members : "${team}/${u}" => { team = team, user = u, role = "member" } },
+  )]...)
+
+  team_id  = github_team.teams[each.value.team].id
+  username = each.value.user
+  role     = each.value.role
+}
+
+resource "github_team_repository" "teams" {
+  for_each = var.teams
+
+  team_id    = github_team.teams[each.key].id
+  repository = github_repository.site.name
+  permission = each.value.repository_permission
 }
 
 resource "github_issue_label" "submission" {
