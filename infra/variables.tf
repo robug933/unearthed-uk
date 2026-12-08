@@ -102,6 +102,26 @@ variable "code_scanning" {
   })
 }
 
+variable "actions_policy" {
+  description = <<-EOT
+    GitHub Actions in the repository. allowed_actions: GitHub's own (actions/*, github/*) plus
+    these owner/name@ref patterns, every one pinned to a commit SHA. workflow_token: the default
+    GITHUB_TOKEN permission (read or write). outside_contributor_approval: which pull requests from
+    outside the repository need a maintainer's approval before their workflows run
+    (first_time_contributors_new_to_github, first_time_contributors, all_external_contributors).
+  EOT
+  type = object({
+    allowed_actions              = list(string)
+    workflow_token               = string
+    outside_contributor_approval = string
+  })
+}
+
+variable "secret_scanning_non_provider_patterns" {
+  description = "Also look for generic secrets (passwords, private keys, connection strings), not just known token formats."
+  type        = bool
+}
+
 variable "secret_environments" {
   description = "GitHub environments holding secrets: only jobs on main may use them, with no admin bypass."
   type        = set(string)

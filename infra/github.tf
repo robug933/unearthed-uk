@@ -39,6 +39,9 @@ resource "github_repository" "site" {
     secret_scanning_push_protection {
       status = "enabled"
     }
+    secret_scanning_non_provider_patterns {
+      status = var.secret_scanning_non_provider_patterns ? "enabled" : "disabled"
+    }
   }
 
   archive_on_destroy = true
@@ -62,6 +65,30 @@ resource "github_repository_dependabot_security_updates" "site" {
   repository = github_repository.site.name
   enabled    = true
 }
+
+# --- GitHub Actions -----------------------------------------------------------------------------
+
+resource "github_actions_repository_permissions" "site" {
+  repository           = github_repository.site.name
+  enabled              = true
+  allowed_actions      = "selected"
+  sha_pinning_required = true
+
+  allowed_actions_config {
+    github_owned_allowed = true
+    verified_allowed     = false
+    patterns_allowed     = var.actions_policy.allowed_actions
+  }
+}
+
+resource "github_workflow_repository_permissions" "site" {
+  repository                       = github_repository.site.name
+  default_workflow_permissions     = var.actions_policy.workflow_token
+  can_approve_pull_request_reviews = false
+}
+
+# The approval rule for outside contributors has no provider resource yet: the Infrastructure
+# workflow sets it from this output after each apply.
 
 # main: pull requests only, merge commits only, through the merge queue, with CI passing and no new
 # serious code scanning alerts.

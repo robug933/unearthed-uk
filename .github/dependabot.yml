@@ -1,0 +1,49 @@
+# Weekly version updates, grouped so they arrive as a few pull requests rather than many.
+# Security updates come separately, as soon as there's an advisory (repository settings).
+#
+# The GitHub Actions updates matter most: every action is pinned to a commit SHA (required by the
+# repository), so nothing else moves them on to releases with fixes.
+#
+# Each pull request still goes through CI, CodeQL and the merge queue like any other. Updates to
+# infra/.terraform.lock.hcl are applied by the Infrastructure workflow when a maintainer merges them.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # A few days for a bad release to be noticed and pulled before we take it.
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: opentofu
+    directory: /infra
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    groups:
+      providers:
+        patterns: ['*']
+
+  - package-ecosystem: devcontainers
+    directory: /
+    schedule:
+      interval: monthly
