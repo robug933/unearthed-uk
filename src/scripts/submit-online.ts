@@ -140,7 +140,13 @@ export function startSubmitForm() {
     .catch(() => showServiceProblem('The online submission service isn’t responding.'));
   if (token) {
     call('/api/me')
-      .then((r) => (r.ok ? showSignedIn(String(r.body.login)) : signOut()))
+      .then((r) => {
+        if (!r.ok) return signOut();
+        showSignedIn(String(r.body.login));
+        // e.g. an account too new to submit online: say so before they fill in the form.
+        const notice = r.body.notice as { message?: string; fallbackUrl?: string } | undefined;
+        if (notice?.message) showServiceProblem(notice.message, notice.fallbackUrl);
+      })
       .catch(() => status(slot(app, 'auth-error'), 'Couldn’t reach the submission service. Please try again later.', 'error'));
   }
 

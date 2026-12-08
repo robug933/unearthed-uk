@@ -8,12 +8,54 @@ export class GitHubError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Set when GitHub is limiting us: seconds until we may try again, or 0 if it didn't say. */
+    readonly retryAfter?: number,
   ) {
     super(message);
   }
+  get rateLimited(): boolean {
+    return this.retryAfter !== undefined;
+  }
+}
+
+/**
+ * Is this response GitHub limiting us, and for how long (seconds; 0 if it didn't say)? Primary
+ * limits send `x-ratelimit-remaining: 0` and a reset time; secondary ("abuse") limits send
+ * `retry-after`, or nothing, in which case GitHub asks for at least a minute, longer each time.
+ * https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
+ */
+export function rateLimitWait(status: number, headers: Headers, text: string, now = Date.now()): number | undefined {
+  if (status !== 403 && status !== 429) return undefined;
+  const after = Number(headers.get('retry-after'));
+  if (headers.has('retry-after') && Number.isFinite(after)) return Math.max(1, Math.ceil(after));
+  if (headers.get('x-ratelimit-remaining') === '0') {
+    const reset = Number(headers.get('x-ratelimit-reset')) * 1000;
+    return Number.isFinite(reset) && reset > now ? Math.ceil((reset - now) / 1000) + 1 : 0;
+  }
+  if (status === 429 || /rate limit|abuse/i.test(text)) return 0;
+  return undefined;
+}
+
+/**
+ * GitHub asks integrations to make writes one at a time, at least a second apart, to stay clear of
+ * its secondary limits. Each Worker instance keeps to that; the submission queue runs one job at a
+ * time on top (see pacing.ts).
+ */
+let writeGapMs = 1000;
+let lastWrite = 0;
+/** For tests. */
+export const setWriteGap = (ms: number) => {
+  writeGapMs = ms;
+  lastWrite = 0;
+};
+async function spaceWrites(): Promise<void> {
+  const wait = lastWrite + writeGapMs - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastWrite = Date.now();
 }
 
 export async function gh<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  if (method !== 'GET' && method !== 'HEAD' && writeGapMs > 0) await spaceWrites();
   const res = await fetch(`${API}${path}`, {
     method,
     headers: {
@@ -25,7 +67,10 @@ export async function gh<T>(token: string, method: string, path: string, body?: 
     },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
-  if (!res.ok) throw new GitHubError(res.status, `GitHub ${method} ${path}: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const text = await res.text();
+    throw new GitHubError(res.status, `GitHub ${method} ${path}: ${res.status} ${text}`, rateLimitWait(res.status, res.headers, text));
+  }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 

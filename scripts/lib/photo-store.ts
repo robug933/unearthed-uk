@@ -2,8 +2,9 @@
  * Evidence photos are stored in two places:
  *   - git: a small preview (≤ 640px) at reports/<year>/<id>/photos/<file>, so pull requests and the
  *     repository show the picture and the site always builds;
- *   - Cloudflare R2: the full-size photo, named by the SHA-256 of its bytes, served by the API Worker
- *     at <PHOTOS_URL>/<sha256>.jpg. The report's photo entry records the hash.
+ *   - Cloudflare R2: the full-size photo, named by the SHA-256 of its bytes, in the public photo
+ *     bucket and served at <PHOTOS_URL>/<sha256>.jpg (its own domain once set up, else the API
+ *     Worker's /photos/). The report's photo entry records the hash.
  * A photo without `sha256` is a full-size photo still in git (added with new:report); the photos
  * workflow moves it to R2 after merge (scripts/sync-photos.ts).
  *

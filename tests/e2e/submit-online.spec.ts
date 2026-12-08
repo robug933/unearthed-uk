@@ -21,7 +21,7 @@ const OPENED = { ...SUBMISSION, state: 'open', pr: { number: 9, url: 'https://gi
 async function stubApi(
   page: Page,
   onSubmit: (body: Buffer) => void = () => {},
-  opts: { open?: boolean; submitError?: boolean; alreadySubmitted?: boolean; details?: Record<string, unknown> } = {},
+  opts: { open?: boolean; submitError?: boolean; alreadySubmitted?: boolean; details?: Record<string, unknown>; newAccount?: boolean } = {},
 ) {
   let submitted = false;
   await page.route(`${API}/**`, async (route) => {
@@ -45,13 +45,29 @@ async function stubApi(
         body: JSON.stringify({
           submissions: [
             { ...SUBMISSION, id: '2026-12-07-zz99', state: 'queued', submittedBy: '@someone' },
+            // Busy: booked a slot three hours from now.
+            { ...SUBMISSION, id: '2026-12-07-yy88', state: 'queued', expectedAt: new Date(Date.now() + 3 * 3_600_000).toISOString() },
             { ...OPENED, state: 'open' },
           ],
         }),
       });
     const signedIn = req.headers()['authorization'] === 'Bearer good-token';
     if (!signedIn) return route.fulfill({ status: 401, headers, body: JSON.stringify({ error: { code: 'signed-out', message: 'Please sign in.' } }) });
-    if (path === '/api/me') return route.fulfill({ headers, body: JSON.stringify({ login: 'octo', name: 'Octo' }) });
+    if (path === '/api/me')
+      return route.fulfill({
+        headers,
+        body: JSON.stringify({
+          login: 'octo',
+          name: 'Octo',
+          ...(opts.newAccount && {
+            notice: {
+              code: 'account-too-new',
+              message: 'Your GitHub account is too new to submit online. To keep out throwaway accounts, online submission needs an account at least 30 days old.',
+              fallbackUrl: 'https://github.com/example/unearthed/issues/new?template=submit-evidence.yml',
+            },
+          }),
+        }),
+      });
     if (path === '/api/me/submissions')
       return route.fulfill({
         headers,
@@ -220,6 +236,13 @@ test('when GitHub is busy, says so up front and links to the GitHub form', async
   await expect(page.getByRole('link', { name: 'Use the GitHub form instead' })).toHaveAttribute('href', /issues\/new\?template=submit-evidence\.yml/);
 });
 
+test('tells a new GitHub account up front that it can’t submit online, and links to the GitHub form', async ({ page }) => {
+  await stubApi(page, () => {}, { newAccount: true });
+  await page.goto('guides/submit/online/#session=good-token');
+  await expect(page.getByText(/too new to submit online/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Use the GitHub form instead' })).toHaveAttribute('href', /issues\/new\?template=submit-evidence\.yml/);
+});
+
 test('if a submission fails, offers the GitHub form and copies the answers', async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium', 'clipboard permissions');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -304,8 +327,11 @@ test('warns when you already have a submission in progress for the listing', asy
 test('lists submissions in progress, highlighting one linked by reference', async ({ page }) => {
   await stubApi(page);
   await page.goto('submissions/#2026-12-07-ab12');
-  await expect(page.getByRole('heading', { name: 'Not yet on GitHub (1)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not yet on GitHub (2)' })).toBeVisible();
   await expect(page.getByText('by @someone')).toBeVisible();
+  // When busy, when to expect it.
+  await expect(page.locator('[id="2026-12-07-yy88"]')).toContainText(/waiting its turn: it should open on GitHub at about \d\d:\d\d/);
+  await expect(page.locator('[id="2026-12-07-zz99"]')).not.toContainText('waiting its turn');
   await expect(page.locator('[id="2026-12-07-ab12"]')).toHaveClass(/ring-2/);
   await expect(page.getByRole('link', { name: 'Pull request #9 on GitHub' })).toBeVisible();
 });

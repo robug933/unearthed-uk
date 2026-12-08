@@ -23,6 +23,9 @@ env:
   ASTRO_TELEMETRY_DISABLED: '1'
   SITE_URL: ${{ vars.SITE_URL || 'https://unearthed.org.uk' }}
   API_URL: ${{ vars.API_URL || 'https://api.unearthed.org.uk' }}
+  # Where full-size photos are served: the public bucket's domain once it's set up (worker/README.md
+  # step 8), else the Worker.
+  PHOTOS_URL: ${{ vars.PHOTOS_URL || format('{0}/photos', vars.API_URL || 'https://api.unearthed.org.uk') }}
 
 jobs:
   # What needs deploying. Compares this commit with what's live (the last successful Pages
@@ -104,6 +107,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Full-size photos (downloaded before the build) and the images Astro made from them last time,
+      # so a build only fetches and resizes new photos. Restored after npm ci, which empties node_modules.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .photos
+            node_modules/.astro/assets
+          key: site-images-${{ hashFiles('data/reports/**/report.md') }}
+          restore-keys: site-images-
       - run: npm run validate
       - name: Build
         env:
@@ -185,8 +197,14 @@ jobs:
             else echo "$out"; exit 1; fi
           }
           ensure npx wrangler r2 bucket create unearthed-photos
+          ensure npx wrangler r2 bucket create unearthed-public-photos
           ensure npx wrangler queues create unearthed-submissions
           ensure npx wrangler queues create unearthed-submissions-failed
+          # Waiting messages are re-sent at least every 12 hours, so the default retention is
+          # enough; longer is a safety margin if the consumer stops. 14 days needs Workers Paid.
+          npx wrangler queues update unearthed-submissions --message-retention-period-secs 1209600 >/dev/null 2>&1 \
+            || npx wrangler queues update unearthed-submissions --message-retention-period-secs 86400 >/dev/null 2>&1 \
+            || echo "::warning::Couldn't set how long the submission queue keeps messages."
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -208,6 +226,7 @@ jobs:
           npx wrangler deploy --config worker/wrangler.jsonc --secrets-file "$secrets" \
             --var "SUBMIT_PAGE:$SITE_URL/guides/submit/online/" \
             --var "API_URL:$API_URL" \
+            --var "PHOTOS_URL:$PHOTOS_URL" \
             --var "GIT_COMMIT:$GITHUB_SHA" \
             --var "GITHUB_REPO:$GITHUB_REPOSITORY" \
             --var "GITHUB_BASE_BRANCH:$BASE_BRANCH" \

@@ -2,7 +2,7 @@
  * npm run photos:sync — move full-size photos out of git into Cloudflare R2.
  *
  * For every report photo without a `sha256` that is bigger than a preview: upload the full image to
- * R2 as photos/<sha256>.jpg, check the API serves it, then replace the file in git with a 640px
+ * the public photo bucket as <sha256>.jpg, check it's served at PHOTOS_URL, then replace the file in git with a 640px
  * preview and record the hash in report.md. Photos added by `npm run new:report` or a hand-made pull
  * request go through this after merge (.github/workflows/photos.yml); web submissions are already
  * stored this way.
@@ -17,7 +17,7 @@ import sharp from 'sharp';
 import { loadRawData, resolveDataDir } from '../src/lib/fs-data.ts';
 import { PREVIEW, cachedPhoto, makePreview, photoCacheDir, photosUrl, setPhotoHash, sha256Hex } from './lib/photo-store.ts';
 
-const BUCKET = process.env.PHOTOS_BUCKET || 'unearthed-photos';
+const BUCKET = process.env.PHOTOS_BUCKET || 'unearthed-public-photos';
 const dryRun = process.argv.includes('--dry-run');
 const dataDir = resolveDataDir();
 const { data } = loadRawData(dataDir);
@@ -52,14 +52,15 @@ for (const t of todo) {
   const rel = path.relative(process.cwd(), t.photoFile);
   const full = fs.readFileSync(t.photoFile);
   const sha = sha256Hex(full);
-  console.log(`  ${rel} → photos/${sha}.jpg`);
+  console.log(`  ${rel} → ${sha}.jpg`);
   if (dryRun) continue;
   try {
     const head = await fetch(`${photosUrl()}/${sha}.jpg`, { method: 'HEAD' }).catch(() => null);
     if (!head?.ok) {
       execFileSync(
         'npx',
-        ['wrangler', 'r2', 'object', 'put', `${BUCKET}/photos/${sha}.jpg`, '--file', t.photoFile, '--content-type', 'image/jpeg', '--cache-control', 'public, max-age=31536000, immutable', '--remote'],
+        // A day, as the Worker stores them (worker/src/jobs.ts PHOTO_CACHE): photos can be taken down.
+        ['wrangler', 'r2', 'object', 'put', `${BUCKET}/${sha}.jpg`, '--file', t.photoFile, '--content-type', 'image/jpeg', '--cache-control', 'public, max-age=86400', '--remote'],
         { stdio: ['ignore', 'ignore', 'inherit'] },
       );
       const check = await fetch(`${photosUrl()}/${sha}.jpg`);

@@ -26,6 +26,7 @@ export interface R2Like {
   get(key: string): Promise<R2ObjectLike | null>;
   head(key: string): Promise<unknown | null>;
   delete(key: string | string[]): Promise<void>;
+  list?(opts: { prefix?: string; cursor?: string; limit?: number }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
 }
 
 export interface QueueLike<T> {
@@ -40,6 +41,12 @@ export interface RateLimiterLike {
 /** A queued web submission: the report ID; everything else is in R2 at submissions/<id>.json. */
 export interface SubmissionMessage {
   id: string;
+  /** GitHub writes it will take (pacing.ts); missing on messages from before pacing. */
+  writes?: number;
+  /** Its booked slot in GitHub's budget (ms since the epoch). */
+  slotAt?: number;
+  /** Real failures so far (not waits for a slot or a rate limit). */
+  failures?: number;
 }
 
 export interface Env {
@@ -47,8 +54,13 @@ export interface Env {
   SUBMIT_PAGE: string;
   /** The git commit this Worker was deployed from (set by the deploy workflow). */
   GIT_COMMIT?: string;
-  /** This Worker's public origin, e.g. https://api.unearthed.org.uk (photo links in pull requests). */
+  /** This Worker's public origin, e.g. https://api.unearthed.org.uk. */
   API_URL?: string;
+  /**
+   * Where full-size photos are served, e.g. https://photos.unearthed.org.uk (the public bucket's
+   * own domain, cached by Cloudflare). Unset: this Worker serves them at <API_URL>/photos/.
+   */
+  PHOTOS_URL?: string;
   /** `owner/name` of the data repository. */
   GITHUB_REPO: string;
   GITHUB_BASE_BRANCH?: string;
@@ -63,12 +75,18 @@ export interface Env {
   /** KV: per-user daily limits and the hourly cap. */
   RATE_LIMIT?: KVLike;
   DAILY_LIMIT?: string;
-  /** Submissions per hour across everyone. */
+  /** Submissions accepted per hour across everyone: a ceiling against floods, not GitHub's pace (pacing.ts). */
   HOURLY_LIMIT?: string;
+  /** GitHub writes per hour the submission queue may use (pacing.ts). */
+  GITHUB_WRITES_PER_HOUR?: string;
+  /** GitHub accounts younger than this many days can't submit online (throwaway accounts); they can use the issue form. */
+  MIN_ACCOUNT_DAYS?: string;
   /** KV: where each web submission is up to (queued → pull request → merged). */
   TRACKING: KVLike;
-  /** R2: full-size photos (photos/<sha256>.jpg), previews (previews/<sha256>.jpg), queued jobs (submissions/<id>.json). */
+  /** R2, private: previews (previews/<sha256>.jpg) and queued jobs (submissions/<id>.json). Full-size photos used to be here too (photos/<sha256>.jpg). */
   PHOTOS: R2Like;
+  /** R2, public: full-size photos only (<sha256>.jpg), served on PHOTOS_URL. Nothing else may go in it. */
+  PUBLIC_PHOTOS: R2Like;
   /** Queue that opens the pull requests. */
   SUBMISSIONS: QueueLike<SubmissionMessage>;
   /** Listing lookups per account (they fetch marketplace pages for us). */
@@ -77,3 +95,5 @@ export interface Env {
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;
 export const apiOrigin = (env: Env) => (env.API_URL || 'https://api.unearthed.org.uk').replace(/\/+$/, '');
+/** Where full-size photo links point: <origin>/<sha256>.jpg. */
+export const photosOrigin = (env: Env) => (env.PHOTOS_URL || `${apiOrigin(env)}/photos`).replace(/\/+$/, '');

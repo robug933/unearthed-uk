@@ -10,13 +10,14 @@
  *   POST /api/submit               → multipart: `data` (JSON), `photos` and `previews` (JPEGs, in order) → 202, queued
  *   GET  /api/submissions          → every submission still in progress (queued, waiting, failed, open pull request)
  *   GET  /api/submissions/<id>     → one submission's progress
- *   GET  /photos/<sha256>.jpg      → a full-size evidence photo
+ *   GET  /photos/<sha256>.jpg      → a full-size evidence photo (older links; new ones point at PHOTOS_URL, see photos.ts)
  *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
  *
- * Queue consumer: opens the pull request for each submission (see jobs.ts).
- * Cron: hourly, refreshes the state of open submission pull requests and deletes the photos of
- * ones closed without merging (see cleanup.ts); daily, checks every recorded listing and commits
- * what changed (see checks.ts).
+ * Queue consumer: opens the pull request for each submission, paced to GitHub's limits (see jobs.ts
+ * and pacing.ts).
+ * Cron: hourly, refreshes the state of open submission pull requests, deletes the photos of ones
+ * closed without merging (see cleanup.ts) and moves old photos to the public bucket (photos.ts);
+ * daily, checks every recorded listing and commits what changed (see checks.ts).
  *
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
  * opened by the GitHub App, with the commit authored as the user so they're credited.
@@ -27,11 +28,12 @@ import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import { parseListingUrl } from '../../src/lib/marketplaces.ts';
 import data from './generated/data.json' with { type: 'json' };
 import { apiOrigin, siteOrigin, type Env, type SubmissionMessage } from './env.ts';
-import { MESSAGES, capacity, fallbackUrl, recordSubmission, underAccountLimit } from './capacity.ts';
+import { MESSAGES, accountOldEnough, accountTooNewMessage, capacity, fallbackUrl, recordSubmission, underAccountLimit } from './capacity.ts';
 import { GitHubError, installationToken, pullRequestsBy, readFile } from './github.ts';
 import { runListingChecks } from './checks.ts';
 import { removeUnpublishedPhotos } from './cleanup.ts';
-import { acceptSubmission, photoCacheKey, photoKey, processSubmission } from './jobs.ts';
+import { acceptSubmission, handleMessage } from './jobs.ts';
+import { movePhotosToPublicBucket, servePhoto } from './photos.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
@@ -89,6 +91,23 @@ const repoOf = (env: Env) => ({ repo: env.GITHUB_REPO, base: env.GITHUB_BASE_BRA
 
 const appToken = (env: Env) => () => installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_REPO);
 
+/**
+ * Something worth keeping for a while in this data centre's cache (Workers Cache API), under a key
+ * on our own origin that no request can reach (every request to it runs this Worker first).
+ * `make` says whether its answer is worth keeping, and for how long.
+ */
+async function edgeCached<T>(env: Env, name: string, make: () => Promise<{ value: T; seconds: number }>): Promise<T> {
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+  const key = `${apiOrigin(env)}/_cache/${name}`;
+  const hit = await cache?.match(key).catch(() => undefined);
+  if (hit) return (await hit.json()) as T;
+  const { value, seconds } = await make();
+  if (cache && seconds > 0) {
+    await cache.put(key, new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${seconds}` } })).catch(() => undefined);
+  }
+  return value;
+}
+
 async function repoReader(env: Env): Promise<RepoReader> {
   const token = await appToken(env)();
   const { repo, base } = repoOf(env);
@@ -135,14 +154,25 @@ const callback: Handler = async (req, env, url) => {
     headers: { Authorization: `Bearer ${tok.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'unearthed-submit' },
   });
   if (!userRes.ok) return redirectToSite(env, { error: 'Could not read your GitHub profile.' }, clearCookie);
-  const user = (await userRes.json()) as { id: number; login: string; name?: string | null };
-  const token = await sign('session', { id: user.id, login: user.login, name: user.name || user.login } satisfies Session, env.SESSION_SECRET, SESSION_TTL);
+  const user = (await userRes.json()) as { id: number; login: string; name?: string | null; created_at?: string };
+  const token = await sign(
+    'session',
+    { id: user.id, login: user.login, name: user.name || user.login, ...(user.created_at && { created: user.created_at }) } satisfies Session,
+    env.SESSION_SECRET,
+    SESSION_TTL,
+  );
   return redirectToSite(env, { session: token }, clearCookie);
 };
 
 const me: Handler = async (req, env) => {
   const s = await session(req, env);
-  return s ? json({ login: s.login, name: s.name }) : fail(401, 'signed-out', 'Please sign in with GitHub.');
+  if (!s) return fail(401, 'signed-out', 'Please sign in with GitHub.');
+  return json({
+    login: s.login,
+    name: s.name,
+    // Told up front, so they don't fill in the form for nothing.
+    ...(!accountOldEnough(env, s) && { notice: { code: 'account-too-new', message: accountTooNewMessage(env), fallbackUrl: fallbackUrl(env) } }),
+  });
 };
 
 const SIGNED_OUT = () => fail(401, 'signed-out', 'Please sign in with GitHub.');
@@ -175,17 +205,32 @@ const lookup: Handler = async (req, env) => {
   const reader: RepoReader = await repoReader(env).catch(() => ({ read: async () => null }));
   const found = await lookupListing(body.url, DATA, reader, repoOf(env).dataPath);
   const mine = await inProgressFor(env, appToken(env), user.id, `${found.marketplace}/${found.listingId}`).catch(() => null);
-  const page = found.existing ? undefined : await fetchListingDetails(found.canonicalUrl, found.marketplace, 8000);
-  const details = page?.ok ? page.details : undefined;
-  const seller = details?.sellerId ? await fetchSellerDetails(found.marketplace, details.sellerId, 8000) : undefined;
+  const fromPage = found.existing ? {} : await listingPage(env, found.canonicalUrl, found.marketplace);
   return json({
     ...found,
-    details,
-    seller,
-    detailsError: page && !page.ok ? page.message : undefined,
+    ...fromPage,
     ...(mine && { yourSubmission: toPublic(mine) }),
   });
 };
+
+/** How long a listing's details from its page are kept: they rarely change, and fetching them again is how marketplaces notice us. */
+export const LISTING_DETAILS_CACHE = { found: 24 * 60 * 60, notFound: 15 * 60 };
+
+/**
+ * The listing's details from its marketplace page, and its seller's, kept per listing (when a
+ * product is in the news, many people look up the same listing). A page we couldn't read is kept
+ * for a few minutes only.
+ */
+const listingPage = (env: Env, canonicalUrl: string, marketplace: string) =>
+  edgeCached(env, `listing?v=1&url=${encodeURIComponent(canonicalUrl)}`, async () => {
+    const page = await fetchListingDetails(canonicalUrl, marketplace, 8000);
+    const details = page.ok ? page.details : undefined;
+    const seller = details?.sellerId ? await fetchSellerDetails(marketplace, details.sellerId, 8000) : undefined;
+    return {
+      value: { details, seller, detailsError: page.ok ? undefined : page.message },
+      seconds: page.ok ? LISTING_DETAILS_CACHE.found : LISTING_DETAILS_CACHE.notFound,
+    };
+  });
 
 const status: Handler = async (_req, env) => json(await capacity(env), 200, { 'Cache-Control': 'no-store' });
 
@@ -206,6 +251,7 @@ async function readJpegs(files: File[], label: string, maxBytes: number): Promis
 const submit: Handler = async (req, env) => {
   const user = await session(req, env);
   if (!user) return SIGNED_OUT();
+  if (!accountOldEnough(env, user)) return fail(403, 'account-too-new', `${accountTooNewMessage(env)} You can still send it through GitHub’s form.`, fallbackUrl(env));
   const form = await req.formData().catch(() => null);
   const raw = form?.get('data');
   if (!form || typeof raw !== 'string') return fail(400, 'invalid', 'Expected a form with a "data" field.');
@@ -300,10 +346,14 @@ const mySubmissions: Handler = async (req, env) => {
   if (!user) return SIGNED_OUT();
   const recs = await refreshSome(env, appToken(env), await userRecords(env.TRACKING, user.id), 10);
   const viaWeb = new Set(recs.flatMap((r) => (r.pr ? [r.pr.number] : [])));
-  // Pull requests they opened themselves on GitHub (not through this form).
-  const others = await appToken(env)()
-    .then((t) => pullRequestsBy(t, env.GITHUB_REPO, user.login))
-    .catch(() => []);
+  // Pull requests they opened themselves on GitHub (not through this form). GitHub's search allows
+  // 30 requests a minute, so each person's answer is kept for a few minutes.
+  const others = await edgeCached(env, `prs-by?v=1&login=${user.login.toLowerCase()}`, () =>
+    appToken(env)()
+      .then((t) => pullRequestsBy(t, env.GITHUB_REPO, user.login))
+      .then((value) => ({ value, seconds: MY_PRS_CACHE }))
+      .catch(() => ({ value: [], seconds: 0 })),
+  );
   return json(
     {
       submissions: recs.map(toPublic),
@@ -312,31 +362,6 @@ const mySubmissions: Handler = async (req, env) => {
     200,
     NO_STORE,
   );
-};
-
-/**
- * A day, not a year, though the bytes never change: a photo can be deleted (a submission closed
- * without merging, or a takedown), and the Worker can only clear its own data centre's cache.
- */
-const PHOTO_CACHE = 'public, max-age=86400';
-
-const photo = async (env: Env, sha: string): Promise<Response> => {
-  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
-  const key = photoCacheKey(apiOrigin(env), sha);
-  const hit = await cache?.match(key);
-  if (hit) return hit;
-  const obj = await env.PHOTOS.get(photoKey(sha));
-  if (!obj) return new Response('Not found.\n', { status: 404, headers: { 'Cache-Control': 'public, max-age=300' } });
-  const res = new Response(obj.body, {
-    headers: {
-      'Content-Type': 'image/jpeg',
-      'Cache-Control': PHOTO_CACHE,
-      ETag: obj.httpEtag,
-      'Access-Control-Allow-Origin': '*',
-    },
-  });
-  await cache?.put(key, res.clone());
-  return res;
 };
 
 const routes: Record<string, Handler> = {
@@ -370,7 +395,7 @@ async function routeAs(method: string, req: Request, env: Env, url: URL): Promis
   if (handler) return handler(req, env, url);
   if (method === 'GET') {
     const p = url.pathname.match(PHOTO_PATH);
-    if (p) return photo(env, p[1]!);
+    if (p) return servePhoto(env, p[1]!);
     const s = url.pathname.match(SUBMISSION_PATH);
     if (s) return oneSubmission(env, s[1]!);
   }
@@ -383,6 +408,9 @@ interface QueueMessage<T> {
   ack(): void;
   retry(opts?: { delaySeconds?: number }): void;
 }
+
+/** A person's own GitHub pull requests (the search behind /api/me/submissions) are kept this long. */
+const MY_PRS_CACHE = 5 * 60;
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -404,15 +432,15 @@ export default {
 
   async queue(batch: { messages: readonly QueueMessage<SubmissionMessage>[] }, env: Env): Promise<void> {
     for (const msg of batch.messages) {
-      const out = await processSubmission(env, {
-        id: msg.body.id,
-        attempt: msg.attempts,
-        data: DATA,
-        token: appToken(env),
-        reader: () => repoReader(env),
-      });
-      if (out.done) msg.ack();
-      else msg.retry({ delaySeconds: out.retryInSeconds });
+      try {
+        // Waits and retries are new messages (see jobs.ts), so this one is always finished with.
+        await handleMessage(env, msg.body, { data: DATA, token: appToken(env), reader: () => repoReader(env) });
+        msg.ack();
+      } catch (e) {
+        // KV or the queue itself failed: let Cloudflare deliver it again.
+        console.error(`queue message ${msg.body.id}:`, e);
+        msg.retry({ delaySeconds: 60 });
+      }
     }
   },
 
@@ -424,6 +452,9 @@ export default {
     else if (cleanup.skipped) console.warn(`photo cleanup skipped: ${cleanup.skipped}`);
     else if (cleanup.done.length || cleanup.cancelled.length)
       console.log(`photo cleanup: ${cleanup.done.length} submissions, ${cleanup.removed.length} photos deleted, ${cleanup.kept.length} kept (still used), ${cleanup.cancelled.length} cancelled (reopened or merged)`);
+    const moved = await movePhotosToPublicBucket(env).catch((e: unknown) => ({ error: String(e) }));
+    if ('error' in moved) console.error('moving photos to the public bucket failed:', moved.error);
+    else if (moved.moved || moved.skipped.length) console.log(`photos moved to the public bucket: ${moved.moved}${moved.skipped.length ? `; left (not a photo, or doesn't match its hash): ${moved.skipped.join(', ')}` : ''}`);
     if (event.cron === LISTING_CHECKS_CRON) {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });

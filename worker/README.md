@@ -9,12 +9,14 @@ and the Worker saves it and queues it. A queue consumer then opens a pull reques
 files `npm run new:report` writes. The pull request's CI checks it like any other.
 
 ```
-browser ──POST /api/submit──▶ Worker ──▶ R2: photos/<sha256>.jpg, previews/<sha256>.jpg, submissions/<id>.json
-                                     ──▶ KV TRACKING: queued        ──▶ Queue: { id }
-Queue consumer ──▶ GitHub: branch submission/<id>, commit (previews + sha256), pull request
+browser ──POST /api/submit──▶ Worker ──▶ R2 public: <sha256>.jpg   R2 private: previews/<sha256>.jpg, submissions/<id>.json
+                                     ──▶ KV TRACKING: queued        ──▶ Queue: { id, writes }
+Queue consumer ──▶ books a slot in GitHub's hourly budget (re-sent to wait for it, or for a rate limit)
+               ──▶ GitHub: branch submission/<id>, commit (previews + sha256), pull request
                ──▶ KV TRACKING: open (#123)      (retries with backoff while GitHub is unavailable)
 Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes the branch
                ──▶ R2: deletes photos of submissions closed unmerged a week ago (unless still used)
+               ──▶ R2: moves photos stored before the public bucket into it
 Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it changed ──▶ one commit to main
 ```
 
@@ -26,9 +28,14 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   their contribution. Nobody needs a fork.
 - **Photos:** shrunk and re-encoded to JPEG in the browser (which drops EXIF/GPS), at up to
   2000px plus a 640px preview. The Worker strips metadata segments again, and rejects anything
-  that isn't a JPEG or is over 1 MB. Full images go to R2 named by their SHA-256 and are served at
-  `GET /photos/<sha256>.jpg`; git gets the preview, and the report records the hash
-  (see `scripts/lib/photo-store.ts`). Photos added outside the website (`new:report`, hand-made
+  that isn't a JPEG or is over 1 MB. Full images go to the public R2 bucket
+  `unearthed-public-photos` as `<sha256>.jpg`, and nothing else does (previews and saved
+  submissions stay in the private `unearthed-photos`). The bucket is served on its own domain,
+  `PHOTOS_URL` (setup step 8), straight from R2 and cached by Cloudflare, so viewing a photo
+  costs no Worker request; until that's set up, and for older links, the Worker serves them at
+  `GET /photos/<sha256>.jpg` ([src/photos.ts](src/photos.ts)). Git gets the preview, and the
+  report records the hash (see `scripts/lib/photo-store.ts`). Site builds download full-size
+  photos once and keep them, and the images made from them, in the Actions cache. Photos added outside the website (`new:report`, hand-made
   pull requests) are moved the same way after merge by
   [photos.yml](../.github/workflows/photos.yml) (`npm run photos:sync`).
 - **Unpublished photos:** full photos are public by link from the moment someone submits (so
@@ -45,20 +52,32 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   a `Content-Security-Policy` that loads and frames nothing, and `Cross-Origin-Resource-Policy`
   (`cross-origin` for photos, `same-site` otherwise). The site's headers come from a Cloudflare
   rule (setup step 7), because GitHub Pages can't set headers.
-- **Queue:** `unearthed-submissions`, one message at a time. GitHub errors are retried after 1, 2,
-  4 … minutes (at most an hour) for 8 attempts, then the submission is marked failed for a
-  maintainer to look at. Opening the pull request is safe to repeat (an existing branch or pull
-  request is reused).
+- **Queue** ([src/jobs.ts](src/jobs.ts), [src/pacing.ts](src/pacing.ts)): `unearthed-submissions`,
+  one message at a time, so a rush makes pull requests slower rather than failing them. GitHub
+  allows an App about 500 writes an hour; a submission takes 6 plus one per photo. Each message
+  books the next free slot in a budget of `GITHUB_WRITES_PER_HOUR` (400, leaving room for the
+  daily checks), in order, and is re-sent with a delay until its slot comes (Cloudflare delays at
+  most 12 hours at a time). Writes are made one at a time, a second apart, as GitHub asks. When
+  GitHub limits us anyway, everything pauses for as long as it says (or a minute, doubling each
+  time it doesn't say). Waiting never counts as a failure, however long; only real errors do, and
+  those are retried after 1, 2, 4 … minutes (at most an hour) for 8 attempts, then the submission
+  is marked failed for a maintainer to look at. When busy, the submission's page says when its
+  pull request should open (`expectedAt`). Opening the pull request is safe to repeat (an
+  existing branch or pull request is reused). At about 3 photos a submission, that's roughly 40
+  pull requests an hour, nearly 1,000 a day.
 - **Tracking:** `GET /api/submissions` lists everything in progress (queued, waiting, failed, open
   pull request) for the site's [/submissions/](https://unearthed.org.uk/submissions/) page;
   `GET /api/submissions/<id>` follows one; `GET /api/me/submissions` lists the signed-in person's
   submissions plus pull requests they opened on GitHub. The public list is cached for 30 seconds
-  (each fresh answer lists KV and may ask GitHub). `HEAD` answers like `GET` (not on `/auth/*`).
+  (each fresh answer lists KV and may ask GitHub), and each person's own GitHub pull requests for
+  5 minutes (GitHub's search allows 30 requests a minute). `HEAD` answers like `GET` (not on `/auth/*`).
   Uncredited submissions show as
   "anonymous". One person can't send the same listing again while their first is queued or its
   pull request is open; the lookup warns them before they fill in the form.
 - **Listing lookup:** like `new:report`, it reads the listing page for the title, seller and
-  price. Marketplaces often block it; the form then asks for the details.
+  price. Marketplaces often block it; the form then asks for the details. What it read is kept
+  per listing for a day (15 minutes if the page couldn't be read), in each Cloudflare data
+  centre, so when a product is in the news its listing is fetched once, not once a person.
 - **Same product, another listing:** the same design is often sold under many listings and brand
   names. For a new listing, the form suggests products already on Unearthed (from the site's
   `/product-index.json`, matched by EAN, model code, brand and title words in
@@ -82,16 +101,21 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   every page it fetched was blocked (one standing issue until you close it). Problems a
   contributor can fix (unknown problem, bad photo reference, missing listing details) are rejected
   when they submit, before anything is queued.
-- **Limits:** listing lookups, 10 a minute per account (`LOOKUP_LIMIT`, a Workers rate-limit
-  binding), because each one fetches marketplace pages; 12 photos per submission; 5 submissions per GitHub account per day (`DAILY_LIMIT`);
-  20 an hour overall (`HOURLY_LIMIT`). GitHub being down or limiting us only delays the pull
-  request. The page asks `GET /api/status` before people start, and points them to the GitHub
-  issue form (with a "Copy my answers" button) when a limit is reached.
+- **Limits** ([src/capacity.ts](src/capacity.ts)), against abuse rather than for GitHub (the
+  queue paces itself): listing lookups, 10 a minute per account (`LOOKUP_LIMIT`, a Workers
+  rate-limit binding), because each one fetches marketplace pages; 12 photos per submission;
+  GitHub accounts at least 30 days old (`MIN_ACCOUNT_DAYS`, against throwaway accounts; told as
+  soon as they sign in); 5 submissions per GitHub account per day (`DAILY_LIMIT`); 200 an hour
+  overall (`HOURLY_LIMIT`, a ceiling against floods). The counters are plain KV, not atomic, so
+  two submissions at the same moment can count as one; fine for ceilings. The page asks
+  `GET /api/status` before people start, and points them to the GitHub issue form (with a "Copy
+  my answers" button) when a limit is reached.
 
 Code: [src/index.ts](src/index.ts) (routes, queue consumer, cron), [src/submission.ts](src/submission.ts)
 (form → files), [src/jobs.ts](src/jobs.ts) (accepting and processing queued submissions),
-[src/tracking.ts](src/tracking.ts) (submission states in KV), [src/cleanup.ts](src/cleanup.ts)
-(deleting unpublished photos), [src/github.ts](src/github.ts) (App
+[src/pacing.ts](src/pacing.ts) (the queue's GitHub budget), [src/tracking.ts](src/tracking.ts)
+(submission states in KV), [src/photos.ts](src/photos.ts) (serving and moving full-size photos),
+[src/cleanup.ts](src/cleanup.ts) (deleting unpublished photos), [src/github.ts](src/github.ts) (App
 auth, git data API). It reuses `src/lib/schema.ts`,
 `src/lib/marketplaces.ts`, `scripts/lib/scaffold.ts` and `scripts/lib/listing-page.ts`. Marketplace
 rules and hazards are bundled from `data/` as `src/generated/data.json` (`npm run worker:data`;
@@ -157,8 +181,8 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
 
 6. **Actions → Deploy → Run workflow.** It validates the data, builds and publishes the site, and
    deploys the Worker. The first Worker deploy creates `api.unearthed.org.uk` (DNS record and
-   certificate), the KV namespaces, the R2 bucket `unearthed-photos` and the queues
-   `unearthed-submissions` (and `-failed`). After that, every push to `main` deploys both;
+   certificate), the KV namespaces, the R2 buckets `unearthed-photos` (private) and
+   `unearthed-public-photos`, and the queues `unearthed-submissions` (and `-failed`). After that, every push to `main` deploys both;
    the daily run refreshes only the site. Deploys only what changed: the workflow compares the
    commit with what's live (the last Pages deployment, and the commit the Worker reports at
    `GET /api/version`), so data-only commits (merged reports, daily checks, photo moves) rebuild
@@ -181,6 +205,22 @@ a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
    changes on every request, which a hash-based policy would block. (Astro can generate one with
    `security.csp` if that's ever switched off.) Check with
    `curl -sI https://unearthed.org.uk/ | grep -iE 'strict|content-security|x-frame'`.
+
+8. **The photos domain.** Serve the public bucket on `photos.unearthed.org.uk` (once; needs the
+   zone ID from the zone's Overview page):
+
+   ```sh
+   npx wrangler r2 bucket domain add unearthed-public-photos --domain photos.unearthed.org.uk --zone-id <zone id>
+   ```
+
+   Add it to the step 7 rule's filter (*Hostname* is in `unearthed.org.uk photos.unearthed.org.uk`)
+   so photos get the same headers. Wait for the hourly cron to move any older photos across
+   (Logs show "photos moved to the public bucket"; in the dashboard, R2 → `unearthed-photos` has
+   no `photos/` folder left), then set the repository variable
+   **`PHOTOS_URL`** to `https://photos.unearthed.org.uk` and run **Actions → Deploy**. New pull
+   requests and site builds then use it; older links to `api.unearthed.org.uk/photos/…` keep
+   working. Check with `curl -sI https://photos.unearthed.org.uk/<sha256>.jpg` (twice: the
+   second says `cf-cache-status: HIT`).
 
 ## Running it locally
 

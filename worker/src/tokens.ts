@@ -47,6 +47,8 @@ export interface Session extends Record<string, unknown> {
   id: number;
   login: string;
   name: string;
+  /** When the GitHub account was created (ISO time), for the minimum account age. Missing on older sessions. */
+  created?: string;
 }
 
 /** GitHub logins: 1–39 letters, digits or single hyphens, not starting or ending with a hyphen. */
@@ -56,8 +58,13 @@ const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 export async function verifySession(token: string, secret: string, now = Date.now()): Promise<Session | null> {
   const data = await verify('session', token, secret, now);
   if (!data) return null;
-  const { id, login, name } = data;
+  const { id, login, name, created } = data;
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return null;
   if (typeof login !== 'string' || !GITHUB_LOGIN.test(login)) return null;
-  return { id, login, name: typeof name === 'string' && name.trim() ? name : login };
+  return {
+    id,
+    login,
+    name: typeof name === 'string' && name.trim() ? name : login,
+    ...(typeof created === 'string' && !Number.isNaN(Date.parse(created)) && { created }),
+  };
 }

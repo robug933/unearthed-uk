@@ -7,13 +7,15 @@ import { parse as parseYaml } from 'yaml';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { workerDataJson, workerData } from '../../scripts/lib/worker-data.ts';
 import { validateData } from '../../scripts/lib/validate-data.ts';
-import { appJwt, pemToPkcs8 } from '../../worker/src/github.ts';
+import { appJwt, pemToPkcs8, rateLimitWait, setWriteGap } from '../../worker/src/github.ts';
 import { stripJpegMetadata } from '../../worker/src/jpeg.ts';
 import { planSubmission, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
 import { sign, verify, verifySession } from '../../worker/src/tokens.ts';
 import { mdText } from '../../worker/src/markdown.ts';
 import { removeUnpublishedPhotos } from '../../worker/src/cleanup.ts';
 import { resetCapacityCache } from '../../worker/src/capacity.ts';
+import { resetPaceMemory } from '../../worker/src/pacing.ts';
+import type { SubmissionMessage } from '../../worker/src/env.ts';
 import { fixtureWithOverlay } from './helpers.ts';
 
 const FIXTURE = path.resolve('tests/fixtures/valid');
@@ -232,7 +234,7 @@ describe('worker HTTP handler', () => {
   });
 
   /** In-memory KV, R2 and queue, and a fake GitHub that records calls. */
-  async function harness(opts: { dailyLimit?: string; github?: 'ok' | 'down'; lookupsPerMinute?: number } = {}) {
+  async function harness(opts: { dailyLimit?: string; github?: 'ok' | 'down' | 'limited'; lookupsPerMinute?: number; writesPerHour?: string; minAccountDays?: string } = {}) {
     const { default: worker } = await import('../../worker/src/index.ts');
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const kv = (store = new Map<string, { value: string; metadata?: unknown }>()) => ({
@@ -245,15 +247,18 @@ describe('worker HTTP handler', () => {
         list_complete: true,
       }),
     });
-    const r2store = new Map<string, Uint8Array>();
     const toBytes = (v: ArrayBuffer | Uint8Array | string) => (typeof v === 'string' ? new TextEncoder().encode(v) : new Uint8Array(v));
-    const r2 = {
-      store: r2store,
-      put: async (k: string, v: ArrayBuffer | Uint8Array | string) => void r2store.set(k, toBytes(v)),
-      head: async (k: string) => (r2store.has(k) ? {} : null),
-      delete: async (k: string | string[]) => void [k].flat().forEach((x) => r2store.delete(x)),
+    const bucket = (store = new Map<string, Uint8Array>()) => ({
+      store,
+      put: async (k: string, v: ArrayBuffer | Uint8Array | string) => void store.set(k, toBytes(v)),
+      head: async (k: string) => (store.has(k) ? {} : null),
+      delete: async (k: string | string[]) => void [k].flat().forEach((x) => store.delete(x)),
+      list: async ({ prefix = '', limit = 1000 }: { prefix?: string; limit?: number }) => ({
+        objects: [...store.keys()].filter((k) => k.startsWith(prefix)).slice(0, limit).map((key) => ({ key })),
+        truncated: false,
+      }),
       get: async (k: string) => {
-        const b = r2store.get(k);
+        const b = store.get(k);
         if (!b) return null;
         return {
           body: new Blob([b as Uint8Array<ArrayBuffer>]).stream(),
@@ -263,8 +268,19 @@ describe('worker HTTP handler', () => {
           text: async () => new TextDecoder().decode(b),
         };
       },
-    };
-    const queued: { id: string }[] = [];
+    });
+    const r2 = bucket();
+    const r2store = r2.store;
+    /** The public bucket: full-size photos only, as <sha256>.jpg. */
+    const publicPhotos = bucket();
+    const pubstore = publicPhotos.store;
+    /** The first photo's SHA-256. */
+    const photoSha = () => [...pubstore.keys()][0]!.slice(0, -'.jpg'.length);
+    /** On the queue: each message and the delay it was sent with. */
+    const queued: SubmissionMessage[] = [];
+    const delays = new Map<SubmissionMessage, number>();
+    setWriteGap(0);
+    resetPaceMemory();
     let lookups = 0;
     const env = {
       SUBMIT_PAGE: 'https://example.org/unearthed/guides/submit/online/',
@@ -279,12 +295,21 @@ describe('worker HTTP handler', () => {
       RATE_LIMIT: kv(),
       TRACKING: kv(),
       PHOTOS: r2,
-      SUBMISSIONS: { send: async (m: { id: string }) => void queued.push(m) },
+      PUBLIC_PHOTOS: publicPhotos,
+      // Not paced unless a test asks.
+      GITHUB_WRITES_PER_HOUR: opts.writesPerHour ?? '100000000',
+      ...(opts.minAccountDays !== undefined && { MIN_ACCOUNT_DAYS: opts.minAccountDays }),
+      SUBMISSIONS: {
+        send: async (m: SubmissionMessage, o: { delaySeconds?: number } = {}) => {
+          queued.push(m);
+          delays.set(m, o.delaySeconds ?? 0);
+        },
+      },
       ...(opts.lookupsPerMinute !== undefined && {
         LOOKUP_LIMIT: { limit: async () => ({ success: lookups++ < opts.lookupsPerMinute! }) },
       }),
     };
-    const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false };
+    const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false, retryAfter: '120' as string | null };
     /** What the site's /photo-hashes.json lists (null: it can't be read), and its /product-index.json. */
     const site = { hashes: null as string[] | null, products: [] as unknown[] };
     /** Files on main, by repository path (the fake GitHub's contents API). */
@@ -300,6 +325,12 @@ describe('worker HTTP handler', () => {
       if (u.href === 'https://example.org/unearthed/photo-hashes.json') return site.hashes ? ok({ sha256: site.hashes }) : ok({ message: 'down' }, 503);
       if (u.hostname !== 'api.github.com') return new Response('blocked', { status: 503 }); // listing pages
       if (gh.mode === 'down') return ok({ message: 'Service unavailable' }, 503);
+      if (gh.mode === 'limited' && method === 'POST' && u.pathname.endsWith('/pulls')) {
+        return new Response(JSON.stringify({ message: 'You have exceeded a secondary rate limit.' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json', ...(gh.retryAfter && { 'retry-after': gh.retryAfter }) },
+        });
+      }
       if (u.pathname.endsWith('/installation')) return ok({ id: 7 });
       if (u.pathname.endsWith('/access_tokens')) return ok({ token: 'inst', expires_at: new Date(Date.now() + 3600_000).toISOString() });
       if (u.pathname.includes('/contents/')) {
@@ -347,18 +378,21 @@ describe('worker HTTP handler', () => {
       const res = await worker.fetch(new Request(`https://w.example${path}`, { method, body, headers }), env as never);
       return { res, status: res.status, body: (res.headers.get('Content-Type')?.includes('json') ? await res.json() : null) as any };
     };
-    /** Run the queue consumer on everything queued; returns retry delays. */
-    const drain = async (attempts = 1) => {
-      const retries: number[] = [];
+    /**
+     * Deliver everything on the queue once, ignoring delays (each message is acked; waits and
+     * retries are re-sent). Returns the delays (seconds) of the messages re-sent meanwhile.
+     */
+    const drain = async () => {
+      const resent: number[] = [];
       for (const m of queued.splice(0)) {
-        await worker.queue(
-          { messages: [{ body: m, attempts, ack: () => undefined, retry: (o?: { delaySeconds?: number }) => void (retries.push(o?.delaySeconds ?? 0), queued.push(m)) }] },
-          env as never,
-        );
+        let acked = false;
+        await worker.queue({ messages: [{ body: m, attempts: 1, ack: () => void (acked = true), retry: () => queued.push(m) }] }, env as never);
+        expect(acked).toBe(true);
       }
-      return retries;
+      for (const m of queued) resent.push(delays.get(m)!);
+      return resent;
     };
-    return { worker, env, gh, site, repoFiles, calls, form, call, drain, queued, r2store, jpeg };
+    return { worker, env, gh, site, repoFiles, calls, form, call, drain, queued, r2store, pubstore, photoSha, jpeg };
   }
 
   it('queues a submission, stores the photos by hash, then opens a pull request authored as the user', async () => {
@@ -371,15 +405,17 @@ describe('worker HTTP handler', () => {
     const id = sent.body.reportId as string;
     expect(sent.body.submission).toMatchObject({ id, state: 'queued', submittedBy: '@octo', listing: 'amazon-uk/B0WEBLAMP1' });
     expect(sent.body.statusUrl).toBe(`https://example.org/submissions/#${id}`);
-    expect(h.queued).toEqual([{ id }]);
+    expect(h.queued).toEqual([{ id, writes: 7 }]);
     // Nothing touched GitHub yet
     expect(h.calls.filter((c) => c.path.includes('/git/'))).toEqual([]);
 
-    const fullKey = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!;
-    const sha = fullKey.slice('photos/'.length, -'.jpg'.length);
+    // The full photo is in the public bucket, and nothing else is.
+    const sha = h.photoSha();
     expect(sha).toMatch(/^[a-f0-9]{64}$/);
-    expect(Buffer.from(h.r2store.get(fullKey)!).includes('PhoneCo')).toBe(false);
+    expect([...h.pubstore.keys()]).toEqual([`${sha}.jpg`]);
+    expect(Buffer.from(h.pubstore.get(`${sha}.jpg`)!).includes('PhoneCo')).toBe(false);
     expect(h.r2store.has(`previews/${sha}.jpg`)).toBe(true);
+    expect([...h.r2store.keys()].some((k) => k.startsWith('photos/'))).toBe(false);
     const served = await h.call('GET', `/photos/${sha}.jpg`);
     expect(served.status).toBe(200);
     expect(served.res.headers.get('Cache-Control')).toBe('public, max-age=86400');
@@ -426,8 +462,7 @@ describe('worker HTTP handler', () => {
       const sent = await h.call('POST', '/api/submit', h.form(listingId));
       expect(sent.status, JSON.stringify(sent.body)).toBe(202);
       await h.drain();
-      const sha = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!.slice('photos/'.length, -'.jpg'.length);
-      return { id: sent.body.reportId as string, sha };
+      return { id: sent.body.reportId as string, sha: h.photoSha() };
     }
     const close = async (h: Awaited<ReturnType<typeof harness>>) => {
       h.gh.prState = 'closed';
@@ -435,7 +470,7 @@ describe('worker HTTP handler', () => {
     };
     const later = (days: number) => new Date(Date.now() + days * DAY_MS);
     const token = async () => 'inst';
-    const has = (h: Awaited<ReturnType<typeof harness>>, sha: string) => h.r2store.has(`photos/${sha}.jpg`) && h.r2store.has(`previews/${sha}.jpg`);
+    const has = (h: Awaited<ReturnType<typeof harness>>, sha: string) => h.pubstore.has(`${sha}.jpg`) && h.r2store.has(`previews/${sha}.jpg`);
 
     it('are deleted a week after closing, once the site’s list says nothing uses them', async () => {
       const h = await harness();
@@ -599,22 +634,221 @@ describe('worker HTTP handler', () => {
     const h = await harness({ github: 'down' });
     const sent = await h.call('POST', '/api/submit', h.form());
     expect(sent.status, JSON.stringify(sent.body)).toBe(202);
-    expect(await h.drain(1)).toEqual([60]);
+    expect(await h.drain()).toEqual([60]);
     expect((await h.call('GET', `/api/submissions/${sent.body.reportId}`, undefined, {})).body.submission.state).toBe('waiting');
-    expect(await h.drain(2)).toEqual([120]);
+    expect(h.queued).toEqual([{ id: sent.body.reportId, writes: 7, failures: 1 }]);
+    expect(await h.drain()).toEqual([120]);
     h.gh.mode = 'ok';
-    expect(await h.drain(3)).toEqual([]);
+    expect(await h.drain()).toEqual([]);
     expect((await h.call('GET', `/api/submissions/${sent.body.reportId}`, undefined, {})).body.submission.state).toBe('open');
   });
 
   it('gives up after the last attempt and shows it as failed', async () => {
     const h = await harness({ github: 'down' });
     const sent = await h.call('POST', '/api/submit', h.form());
-    expect(await h.drain(8)).toEqual([]);
+    const waits: number[] = [];
+    for (let i = 1; i < 8; i++) waits.push(...(await h.drain()));
+    expect(waits).toEqual([60, 120, 240, 480, 960, 1920, 3600]);
+    expect(await h.drain()).toEqual([]);
     const s = (await h.call('GET', '/api/submissions', undefined, {})).body.submissions[0];
     expect(s).toMatchObject({ id: sent.body.reportId, state: 'failed' });
     // Failed doesn't block trying again.
     expect((await h.call('POST', '/api/submit', h.form())).status).toBe(202);
+  });
+
+  describe('pacing the queue to GitHub', () => {
+    afterEach(() => vi.useRealTimers());
+    const T0 = new Date('2026-12-08T10:00:00Z').getTime();
+    const at = (ms: number) => vi.setSystemTime(new Date(ms));
+    const state = async (h: Awaited<ReturnType<typeof harness>>, id: string) => (await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission;
+
+    it('pauses everything when GitHub limits us, however long, without counting it as a failure', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      at(T0);
+      const h = await harness({ github: 'limited' });
+      const a = (await h.call('POST', '/api/submit', h.form())).body.reportId as string;
+      const b = (await h.call('POST', '/api/submit', h.form('B0OTHERLMP'))).body.reportId as string;
+      // A hits the limit (GitHub says 2 minutes); B waits for the pause instead of trying.
+      expect(await h.drain()).toEqual([120, 120]);
+      expect(await state(h, a)).toMatchObject({ state: 'waiting', message: expect.stringMatching(/slow down/) });
+      expect((await state(h, b)).state).toBe('queued');
+      expect(h.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/pulls'))).toHaveLength(1);
+      // Woken early, they just wait again (A now books the slot after B); no number of waits makes it fail.
+      for (let i = 0; i < 12; i++) {
+        const waits = await h.drain();
+        expect(waits).toHaveLength(2);
+        expect(waits.every((w) => w === 120 || w === 121)).toBe(true);
+      }
+      expect(h.queued.every((m) => !m.failures)).toBe(true);
+
+      at(T0 + 121_000);
+      h.gh.mode = 'ok';
+      expect(await h.drain()).toEqual([]);
+      expect((await state(h, a)).state).toBe('open');
+      expect((await state(h, b)).state).toBe('open');
+      expect(JSON.parse(h.env.RATE_LIMIT.store.get('github:pace')!.value).pauses).toBe(0);
+    });
+
+    it('waits longer each time GitHub limits us without saying for how long', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      at(T0);
+      const h = await harness({ github: 'limited' });
+      h.gh.retryAfter = null;
+      await h.call('POST', '/api/submit', h.form());
+      expect(await h.drain()).toEqual([60]);
+      at(T0 + 61_000);
+      expect(await h.drain()).toEqual([120]);
+      at(T0 + 182_000);
+      expect(await h.drain()).toEqual([240]);
+    });
+
+    it('books each submission a slot in the hourly budget, in order, and says when to expect it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      at(T0);
+      // 7 writes each at 1 an hour: 7 hours apart. Queue delays are at most 12 hours a step.
+      const h = await harness({ writesPerHour: '1' });
+      const ids: string[] = [];
+      for (const l of ['B0WEBLAMP1', 'B0OTHERLMP', 'B0THIRDLMP']) ids.push((await h.call('POST', '/api/submit', h.form(l))).body.reportId);
+      expect(await h.drain()).toEqual([7 * 3600, 12 * 3600]);
+      expect((await state(h, ids[0]!)).state).toBe('open');
+      const second = await state(h, ids[1]!);
+      expect(second).toMatchObject({ state: 'queued', expectedAt: new Date(T0 + 7 * 3_600_000).toISOString() });
+      expect((await state(h, ids[2]!)).expectedAt).toBe(new Date(T0 + 14 * 3_600_000).toISOString());
+
+      at(T0 + 7 * 3_600_000);
+      const [, third] = h.queued;
+      expect(await h.drain()).toEqual([7 * 3600]); // (the third, delivered early here, waits again)
+      expect(await state(h, ids[1]!)).toMatchObject({ state: 'open' });
+      expect((await state(h, ids[1]!)).expectedAt).toBeUndefined();
+      expect(h.queued[0]).toEqual(third);
+      at(T0 + 12 * 3_600_000); // when the 12-hour delay really ends: 2 hours to its slot
+      expect(await h.drain()).toEqual([2 * 3600]);
+      at(T0 + 14 * 3_600_000);
+      expect(await h.drain()).toEqual([]);
+      expect((await state(h, ids[2]!)).state).toBe('open');
+    });
+
+    it('reads GitHub’s rate-limit answers', () => {
+      const hdr = (o: Record<string, string>) => new Headers(o);
+      expect(rateLimitWait(403, hdr({ 'retry-after': '30' }), '')).toBe(30);
+      expect(rateLimitWait(429, hdr({}), '')).toBe(0);
+      expect(rateLimitWait(403, hdr({}), 'You have exceeded a secondary rate limit')).toBe(0);
+      expect(rateLimitWait(403, hdr({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1100' }), '', 1_000_000)).toBe(101);
+      expect(rateLimitWait(403, hdr({ 'x-ratelimit-remaining': '12' }), 'Resource not accessible by integration')).toBeUndefined();
+      expect(rateLimitWait(500, hdr({ 'retry-after': '30' }), '')).toBeUndefined();
+    });
+  });
+
+  describe('new GitHub accounts', () => {
+    const DAY = 86_400_000;
+    const as = async (created?: string) => ({ Authorization: `Bearer ${await sign('session', { ...user, ...(created && { created }) }, 'sss', 600)}` });
+
+    it('can’t submit online until the account is old enough, and are told when they sign in', async () => {
+      const h = await harness({ minAccountDays: '30' });
+      const young = await as(new Date(Date.now() - 10 * DAY).toISOString());
+      const me = await h.call('GET', '/api/me', undefined, young);
+      expect(me.body.notice).toMatchObject({ code: 'account-too-new', message: expect.stringMatching(/at least 30 days old/), fallbackUrl: expect.stringContaining('submit-evidence.yml') });
+      const sent = await h.call('POST', '/api/submit', h.form(), young);
+      expect(sent.status).toBe(403);
+      expect(sent.body.error).toMatchObject({ code: 'account-too-new', fallbackUrl: expect.stringContaining('submit-evidence.yml') });
+      expect(h.queued).toEqual([]);
+
+      const old = await as(new Date(Date.now() - 31 * DAY).toISOString());
+      expect((await h.call('GET', '/api/me', undefined, old)).body.notice).toBeUndefined();
+      expect((await h.call('POST', '/api/submit', h.form(), old)).status).toBe(202);
+      // Sessions from before we recorded the account's age still work.
+      expect((await h.call('POST', '/api/submit', h.form('B0OTHERLMP'), await as())).status).toBe(202);
+    });
+  });
+
+  describe('edge caching', () => {
+    const stubCaches = () => {
+      const stored = new Map<string, Response>();
+      const keyOf = (k: string | Request) => (typeof k === 'string' ? k : k.url);
+      vi.stubGlobal('caches', {
+        default: {
+          match: async (k: string | Request) => stored.get(keyOf(k))?.clone(),
+          put: async (k: string | Request, r: Response) => void stored.set(keyOf(k), r),
+          delete: async (k: string | Request) => stored.delete(keyOf(k)),
+        },
+      });
+      return stored;
+    };
+
+    it('keeps each person’s GitHub pull requests for 5 minutes (GitHub search allows 30 a minute)', async () => {
+      const stored = stubCaches();
+      const h = await harness();
+      const searches = () => h.calls.filter((c) => c.path.startsWith('/search/issues')).length;
+      expect((await h.call('GET', '/api/me/submissions')).body.pullRequests.map((p: { number: number }) => p.number)).toEqual([3, 9]);
+      expect((await h.call('GET', '/api/me/submissions')).body.pullRequests).toHaveLength(2);
+      expect(searches()).toBe(1);
+      const [key, res] = [...stored].find(([k]) => k.includes('prs-by'))!;
+      expect(key).toBe('https://api.example.org/_cache/prs-by?v=1&login=octo');
+      expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
+      // An answer that failed isn't kept.
+      stored.clear();
+      h.gh.mode = 'down';
+      expect((await h.call('GET', '/api/me/submissions')).body.pullRequests).toEqual([]);
+      expect(stored.size).toBe(0);
+    });
+
+    it('keeps a listing’s details by listing, a day if found, 15 minutes if not', async () => {
+      const stored = stubCaches();
+      const h = await harness();
+      const look = (url: string) => h.call('POST', '/api/lookup', JSON.stringify({ url }) as never);
+      const pageFetches = () => h.calls.filter((c) => c.path === '/dp/B0WEBLAMP1').length;
+      const first = await look('https://www.amazon.co.uk/Some-Lamp/dp/B0WEBLAMP1/ref=sr_1_1');
+      expect(first.body.detailsError).toBeTruthy(); // the fake marketplace blocks us
+      // The same listing by another link: from the cache.
+      const again = await look('https://www.amazon.co.uk/dp/B0WEBLAMP1?th=1');
+      expect(again.body.detailsError).toBe(first.body.detailsError);
+      expect(pageFetches()).toBe(1);
+      const [, res] = [...stored].find(([k]) => k.includes('/_cache/listing'))!;
+      expect(res.headers.get('Cache-Control')).toBe('public, max-age=900');
+
+      // A page that reads: kept for a day.
+      stored.clear();
+      vi.stubGlobal(
+        'fetch',
+        ((orig) => async (input: string, init?: RequestInit) =>
+          new URL(input).hostname === 'www.amazon.co.uk'
+            ? new Response('<html><span id="productTitle">Web Lamp</span></html>', { headers: { 'Content-Type': 'text/html' } })
+            : orig(input, init))(globalThis.fetch),
+      );
+      expect((await look('https://www.amazon.co.uk/dp/B0WEBLAMP1')).body.details).toMatchObject({ title: 'Web Lamp' });
+      const [, kept] = [...stored].find(([k]) => k.includes('/_cache/listing'))!;
+      expect(kept.headers.get('Cache-Control')).toBe('public, max-age=86400');
+    });
+  });
+
+  describe('full-size photos', () => {
+    it('link to the photos domain once it’s set', async () => {
+      const h = await harness();
+      (h.env as Record<string, unknown>).PHOTOS_URL = 'https://photos.example.org/';
+      await h.call('POST', '/api/submit', h.form());
+      await h.drain();
+      const pr = h.calls.find((c) => c.path.endsWith('/pulls') && c.method === 'POST')!;
+      expect(String(pr.body!.body)).toContain(`https://photos.example.org/${h.photoSha()}.jpg`);
+    });
+
+    it('are moved from the private bucket to the public one, checked against their hash', async () => {
+      const h = await harness();
+      const bytes = new Uint8Array(h.jpeg);
+      const sha = (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex');
+      h.r2store.set(`photos/${sha}.jpg`, bytes);
+      h.r2store.set(`photos/${'0'.repeat(64)}.jpg`, bytes); // doesn't match its name
+      h.r2store.set(`previews/${sha}.jpg`, bytes);
+      // Served from the old place until it moves.
+      expect((await h.call('GET', `/photos/${sha}.jpg`, undefined, {})).status).toBe(200);
+
+      await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
+      expect(h.pubstore.has(`${sha}.jpg`)).toBe(true);
+      expect(h.r2store.has(`photos/${sha}.jpg`)).toBe(false);
+      expect(h.r2store.has(`photos/${'0'.repeat(64)}.jpg`)).toBe(true);
+      expect(h.pubstore.has(`${'0'.repeat(64)}.jpg`)).toBe(false);
+      expect(h.r2store.has(`previews/${sha}.jpg`)).toBe(true);
+      expect((await h.call('GET', `/photos/${sha}.jpg`, undefined, {})).status).toBe(200);
+    });
   });
 
   it('enforces the daily limit and the hourly cap, pointing to the GitHub form', async () => {
@@ -625,7 +859,7 @@ describe('worker HTTP handler', () => {
     expect(second.status).toBe(429);
     expect(second.body.error).toMatchObject({ code: 'account-limit', fallbackUrl: expect.stringContaining('submit-evidence.yml') });
 
-    await h.env.RATE_LIMIT.put(`global:${new Date().toISOString().slice(0, 13)}`, '20');
+    await h.env.RATE_LIMIT.put(`global:${new Date().toISOString().slice(0, 13)}`, '200');
     resetCapacityCache();
     expect((await h.call('GET', '/api/status', undefined, {})).body).toMatchObject({ open: false, reason: 'busy' });
   });
@@ -660,8 +894,7 @@ describe('worker HTTP handler', () => {
     expect(second.body.error.code).toBe('slow-down');
 
     await h.call('POST', '/api/submit', h.form());
-    const key = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!;
-    const head = await h.call('HEAD', `/${key}`);
+    const head = await h.call('HEAD', `/photos/${h.photoSha()}.jpg`);
     expect(head.status).toBe(200);
     expect(head.res.headers.get('Content-Type')).toBe('image/jpeg');
     expect((await h.call('HEAD', `/photos/${'0'.repeat(64)}.jpg`)).status).toBe(404);
@@ -688,7 +921,7 @@ describe('worker HTTP handler', () => {
     });
     const h = await harness();
     const sent = await h.call('POST', '/api/submit', h.form());
-    const sha = [...h.r2store.keys()].find((k) => k.startsWith('photos/'))!.slice('photos/'.length, -'.jpg'.length);
+    const sha = h.photoSha();
 
     // A copy cached under the old rules (no version) is never served.
     stored.set(`https://api.example.org/photos/${sha}.jpg`, new Response('old', { headers: { 'Cache-Control': 'public, max-age=31536000, immutable' } }));
@@ -696,7 +929,7 @@ describe('worker HTTP handler', () => {
     expect(first.res.headers.get('Cache-Control')).toBe('public, max-age=86400');
     expect([...stored.keys()]).toContain(`https://api.example.org/photos/${sha}.jpg?cache=v2`);
     // Served from the cache even once R2 no longer has it (a query string doesn't get round it).
-    h.r2store.delete(`photos/${sha}.jpg`);
+    h.pubstore.delete(`${sha}.jpg`);
     expect((await h.call('GET', `/photos/${sha}.jpg?other=2`, undefined, {})).status).toBe(200);
 
     const list = await h.call('GET', '/api/submissions', undefined, {});

@@ -17,27 +17,39 @@
     // Overridden at deploy time with --var. These defaults are for `npm run worker:dev`.
     "SUBMIT_PAGE": "http://localhost:4321/guides/submit/online/",
     "API_URL": "http://localhost:8787",
+    // Where full-size photos are served: the public bucket's domain. Empty: this Worker serves them
+    // at <API_URL>/photos/ (see src/photos.ts).
+    "PHOTOS_URL": "",
     "GIT_COMMIT": "",
     "GITHUB_REPO": "OWNER/REPO",
     "GITHUB_BASE_BRANCH": "main",
     "DATA_PATH": "data",
     "GITHUB_APP_ID": "",
     "GITHUB_CLIENT_ID": "",
+    // Abuse guards (src/capacity.ts): per account per day, a ceiling per hour across everyone, and
+    // the minimum age of a GitHub account that can submit online.
     "DAILY_LIMIT": "5",
-    "HOURLY_LIMIT": "20"
+    "HOURLY_LIMIT": "200",
+    "MIN_ACCOUNT_DAYS": "30",
+    // GitHub writes an hour the submission queue may use; GitHub allows about 500 (src/pacing.ts).
+    "GITHUB_WRITES_PER_HOUR": "400"
   },
-  // Counters for the per-account daily limit and the hourly cap. No ID: wrangler creates the
-  // namespace on the first deploy and reuses it after that.
+  // Counters for the per-account daily limit and the hourly cap, and the queue's pace
+  // (src/pacing.ts). No ID: wrangler creates the namespace on the first deploy and reuses it after that.
   "kv_namespaces": [
     { "binding": "RATE_LIMIT" },
     // Where each web submission is up to (see src/tracking.ts).
     { "binding": "TRACKING" }
   ],
-  // Full-size photos by SHA-256, the previews that go into git, and queued submissions.
-  // Created on deploy if missing.
-  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "unearthed-photos" }],
-  // Submissions are queued; the consumer opens the pull requests one at a time and retries
-  // (with backoff, see src/jobs.ts) while GitHub is unavailable. The deploy workflow creates the queues.
+  // PHOTOS (private): the previews that go into git, and queued submissions. PUBLIC_PHOTOS: full-size
+  // photos by SHA-256 and nothing else, served on its own domain (PHOTOS_URL). Created on deploy if missing.
+  "r2_buckets": [
+    { "binding": "PHOTOS", "bucket_name": "unearthed-photos" },
+    { "binding": "PUBLIC_PHOTOS", "bucket_name": "unearthed-public-photos" }
+  ],
+  // Submissions are queued; the consumer opens the pull requests one at a time, paced to GitHub's
+  // limits, re-sending messages to wait (src/jobs.ts, src/pacing.ts). Cloudflare's own retries are
+  // only for when KV or the queue fail. The deploy workflow creates the queues.
   "queues": {
     "producers": [{ "binding": "SUBMISSIONS", "queue": "unearthed-submissions" }],
     "consumers": [

@@ -5,12 +5,18 @@
  * it as queued and puts its ID on the queue. Nothing here needs GitHub, so submissions still work
  * when GitHub is down or limiting us.
  *
- * `processSubmission` (the queue consumer): reads the job, builds the files and opens the pull
- * request, with the previews in git and the full photos linked from R2. Safe to repeat.
+ * `handleMessage` (the queue consumer): books a slot in GitHub's budget (pacing.ts) and, when it
+ * comes, `processSubmission` reads the job, builds the files and opens the pull request, with the
+ * previews in git and the full photos linked from R2. Safe to repeat.
+ *
+ * Messages are re-sent rather than retried, so Cloudflare's own attempt count doesn't apply: a
+ * message carries its booked slot and how many real failures it has had. Waiting for a slot, or
+ * for GitHub to lift a rate limit, never counts as a failure, however long it takes.
  */
 import { sha256Hex } from './base64.ts';
-import { apiOrigin, type Env } from './env.ts';
-import { openIssueOnce, openPullRequest } from './github.ts';
+import { photosOrigin, type Env, type SubmissionMessage } from './env.ts';
+import { GitHubError, openIssueOnce, openPullRequest } from './github.ts';
+import { MAX_DELAY_SECONDS, book, pause, readPace, savePace, succeeded, writesFor, writesPerHour } from './pacing.ts';
 import { planSubmission, pullRequestBody, SubmissionError, type RepoReader, type Submission } from './submission.ts';
 import { mdText } from './markdown.ts';
 import { possibleMatches } from './product-index.ts';
@@ -29,6 +35,9 @@ export interface Job {
   createdAt: string;
 }
 
+/** A full-size photo in the public bucket (PUBLIC_PHOTOS), served at <photos origin>/<sha256>.jpg. */
+export const publicPhotoKey = (sha: string) => `${sha}.jpg`;
+/** Where full-size photos used to be kept, in the private bucket; moved by `movePhotosToPublicBucket`. */
 export const photoKey = (sha: string) => `photos/${sha}.jpg`;
 /**
  * Where a photo is kept in the Workers cache. Versioned: bump it when the cached headers change, so
@@ -36,10 +45,10 @@ export const photoKey = (sha: string) => `photos/${sha}.jpg`;
  * strings are ignored, so they can't bypass the cache either.
  */
 export const photoCacheKey = (apiOrigin: string, sha: string) => `${apiOrigin}/photos/${sha}.jpg?cache=v2`;
+/** A day, not a year, though the bytes never change: a photo can be deleted (unmerged, or a takedown). */
+export const PHOTO_CACHE = 'public, max-age=86400';
 export const previewKey = (sha: string) => `previews/${sha}.jpg`;
 const jobKey = (id: string) => `submissions/${id}.json`;
-
-const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 /** Give up and mark the submission failed after this many attempts. */
 export const MAX_ATTEMPTS = 8;
@@ -54,8 +63,8 @@ export async function acceptSubmission(
   const hashes = await Promise.all(p.full.map((b) => sha256Hex(b)));
   await Promise.all(
     hashes.flatMap((sha, i) => [
-      putOnce(env, photoKey(sha), p.full[i]!, { contentType: 'image/jpeg', cacheControl: IMMUTABLE }),
-      putOnce(env, previewKey(sha), p.previews[i]!, { contentType: 'image/jpeg' }),
+      putOnce(env.PUBLIC_PHOTOS, publicPhotoKey(sha), p.full[i]!, { contentType: 'image/jpeg', cacheControl: PHOTO_CACHE }),
+      putOnce(env.PHOTOS, previewKey(sha), p.previews[i]!, { contentType: 'image/jpeg' }),
     ]),
   );
   const job: Job = { id: p.id, today: p.today, suffix: p.suffix, input: p.input, user: p.user, photos: hashes, createdAt: now.toISOString() };
@@ -73,25 +82,75 @@ export async function acceptSubmission(
   };
   await rememberPhotos(env.TRACKING, p.id, hashes);
   await saveRecord(env.TRACKING, rec);
-  await env.SUBMISSIONS.send({ id: p.id });
+  await env.SUBMISSIONS.send({ id: p.id, writes: writesFor(hashes.length) } satisfies SubmissionMessage);
   return rec;
 }
 
-async function putOnce(env: Env, key: string, body: Uint8Array, http: { contentType: string; cacheControl?: string }) {
-  if (await env.PHOTOS.head(key)) return;
-  await env.PHOTOS.put(key, body, { httpMetadata: http });
+async function putOnce(bucket: Env['PHOTOS'], key: string, body: Uint8Array, http: { contentType: string; cacheControl?: string }) {
+  if (await bucket.head(key)) return;
+  await bucket.put(key, body, { httpMetadata: http });
 }
 
-export type Outcome = { done: true } | { done: false; retryInSeconds: number };
+export type Outcome =
+  | { done: true }
+  /** A real failure: try again after this long. */
+  | { done: false; retryInSeconds: number }
+  /** GitHub is limiting us: pause everything (seconds; 0 if GitHub didn't say). */
+  | { done: false; rateLimited: number };
+
+interface Deps {
+  data: WorkerData;
+  token: () => Promise<string>;
+  reader: () => Promise<RepoReader>;
+}
+
+/** Put a message back on the queue, to be delivered after `ms` (in steps of up to 12 hours). */
+const sendLater = (env: Env, body: SubmissionMessage, ms: number) =>
+  env.SUBMISSIONS.send(body, { delaySeconds: Math.min(Math.max(Math.ceil(ms / 1000), 0), MAX_DELAY_SECONDS) });
 
 /**
- * Open the pull request for a queued submission. Returns whether the message is finished with;
- * errors that might be temporary are retried, up to MAX_ATTEMPTS.
+ * The queue consumer, for one message. Throws only if KV or the queue fail (Cloudflare then
+ * retries the message as it is).
  */
-export async function processSubmission(
-  env: Env,
-  ctx: { id: string; attempt: number; data: WorkerData; token: () => Promise<string>; reader: () => Promise<RepoReader> },
-): Promise<Outcome> {
+export async function handleMessage(env: Env, body: SubmissionMessage, deps: Deps, now = Date.now()): Promise<void> {
+  const rec = await getRecord(env.TRACKING, body.id);
+  if (rec && rec.state !== 'queued' && rec.state !== 'waiting') return; // already handled
+  const writes = body.writes ?? writesFor(12);
+  let pace = await readPace(env.RATE_LIMIT);
+  let slotAt = body.slotAt;
+  // No slot yet, or GitHub paused us since it was booked: book the next free one.
+  if (slotAt === undefined || (slotAt < pace.pausedUntil && now < pace.pausedUntil)) {
+    const booked = book(pace, writes, writesPerHour(env.GITHUB_WRITES_PER_HOUR), now);
+    ({ pace, at: slotAt } = booked);
+    await savePace(env.RATE_LIMIT, pace);
+  }
+  if (slotAt > now + 1000) {
+    await sendLater(env, { ...body, writes, slotAt }, slotAt - now);
+    if (rec && rec.expectedAt !== new Date(slotAt).toISOString()) await updateRecord(env.TRACKING, body.id, { expectedAt: new Date(slotAt).toISOString() });
+    return;
+  }
+
+  const failures = body.failures ?? 0;
+  const out = await processSubmission(env, { id: body.id, failures, ...deps });
+  if (out.done) {
+    const latest = await readPace(env.RATE_LIMIT);
+    if (latest.pauses) await savePace(env.RATE_LIMIT, succeeded(latest));
+  } else if ('rateLimited' in out) {
+    const t = Date.now();
+    const paused = pause(await readPace(env.RATE_LIMIT), out.rateLimited, t);
+    await savePace(env.RATE_LIMIT, paused);
+    console.warn(`GitHub is limiting us: pausing submissions until ${new Date(paused.pausedUntil).toISOString()}`);
+    await sendLater(env, { id: body.id, writes, failures }, paused.pausedUntil - t);
+  } else {
+    await sendLater(env, { id: body.id, writes, failures: failures + 1 }, out.retryInSeconds * 1000);
+  }
+}
+
+/**
+ * Open the pull request for a queued submission. Returns whether it's finished with; real errors
+ * that might be temporary are retried, up to MAX_ATTEMPTS.
+ */
+export async function processSubmission(env: Env, ctx: { id: string; failures: number } & Deps): Promise<Outcome> {
   const rec = await getRecord(env.TRACKING, ctx.id);
   if (rec && rec.state !== 'queued' && rec.state !== 'waiting') return { done: true }; // already handled
   const obj = await env.PHOTOS.get(jobKey(ctx.id));
@@ -132,12 +191,12 @@ export async function processSubmission(
         plan,
         user,
         new URL('../../evidence-standard/', env.SUBMIT_PAGE).href,
-        job.photos.map((sha) => `${apiOrigin(env)}/${photoKey(sha)}`),
+        job.photos.map((sha) => `${photosOrigin(env)}/${publicPhotoKey(sha)}`),
         await possibleMatches(env, job.input),
       ),
       labels: ['submission'],
     });
-    await updateRecord(env.TRACKING, ctx.id, { state: 'open', pr, title: plan.title, message: undefined, checkedAt: new Date().toISOString() });
+    await updateRecord(env.TRACKING, ctx.id, { state: 'open', pr, title: plan.title, message: undefined, expectedAt: undefined, checkedAt: new Date().toISOString() });
     // The job holds the contributor's GitHub identity; the pull request is now the record.
     await env.PHOTOS.delete(jobKey(ctx.id)).catch(() => undefined);
     return { done: true };
@@ -146,13 +205,18 @@ export async function processSubmission(
       await failed(env, ctx, job, e.message, e.message);
       return { done: true };
     }
-    console.error(`submission ${ctx.id}, attempt ${ctx.attempt}:`, e);
-    if (ctx.attempt >= MAX_ATTEMPTS) {
+    if (e instanceof GitHubError && e.rateLimited) {
+      await updateRecord(env.TRACKING, ctx.id, { state: 'waiting', message: 'GitHub asked us to slow down. It’s still in the queue and will go through.' });
+      return { done: false, rateLimited: e.retryAfter! };
+    }
+    const attempt = ctx.failures + 1;
+    console.error(`submission ${ctx.id}, attempt ${attempt}:`, e);
+    if (attempt >= MAX_ATTEMPTS) {
       await failed(env, ctx, job, 'We couldn’t open the pull request on GitHub. A maintainer will look at it.', String((e as Error).message ?? e));
       return { done: true };
     }
     await updateRecord(env.TRACKING, ctx.id, { state: 'waiting', message: 'GitHub didn’t accept it yet; we’ll try again shortly.' });
-    return { done: false, retryInSeconds: retryDelay(ctx.attempt) };
+    return { done: false, retryInSeconds: retryDelay(attempt) };
   }
 }
 
@@ -177,7 +241,7 @@ async function failed(env: Env, ctx: { id: string; token: () => Promise<string> 
         `- **Shown to the contributor:** ${mdText(message)}`,
         `- **Error:** ${mdText(detail.slice(0, 500))}`,
         '',
-        `The submission is saved in R2 at \`submissions/${ctx.id}.json\`, with its photos under \`photos/\` and \`previews/\`. Close this issue once it’s dealt with.`,
+        `The submission is saved in R2 at \`submissions/${ctx.id}.json\`, with its previews under \`previews/\` and its full-size photos in the public photo bucket. Close this issue once it’s dealt with.`,
       ].join('\n'),
     });
   } catch (e) {
