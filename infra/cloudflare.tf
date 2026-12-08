@@ -94,6 +94,31 @@ resource "cloudflare_ruleset" "cache" {
   }]
 }
 
+# www.<domain> → <domain>, keeping the path.
+resource "cloudflare_ruleset" "redirects" {
+  zone_id = local.zone_id
+  name    = "default"
+  kind    = "zone"
+  phase   = "http_request_dynamic_redirect"
+
+  rules = [{
+    description = "Redirect from WWW to root [Template]"
+    expression  = "(http.request.full_uri wildcard r\"https://www.*\")"
+    action      = "redirect"
+    enabled     = true
+    action_parameters = {
+      from_value = {
+        status_code           = 301
+        preserve_query_string = false
+        target_url = {
+          # $${1} is Cloudflare's ${1} (the rest of the URL), not an OpenTofu template.
+          expression = "wildcard_replace(http.request.full_uri, r\"https://www.*\", r\"https://$${1}\")"
+        }
+      }
+    }
+  }]
+}
+
 # --- Photos: the public R2 bucket on its own domain ---------------------------------------------
 
 resource "cloudflare_r2_custom_domain" "photos" {

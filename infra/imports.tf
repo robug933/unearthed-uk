@@ -117,6 +117,12 @@ import {
 }
 
 import {
+  for_each = var.adopt.enabled ? { for p, id in local.zone_rulesets : p => id if p == "http_request_dynamic_redirect" } : {}
+  to       = cloudflare_ruleset.redirects
+  id       = "zones/${local.zone_id}/${each.value}"
+}
+
+import {
   for_each = local.adopt
   to       = cloudflare_r2_custom_domain.photos
   id       = "${var.cloudflare_account_id}/${var.public_photos_bucket}/${local.photos_host}"

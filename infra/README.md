@@ -5,7 +5,7 @@ them here, in a pull request, rather than in the dashboards.
 
 | File | What it manages |
 |---|---|
-| [cloudflare.tf](cloudflare.tf) | the site's DNS records (GitHub Pages, www, domain verification), SSL mode and Always Use HTTPS; its security headers and cache rule; `photos.unearthed.org.uk` on the public R2 bucket; the AI Gateway (caching, rate limit, authentication) |
+| [cloudflare.tf](cloudflare.tf) | the site's DNS records (GitHub Pages, www, domain verification), SSL mode and Always Use HTTPS; its security headers, cache rule and www redirect; `photos.unearthed.org.uk` on the public R2 bucket; the AI Gateway (caching, rate limit, authentication) |
 | [github.tf](github.tf) | repository settings and Pages; the `main` and `submission branches` rulesets (merge queue, required checks); the `submission-worker` and `infra` environments; repository variables; the `submission` label |
 | [variables.tf](variables.tf) | every name, ID and limit the above use |
 | [envs/production.tfvars](envs/production.tfvars) | their values for production; one file per environment |
@@ -16,6 +16,7 @@ them here, in a pull request, rather than in the dashboards.
 - **Secrets:** they'd be stored in the state. Set them with `gh secret set` (worker/README.md, step 3).
 - **The GitHub Apps and the API tokens themselves:** the bootstrap below.
 - **The AI Gateway's daily budget:** it's a gateway *policy*, which the provider can't manage yet. Instead, the workflow checks on every run that the policy exists and is no more than `daily_budget_dollars`.
+- **Cloudflare's own rules:** for example the "Leaked credential check" rate limit, which Cloudflare added itself.
 - **DNS records owned by other services:** Email Routing (MX, SPF, DKIM, DMARC), the Worker (`api.`) and R2 (`photos.`).
 - **The `AI_ENABLED` variable:** it's the kill switch, meant to be flipped by hand.
 - **The plan:** Workers Paid.
@@ -76,7 +77,7 @@ It walks you through these steps, and is safe to run again:
 
    | Credential | Where | Permissions |
    |---|---|---|
-   | `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens, "Unearthed infra" | Account: AI Gateway Edit, Workers R2 Storage Edit. Zone `unearthed.org.uk`: Zone Read, Zone Settings Edit, DNS Edit, Transform Rules Edit, Cache Rules Edit, Single Redirect Edit, Zone WAF Edit |
+   | `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens, "Unearthed infra" | Account: AI Gateway Edit, Workers R2 Storage Edit. Zone `unearthed.org.uk`: Zone Read, Zone Settings Edit, DNS Edit, Transform Rules Edit, Cache Rules Edit, Single Redirect Edit |
    | `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | Cloudflare → R2 → Manage API tokens, "Unearthed infra state" | Object Read & Write, the state bucket only |
    | `INFRA_APP_CLIENT_ID` (variable), `INFRA_APP_PRIVATE_KEY` | a GitHub App "Unearthed infra", installed on this repository only | Administration, Pages, Variables, Issues: read and write |
 

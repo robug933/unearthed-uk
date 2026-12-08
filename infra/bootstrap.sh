@@ -68,7 +68,7 @@ Dashboard → My Profile → API Tokens → Create Token → Custom token. Name 
   Account (your account):  AI Gateway: Edit · Workers R2 Storage: Edit
   Zone (unearthed.org.uk): Zone: Read · Zone Settings: Edit · DNS: Edit
                            Transform Rules: Edit · Cache Rules: Edit
-                           Single Redirect: Edit · Zone WAF: Edit
+                           Single Redirect: Edit
 If a plan later says a permission is missing, add it to the token; nothing else changes.
 EOF
 ask_secret CLOUDFLARE_API_TOKEN "Paste the token"
