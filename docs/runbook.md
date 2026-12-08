@@ -27,16 +27,8 @@ For a legal complaint, or a report found to be wrong: open a pull request that s
 
 The merge queue waits for every required check: Validate data, Test and build, Pull request scope, and **Review rules**.
 
-- **"Review rules" is missing or stuck.** The App posts it ([worker/src/review-rules.ts](../worker/src/review-rules.ts)).
-  - Ask for it by hand:
-
-    ```sh
-    curl -A unearthed-ops -X POST https://api.unearthed.org.uk/api/review-rules \
-      -H 'Content-Type: application/json' --data '{"pr": 123}'
-    ```
-
-    A reply like `{"ok":true,...}` means it was posted. A 503 means the Worker can't reach GitHub as the App: check the App isn't suspended and still has Checks and Members permissions.
-  - **Calls from GitHub's runners get 403:** Cloudflare refuses `curl`'s default user agent from data centres. Every workflow call to the API must send its own (`-A`).
+- **"Review rules" is missing or stuck.** The [review App](apps/review-app.md) posts it, when GitHub sends the Worker a webhook ([worker/src/review-rules.ts](../worker/src/review-rules.ts)); the hourly cron checks every open pull request too.
+  - The App's settings → Advanced → **Recent deliveries** shows each delivery and the Worker's answer. **Redeliver** sends one again. A 401 means the webhook secret on the Worker and in the App differ; a 503 means the Worker can't reach GitHub as the App (suspended, missing permissions, or `REVIEW_APP_*` not set).
   - **Still stuck:** set `review_rules_required = false` in a pull request, and merge it as an admin with "Merge without waiting for requirements". The infra apply then removes the requirement.
 - **A queued group never gets a check:** the queue drops it after `check_response_timeout_minutes` (60). Re-queue the pull request.
 - **CodeQL blocks a pull request** that was retargeted from another branch: push a new commit to start a scan.

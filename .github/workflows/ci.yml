@@ -58,8 +58,9 @@ jobs:
           SUBMIT_APP_BOT: ${{ vars.SUBMIT_APP_SLUG || 'unearthed-report' }}[bot]
         # The checker as it is on the base branch (HEAD^1), never the pull request's own copy, which
         # a pull request could otherwise change to let itself through.
+        # --no-renames: a moved file is listed at its old path as well as its new one.
         run: |
-          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
           git checkout HEAD^1 -- scripts/pr-scope.ts scripts/lib/pr-scope.ts
           node scripts/pr-scope.ts "$HEAD_REF" "$AUTHOR" < "$RUNNER_TEMP/changed.txt"
 

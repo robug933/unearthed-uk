@@ -288,10 +288,10 @@ each pass alone but break together never reach `main`.
   `response-reviewers` team to review sellers' responses and corrections (`data/responses/`,
   `data/corrections.yaml`), and the `maintainers` team everything else. Both teams are defined in `infra/`. Repository admins can bypass the rules only when merging a pull request, not
   by pushing directly.
-- **Who must approve (the "Review rules" check):** posted by the submission App, so no workflow
-  can fake it (`worker/src/review-rules.ts`).
-  - A maintainer's own pull requests, and the App's listing checks and photo moves, pass without
-    a review.
+- **Who must approve (the "Review rules" check):** posted by the review App, so neither a workflow
+  nor the submission App can fake it (`worker/src/review-rules.ts`, [docs/apps/review-app.md](docs/apps/review-app.md)).
+  - A maintainer's own pull requests (from a branch in this repository), and the submission App's
+    listing checks that only update existing listings, pass without a review.
   - Everything else needs an approval of its latest commit from the code owners of every file it
     changes, or from a maintainer. That includes website submissions. Code is owned by the
     maintainers, so a reviewer team can only approve the data it owns.

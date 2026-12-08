@@ -12,7 +12,7 @@
   - the App's listing checks and photo moves opening self-merging PRs;
   - "checked: no problems found" reports (never "safe");
   - optional emails through Cloudflare Email Service: submission updates, and product watches with double opt-in. No seller emails.
-  - reviewer teams (`submission-reviewers`, `response-reviewers`) as code owners of data, and the required "Review rules" check posted by the submission App (worker/src/review-rules.ts); only maintainers and the App may push to people's branches. Docs for each GitHub App are in docs/apps/.
+  - reviewer teams (`submission-reviewers`, `response-reviewers`) as code owners of data, and the required "Review rules" check posted by the review App from its webhooks (worker/src/review-rules.ts; its key is only on the Worker); only maintainers and the App may push to people's branches. Docs for each GitHub App are in docs/apps/.
 
   Next, in order:
   1. Move the KV counters and pacing to a Durable Object.

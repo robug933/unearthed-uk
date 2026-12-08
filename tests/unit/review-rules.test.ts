@@ -1,18 +1,20 @@
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkMergeGroup,
   checkOpenPullRequests,
   checkPullRequest,
   decide,
+  onlyListingUpdates,
   ownerOf,
   parseCodeowners,
   patternRegex,
-  reviewRulesRequest,
+  validSignature,
+  webhookRequest,
   type PullRequestFacts,
   type TeamCheck,
 } from '../../worker/src/review-rules.ts';
 import type { Env } from '../../worker/src/env.ts';
-import { memoryKv } from './helpers.ts';
 
 const CODEOWNERS = `# comment
 *                               @unearthed-report/maintainers
@@ -36,16 +38,20 @@ const members: Record<string, string[]> = {
 const inTeam: TeamCheck = async (team, login) => (members[team] ?? []).includes(login.toLowerCase());
 
 const SHA = 'a'.repeat(40);
-const pr = (o: Partial<PullRequestFacts> = {}): PullRequestFacts => ({
-  author: 'someone',
-  authorIsBot: false,
-  headRef: 'feature/x',
-  headSha: SHA,
-  sameRepo: true,
-  files: ['data/reports/2026/2026-12-08-ab12/report.md'],
-  reviews: [],
-  ...o,
-});
+const pr = (o: Partial<PullRequestFacts> = {}): PullRequestFacts => {
+  const files = o.files ?? ['data/reports/2026/2026-12-08-ab12/report.md'];
+  return {
+    author: 'someone',
+    authorIsBot: false,
+    headRef: 'feature/x',
+    headSha: SHA,
+    sameRepo: true,
+    reviews: [],
+    changes: files.map((filename) => ({ filename, status: 'modified' })),
+    ...o,
+    files,
+  };
+};
 const approve = (login: string, commitId = SHA) => ({ login, state: 'APPROVED', commitId });
 
 describe('CODEOWNERS', () => {
@@ -67,15 +73,45 @@ describe('CODEOWNERS', () => {
 });
 
 describe('review rules', () => {
-  it('pass a maintainer’s pull request, and the App’s own listing checks and photo moves', async () => {
+  it('pass a maintainer’s pull request from a branch here, and the App’s listing checks that only update listings', async () => {
     expect((await decide(pr({ author: 'ross', files: ['worker/src/index.ts'] }), rules, inTeam)).ok).toBe(true);
-    const app = { author: 'unearthed-report[bot]', authorIsBot: true };
-    expect((await decide(pr({ ...app, headRef: 'checks/2026-12-08' }), rules, inTeam)).ok).toBe(true);
-    expect((await decide(pr({ ...app, headRef: 'photos/123' }), rules, inTeam)).ok).toBe(true);
-    // Not a website submission, a branch from a fork named like the App's, or a person's.
+    // From a fork, anyone with write access could push to it ("allow edits by maintainers").
+    expect((await decide(pr({ author: 'ross', files: ['worker/src/index.ts'], sameRepo: false }), rules, inTeam)).ok).toBe(false);
+
+    const app = { author: 'unearthed-report[bot]', authorIsBot: true, headRef: 'checks/2026-12-08' };
+    const listings = ['data/listings/amazon-uk/B01I3MQ1PY.yaml', 'data/listings/ebay-uk/123456789.yaml'];
+    expect(await decide(pr({ ...app, files: listings }), rules, inTeam)).toMatchObject({ ok: true, title: 'Listing checks by the App' });
+    // Anything more than updating listings needs approving like any other pull request.
+    const other = await decide(pr({ ...app, files: [...listings, 'data/reports/2026/x/report.md'] }), rules, inTeam);
+    expect(other.ok).toBe(false);
+    expect(other.summary).toContain('needs approving like any other');
+    const added = pr({ ...app, files: listings, changes: [{ filename: listings[0]!, status: 'added' }] });
+    expect((await decide(added, rules, inTeam)).ok).toBe(false);
+    // Photo moves, website submissions, another bot, a fork, or a person's branch named like the App's.
+    expect((await decide(pr({ ...app, headRef: 'photos/123' }), rules, inTeam)).ok).toBe(false);
     expect((await decide(pr({ ...app, headRef: 'submission/2026-12-08-ab12' }), rules, inTeam)).ok).toBe(false);
-    expect((await decide(pr({ ...app, headRef: 'checks/x', sameRepo: false }), rules, inTeam)).ok).toBe(false);
-    expect((await decide(pr({ headRef: 'checks/x' }), rules, inTeam)).ok).toBe(false);
+    expect((await decide(pr({ ...app, author: 'other-app[bot]', files: listings }), rules, inTeam)).ok).toBe(false);
+    expect((await decide(pr({ ...app, files: listings, sameRepo: false }), rules, inTeam)).ok).toBe(false);
+    expect((await decide(pr({ headRef: 'checks/x', files: listings }), rules, inTeam)).ok).toBe(false);
+    // Another slug, from the Worker's settings.
+    expect((await decide(pr({ ...app, author: 'other-app[bot]', files: listings }), rules, inTeam, { appBot: 'other-app[bot]' })).ok).toBe(true);
+  });
+
+  it('count only existing listings changed in place as listing updates', () => {
+    const m = (filename: string, status = 'modified') => ({ filename, status });
+    expect(onlyListingUpdates([m('data/listings/amazon-uk/B01I3MQ1PY.yaml')])).toBe(true);
+    expect(onlyListingUpdates([])).toBe(false);
+    for (const bad of [
+      m('data/listings/amazon-uk/B01I3MQ1PY.yaml', 'added'),
+      m('data/listings/amazon-uk/B01I3MQ1PY.yaml', 'removed'),
+      m('data/listings/amazon-uk/B01I3MQ1PY.yaml', 'renamed'),
+      m('data/listings/amazon-uk/deeper/B01.yaml'),
+      m('data/listings/amazon-uk/B01I3MQ1PY.yml'),
+      m('data/products/x.yaml'),
+      m('.github/CODEOWNERS'),
+    ])
+      expect(onlyListingUpdates([bad]), JSON.stringify(bad)).toBe(false);
+    expect(onlyListingUpdates([m('evidence/listings/a/b.yaml')], 'evidence')).toBe(true);
   });
 
   it('need the code owners’ approval of the latest commit, not the author’s own', async () => {
@@ -119,9 +155,19 @@ describe('review rules', () => {
 describe('on GitHub', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  /** A pull request on a fake GitHub; records the check runs posted. */
-  function github(o: { files: { filename: string; previous_filename?: string }[]; reviews?: unknown[]; author?: string; state?: string; queueRef?: string }) {
-    const posted: { head_sha: string; status: string; conclusion?: string; output: { title: string } }[] = [];
+  const BASE = 'e'.repeat(40);
+  const REPO = 'unearthed-report/uk';
+
+  /** A pull request on a fake GitHub; records the check runs posted and the files asked for. */
+  function github(o: {
+    files: { filename: string; status?: string; previous_filename?: string }[];
+    reviews?: unknown[];
+    author?: string;
+    state?: string;
+    latest?: unknown[];
+  }) {
+    const posted: { head_sha: string; status: string; conclusion?: string; output: { title: string; summary: string } }[] = [];
+    const compared: string[] = [];
     vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
       const u = new URL(input);
       const p = u.pathname;
@@ -130,81 +176,174 @@ describe('on GitHub', () => {
         posted.push(JSON.parse(String(init.body)));
         return ok({});
       }
+      if (p.includes('/check-runs')) return ok({ check_runs: o.latest ?? [] });
       if (p.endsWith('/pulls/7'))
-        return ok({ number: 7, state: o.state ?? 'open', user: { login: o.author ?? 'someone', type: 'User' }, head: { ref: 'feature/x', sha: SHA, repo: { full_name: 'unearthed-report/uk' } }, base: { ref: 'main' } });
-      if (p.endsWith('/pulls/7/files')) return ok(u.searchParams.get('page') === '1' ? o.files : []);
+        return ok({
+          number: 7,
+          state: o.state ?? 'open',
+          user: { login: o.author ?? 'someone', type: 'User' },
+          head: { ref: 'feature/x', sha: SHA, repo: { full_name: REPO } },
+          base: { ref: 'main', sha: BASE },
+        });
+      const c = p.match(/\/compare\/(.+)$/);
+      if (c) {
+        compared.push(decodeURIComponent(c[1]!));
+        return ok({ files: o.files.map((f) => ({ status: 'modified', ...f })) });
+      }
       if (p.endsWith('/pulls/7/reviews')) return ok(u.searchParams.get('page') === '1' ? (o.reviews ?? []) : []);
       if (p.endsWith('/contents/.github/CODEOWNERS')) return ok({ content: btoa(CODEOWNERS) });
       const m = p.match(/\/teams\/([^/]+)\/memberships\/([^/]+)$/);
       if (m) return (members[m[1]!] ?? []).includes(m[2]!) ? ok({ state: 'active' }) : new Response('{}', { status: 404 });
-      if (p.includes('/git/ref/heads/gh-readonly-queue/')) return o.queueRef ? ok({ object: { sha: o.queueRef } }) : new Response('{}', { status: 404 });
       return new Response('unexpected', { status: 500 });
     });
-    return posted;
+    return { posted, compared };
   }
 
-  it('posts the result on the latest commit, counting a renamed file’s old path', async () => {
-    let posted = github({ files: [{ filename: 'data/reports/x/report.md' }], reviews: [{ user: { login: 'sam' }, state: 'APPROVED', commit_id: SHA }] });
-    expect((await checkPullRequest('t', 'unearthed-report/uk', 7)).ok).toBe(true);
-    expect(posted).toEqual([expect.objectContaining({ head_sha: SHA, status: 'completed', conclusion: 'success' })]);
+  it('posts the result on the latest commit, from the files between the exact commits, counting a renamed file’s old path', async () => {
+    let gh = github({ files: [{ filename: 'data/reports/x/report.md' }], reviews: [{ user: { login: 'sam' }, state: 'APPROVED', commit_id: SHA }] });
+    expect((await checkPullRequest('t', REPO, 7)).ok).toBe(true);
+    expect(gh.posted).toEqual([expect.objectContaining({ head_sha: SHA, status: 'completed', conclusion: 'success' })]);
+    expect(gh.compared).toEqual([`${BASE}...${SHA}`]);
 
     // Moving a code file into data/ still needs a maintainer.
-    posted = github({ files: [{ filename: 'data/reports/x/run.ts', previous_filename: 'scripts/run.ts' }], reviews: [{ user: { login: 'sam' }, state: 'APPROVED', commit_id: SHA }] });
-    expect((await checkPullRequest('t', 'unearthed-report/uk', 7)).ok).toBe(false);
+    gh = github({ files: [{ filename: 'data/reports/x/run.ts', status: 'renamed', previous_filename: 'scripts/run.ts' }], reviews: [{ user: { login: 'sam' }, state: 'APPROVED', commit_id: SHA }] });
+    expect((await checkPullRequest('t', REPO, 7)).ok).toBe(false);
     // Waiting shows as in progress, not failed.
-    expect(posted[0]).toMatchObject({ status: 'in_progress', output: { title: 'Waiting for approval' } });
+    expect(gh.posted[0]).toMatchObject({ status: 'in_progress', output: { title: 'Waiting for approval' } });
 
-    posted = github({ files: [{ filename: 'data/reports/x/report.md' }], state: 'closed' });
-    expect((await checkPullRequest('t', 'unearthed-report/uk', 7)).posted).toBe(false);
-    expect(posted).toEqual([]);
+    gh = github({ files: [{ filename: 'data/reports/x/report.md' }], state: 'closed' });
+    expect((await checkPullRequest('t', REPO, 7)).posted).toBe(false);
+    expect(gh.posted).toEqual([]);
+
+    // More files than GitHub's comparison lists can't pass.
+    gh = github({ files: Array.from({ length: 300 }, (_, i) => ({ filename: `data/reports/x/${i}.md` })), author: 'ross' });
+    expect(await checkPullRequest('t', REPO, 7)).toMatchObject({ ok: false, title: 'Too many files' });
   });
 
-  it('passes a merge queue group only if its ref points at that commit and the pull request passes', async () => {
-    const group = 'b'.repeat(40);
-    const ref = `refs/heads/gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`;
-    let posted = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross', queueRef: group });
-    expect(await checkMergeGroup('t', 'unearthed-report/uk', ref, group)).toMatchObject({ ok: true });
-    expect(posted.at(-1)).toMatchObject({ head_sha: group, conclusion: 'success' });
-
-    posted = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross', queueRef: 'd'.repeat(40) });
-    expect(await checkMergeGroup('t', 'unearthed-report/uk', ref, group)).toBeNull();
-    expect(await checkMergeGroup('t', 'unearthed-report/uk', 'refs/heads/feature/x', group)).toBeNull();
-    expect(posted).toEqual([]);
+  it('doesn’t post again what the App’s latest check on the commit already says', async () => {
+    const first = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross' });
+    await checkPullRequest('t', REPO, 7, { appId: '99' });
+    const same = { status: 'completed', conclusion: 'success', output: first.posted[0]!.output };
+    const again = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross', latest: [same] });
+    expect(await checkPullRequest('t', REPO, 7, { appId: '99' })).toMatchObject({ ok: true, posted: false });
+    expect(again.posted).toEqual([]);
+    const changed = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross', latest: [{ ...same, conclusion: 'failure' }] });
+    expect((await checkPullRequest('t', REPO, 7, { appId: '99' })).posted).toBe(true);
+    expect(changed.posted).toHaveLength(1);
   });
 
-  it('checks open pull requests and waiting merge queue groups every hour, in case a request was missed', async () => {
-    const group = 'b'.repeat(40);
-    const ref = `refs/heads/gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`;
-    const posted = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross', queueRef: group });
+  it('passes a merge queue group into main only if the pull request it was made for passes', async () => {
+    const group = { head_sha: 'b'.repeat(40), head_ref: `refs/heads/gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`, base_ref: 'refs/heads/main' };
+    let gh = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross' });
+    expect(await checkMergeGroup('t', REPO, group)).toMatchObject({ ok: true });
+    expect(gh.posted.at(-1)).toMatchObject({ head_sha: group.head_sha, conclusion: 'success' });
+
+    gh = github({ files: [{ filename: 'data/reports/x/report.md' }] });
+    expect(await checkMergeGroup('t', REPO, group)).toMatchObject({ ok: false });
+    // A group isn't "waiting": it fails.
+    expect(gh.posted.at(-1)).toMatchObject({ head_sha: group.head_sha, status: 'completed', conclusion: 'failure' });
+
+    gh = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross' });
+    expect(await checkMergeGroup('t', REPO, { ...group, base_ref: 'refs/heads/other' })).toBeNull();
+    expect(await checkMergeGroup('t', REPO, { ...group, head_ref: 'refs/heads/feature/x' })).toBeNull();
+    expect(gh.posted).toEqual([]);
+  });
+
+  it('checks open pull requests every hour, in case a webhook was missed', async () => {
+    const gh = github({ files: [{ filename: 'data/reports/x/report.md' }], author: 'ross' });
     const orig = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-      const p = new URL(input).pathname;
-      if (p.endsWith('/pulls')) return new Response(JSON.stringify([{ number: 7 }]));
-      if (p.includes('/git/matching-refs/')) return new Response(JSON.stringify([{ ref, object: { sha: group } }]));
-      if (p.endsWith(`/commits/${group}/check-runs`)) return new Response(JSON.stringify({ total_count: 0 }));
-      return orig(input, init);
-    });
-    expect(await checkOpenPullRequests('t', 'unearthed-report/uk')).toBe(2);
-    expect(posted.map((c) => c.head_sha)).toEqual([SHA, SHA, group]);
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) =>
+      new URL(input).pathname.endsWith('/pulls') ? new Response(JSON.stringify([{ number: 7 }])) : orig(input, init),
+    );
+    expect(await checkOpenPullRequests('t', REPO)).toBe(1);
+    expect(gh.posted.map((c) => c.head_sha)).toEqual([SHA]);
   });
 });
 
-describe('POST /api/review-rules', () => {
-  const env = (kv = memoryKv()) => ({ GITHUB_REPO: 'unearthed-report/uk', GITHUB_APP_ID: '1', GITHUB_APP_PRIVATE_KEY: 'x', RATE_LIMIT: kv }) as unknown as Env;
-  const post = (body: unknown, e: Env) => reviewRulesRequest(new Request('https://api.test/api/review-rules', { method: 'POST', body: JSON.stringify(body) }), e);
+describe('the review App’s webhook', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('takes a pull request number or a merge queue group, and nothing else', async () => {
-    for (const bad of [{}, { pr: 'x' }, { pr: -1 }, { pr: 1.5 }, { merge_group: { ref: 1 } }]) expect((await post(bad, env())).status).toBe(400);
+  const SECRET = 'webhook-secret';
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const env = (o: Partial<Env> = {}) =>
+    ({
+      GITHUB_REPO: 'unearthed-report/uk',
+      REVIEW_APP_ID: '99',
+      REVIEW_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+      REVIEW_WEBHOOK_SECRET: SECRET,
+      ...o,
+    }) as unknown as Env;
+  const sign = (body: string, secret = SECRET) => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+  const deliver = (event: string, payload: unknown, o: { signature?: string; e?: Env } = {}) => {
+    const body = JSON.stringify(payload);
+    return webhookRequest(
+      new Request('https://api.test/api/github/webhook', {
+        method: 'POST',
+        body,
+        headers: { 'X-GitHub-Event': event, 'X-Hub-Signature-256': o.signature ?? sign(body), 'Content-Type': 'application/json' },
+      }),
+      o.e ?? env(),
+    );
+  };
+  const repository = { full_name: 'unearthed-report/uk' };
+
+  /** Every GitHub call fails, so a check that's attempted answers 503. */
+  const githubDown = () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (input: string) => {
+      calls.push(new URL(input).pathname);
+      return new Response('down', { status: 500 });
+    });
+    return calls;
+  };
+
+  it('checks the signature against the exact body', async () => {
+    const body = new TextEncoder().encode('{"a":1}');
+    expect(await validSignature(SECRET, body, sign('{"a":1}'))).toBe(true);
+    expect(await validSignature(SECRET, body, sign('{"a":2}'))).toBe(false);
+    expect(await validSignature(SECRET, body, sign('{"a":1}', 'other'))).toBe(false);
+    expect(await validSignature(SECRET, body, null)).toBe(false);
+    expect(await validSignature(SECRET, body, 'sha1=abc')).toBe(false);
+    expect(await validSignature('', body, sign('{"a":1}', ''))).toBe(false);
   });
 
-  it('checks a pull request at most every few seconds, and says when to try again', async () => {
-    vi.stubGlobal('fetch', async () => new Response('down', { status: 500 }));
-    const e = env();
-    expect((await post({ pr: 7 }, e)).status).toBe(503);
-    const again = await post({ pr: 7 }, e);
-    expect(again.status).toBe(429);
-    expect(again.headers.get('Retry-After')).toBe('10');
-    expect((await post({ pr: 8 }, e)).status).toBe(503);
+  it('refuses unsigned or wrongly signed deliveries, and does nothing without a secret', async () => {
+    const calls = githubDown();
+    const payload = { action: 'opened', repository, pull_request: { number: 7 } };
+    expect((await deliver('pull_request', payload, { signature: sign('{}') })).status).toBe(401);
+    expect((await deliver('pull_request', payload, { signature: '' })).status).toBe(401);
+    expect((await deliver('pull_request', payload, { e: env({ REVIEW_WEBHOOK_SECRET: undefined }) })).status).toBe(503);
+    expect(calls).toEqual([]);
+  });
+
+  it('answers pings, and ignores other repositories, actions and events', async () => {
+    const calls = githubDown();
+    expect((await deliver('ping', { zen: 'x' })).status).toBe(200);
+    expect((await deliver('pull_request', { action: 'opened', repository: { full_name: 'someone/else' }, pull_request: { number: 7 } })).status).toBe(202);
+    expect((await deliver('pull_request', { action: 'labeled', repository, pull_request: { number: 7 } })).status).toBe(202);
+    expect((await deliver('pull_request', { action: 'edited', repository, pull_request: { number: 7 }, changes: { title: {} } })).status).toBe(202);
+    expect((await deliver('issues', { action: 'opened', repository })).status).toBe(202);
+    expect((await deliver('merge_group', { action: 'destroyed', repository })).status).toBe(202);
+    expect(calls).toEqual([]);
+  });
+
+  it('checks the pull request on pull request, review and base-change events, and merge groups', async () => {
+    for (const [event, payload] of [
+      ['pull_request', { action: 'synchronize', repository, pull_request: { number: 7 } }],
+      ['pull_request', { action: 'edited', repository, pull_request: { number: 7 }, changes: { base: { ref: { from: 'x' } } } }],
+      ['pull_request_review', { action: 'submitted', repository, pull_request: { number: 7 } }],
+      ['merge_group', { action: 'checks_requested', repository, merge_group: { head_sha: 'b'.repeat(40), head_ref: `refs/heads/gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`, base_ref: 'refs/heads/main' } }],
+    ] as const) {
+      const calls = githubDown();
+      // Asking GitHub for a token is the first step: it fails here, so the answer is 503.
+      expect((await deliver(event, payload)).status, `${event} ${payload.action}`).toBe(503);
+      expect(calls.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('needs the review App to be set up', async () => {
+    const calls = githubDown();
+    expect((await deliver('pull_request', { action: 'opened', repository, pull_request: { number: 7 } }, { e: env({ REVIEW_APP_ID: undefined }) })).status).toBe(503);
+    expect(calls).toEqual([]);
   });
 });

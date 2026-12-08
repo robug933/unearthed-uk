@@ -106,11 +106,27 @@ variable "required_checks" {
   type        = list(string)
 }
 
+variable "review_app" {
+  description = <<-EOT
+    The GitHub App that alone posts the "Review rules" check (docs/apps/review-app.md). Its key is
+    only in the API Worker. null: the check is pinned to the submission App, as before it existed.
+  EOT
+  type = object({
+    id   = number
+    slug = string
+  })
+  default = null
+  validation {
+    condition     = var.review_app == null || try(var.review_app.id > 0, false)
+    error_message = "Set review_app to the review App's ID and slug (docs/apps/review-app.md)."
+  }
+}
+
 variable "review_rules_required" {
   description = <<-EOT
-    Require the "Review rules" check, posted by the submission App (worker/src/review-rules.ts).
-    Switch on only once the App has the Checks and Members permissions and the check is showing on
-    pull requests, or nothing can merge.
+    Require the "Review rules" check, posted by the review App (worker/src/review-rules.ts).
+    Switch on only once the App is set up and the check is showing on pull requests, or nothing
+    can merge.
   EOT
   type        = bool
   default     = false
