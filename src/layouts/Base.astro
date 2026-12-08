@@ -24,7 +24,7 @@ const {
   wide = false,
 } = Astro.props;
 
-const fullTitle = title === 'Unearthed' ? 'Unearthed: dangerous electricals sold online in the UK' : `${title} · Unearthed`;
+const fullTitle = title === 'Unearthed' ? 'Unearthed: reportedly dangerous electricals sold online in the UK' : `${title} · Unearthed`;
 // Astro.url.pathname already includes the base path.
 const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://unearthed.org.uk').href;
 const ogImage = /^https?:/.test(image) ? image : absoluteUrl(image);
@@ -126,7 +126,7 @@ const current = Astro.url.pathname;
             <span class="display text-lg font-bold">Unearthed</span>
           </a>
           <p class="mt-3 text-muted">
-            An independent, volunteer-run record of dangerous electricals sold to UK buyers online. Every finding links to photos taken by the person who reported it.
+            An independent, volunteer-run record of reportedly dangerous electricals sold to UK buyers online. Every finding links to photos taken by the person who reported it.
           </p>
         </div>
         <div>

@@ -2,7 +2,7 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/unearthed-report/uk/badge)](https://scorecard.dev/viewer/?uri=github.com/unearthed-report/uk)
 
-**Public, photo-backed evidence of dangerous electrical products sold to UK buyers through
+**Public, photo-backed reports of dangerous electrical products sold to UK buyers through
 online marketplaces, and how long they stay on sale after being reported.**
 
 Unearthed names the marketplaces, listings and sellers; groups the same physical product sold
