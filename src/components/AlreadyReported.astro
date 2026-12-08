@@ -2,7 +2,8 @@
 /**
  * "Is it already on Unearthed?": paste a listing link, and it says whether we've recorded that
  * listing (with a link to it) or not, and whether someone's evidence for it is waiting to be
- * checked. Runs in the browser (src/scripts/already-reported.ts); the link isn't sent anywhere.
+ * checked. Runs in the browser (src/scripts/already-reported.ts); the link isn't sent anywhere. With
+ * a submission API, the outcome and the website's name are counted (worker/src/events.ts).
  */
 import { paths, url } from '../lib/links';
 import { SITE } from '../lib/site';
@@ -28,7 +29,17 @@ const submit = SITE.submitApi ? paths.guide('submit/online') : paths.guide('subm
   data-next={next}
 >
   <h2 id="already-reported-heading" style="margin-top: 0">Is it already on Unearthed?</h2>
-  <p class="mt-2">Paste the link to the listing you bought from. It’s checked in your browser: the link isn’t sent anywhere.</p>
+  <p class="mt-2">
+    Paste the link to the listing you bought from. It’s checked in your browser.{
+      SITE.submitApi && (
+        <>
+          {' '}
+          To learn where people buy, we count the website’s name (and the listing number on sites we cover), never the link itself. See{' '}
+          <a href={paths.about('privacy')}>privacy</a>.
+        </>
+      )
+    }
+  </p>
   <form class="field" novalidate data-slot="form">
     <label for="already-reported-url">Listing link</label>
     <div class="flex gap-2">

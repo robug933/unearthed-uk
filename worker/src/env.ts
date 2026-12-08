@@ -33,6 +33,11 @@ export interface QueueLike<T> {
   send(body: T, opts?: { delaySeconds?: number }): Promise<void>;
 }
 
+/** Workers Analytics Engine dataset binding. */
+export interface AnalyticsEngineLike {
+  writeDataPoint(point: { blobs?: string[]; doubles?: number[]; indexes?: string[] }): void;
+}
+
 /** Workers rate limiting binding. */
 export interface RateLimiterLike {
   limit(opts: { key: string }): Promise<{ success: boolean }>;
@@ -91,6 +96,10 @@ export interface Env {
   SUBMISSIONS: QueueLike<SubmissionMessage>;
   /** Listing lookups per account (they fetch marketplace pages for us). */
   LOOKUP_LIMIT?: RateLimiterLike;
+  /** Analytics Engine: what people check with "Is it already on Unearthed?" (events.ts). */
+  EVENTS?: AnalyticsEngineLike;
+  /** Events per IP address (events.ts). */
+  EVENT_LIMIT?: RateLimiterLike;
 }
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;

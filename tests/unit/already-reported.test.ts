@@ -19,7 +19,7 @@ describe('is a listing already on Unearthed?', () => {
       '  https://amazon.co.uk/dp/b0test0001  ',
     ]) {
       const r = checkListingLink(link, index);
-      expect(r, link).toMatchObject({ kind: 'recorded', key: 'amazon-uk/B0TEST0001', marketplace: 'Amazon UK', listingId: 'B0TEST0001', entry: { product: 'retro-lamp', reports: 2 } });
+      expect(r, link).toMatchObject({ kind: 'recorded', host: expect.stringMatching(/amazon\.co\.uk$/), key: 'amazon-uk/B0TEST0001', marketplace: 'Amazon UK', listingId: 'B0TEST0001', entry: { product: 'retro-lamp', reports: 2 } });
     }
   });
 
@@ -30,7 +30,7 @@ describe('is a listing already on Unearthed?', () => {
   it('explains links it can’t use', () => {
     expect(checkListingLink('', index)).toMatchObject({ kind: 'problem', reason: 'empty' });
     expect(checkListingLink('not a link at all', index)).toMatchObject({ kind: 'problem', reason: 'invalid-url' });
-    expect(checkListingLink('https://shop.example.com/lamp', index)).toMatchObject({ kind: 'problem', reason: 'unknown-marketplace', message: expect.stringContaining('shop.example.com') });
+    expect(checkListingLink('https://Shop.Example.com/lamp?order=123', index)).toMatchObject({ kind: 'problem', reason: 'unknown-marketplace', host: 'shop.example.com', message: expect.stringContaining('shop.example.com') });
     expect(checkListingLink('https://amzn.eu/d/abc123', index)).toMatchObject({ kind: 'problem', reason: 'short-link' });
     expect(checkListingLink('https://www.amazon.co.uk/gp/help/customer', index)).toMatchObject({ kind: 'problem', reason: 'no-id' });
   });

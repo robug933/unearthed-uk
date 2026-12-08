@@ -2,6 +2,9 @@
  * The "Is it already on Unearthed?" check (src/components/AlreadyReported.astro). The listing index
  * is loaded on first use; submissions still waiting to be checked come from the API, if there is
  * one. Everything shown is built as text nodes.
+ *
+ * With an API, each check is counted (worker/src/events.ts): the outcome, the website's name and,
+ * on marketplaces we cover, the listing. Never the link itself.
  */
 import { checkListingLink, type CheckResult, type ListingIndex } from '../lib/already-reported';
 
@@ -27,6 +30,18 @@ const ownPage = (href: string) => {
     return null;
   }
 };
+
+/** Count a check: outcome, website, listing; never the link. */
+function record(api: string | undefined, r: CheckResult) {
+  if (!api || !navigator.sendBeacon) return;
+  if (r.kind === 'problem' && r.reason === 'empty') return;
+  const event = r.kind === 'problem' ? { outcome: r.reason, host: r.host } : { outcome: r.kind, host: r.host, listing: r.key };
+  try {
+    navigator.sendBeacon(`${api}/api/events/listing-check`, JSON.stringify(event));
+  } catch {
+    // Counting is best effort.
+  }
+}
 
 function statusLine(r: Extract<CheckResult, { kind: 'recorded' }>): string {
   const when = r.entry.lastChecked ? ` on ${date(r.entry.lastChecked)}` : '';
@@ -88,6 +103,7 @@ function setUp(root: HTMLElement) {
       return show('error', 'Couldn’t load the list of listings just now. Please try again, or ', el('a', { href: d.search!, textContent: 'search Unearthed' }), ' instead.');
     }
     const r = checkListingLink(input.value, idx);
+    record(d.api, r);
     if (r.kind === 'problem') {
       const extra = r.reason === 'unknown-marketplace' ? [' ', el('a', { href: d.search!, textContent: 'Search Unearthed' })] : [];
       return show('error', r.message, ...extra);

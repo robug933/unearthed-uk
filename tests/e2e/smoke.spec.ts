@@ -151,8 +151,9 @@ test.describe('machine-readable outputs', () => {
 
 test('checks whether a listing is already on Unearthed, and links to it', async ({ page }) => {
   const errors = trackErrors(page);
-  // Built with a submission API, the check also asks it about evidence waiting to be checked.
+  // Built with a submission API, the check also asks it about evidence waiting to be checked, and counts the check.
   await page.route('**/api/submissions', (r) => r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { submissions: [] } }));
+  await page.route('**/api/events/listing-check', (r) => r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } }));
   await page.goto('guides/check-your-product/');
   const check = page.getByRole('region', { name: 'Is it already on Unearthed?' });
   const link = check.getByLabel('Listing link');

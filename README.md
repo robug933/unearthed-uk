@@ -45,6 +45,7 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | `npm run images:placeholders` | Create placeholder photos for drafts |
 | `npm run og:image` | Regenerate the social preview image `public/og.png` |
 | `npm run worker:dev` / `worker:deploy` | Run or deploy the API Worker for sign-in and online submissions (see [worker/README.md](worker/README.md)) |
+| `npm run stats:listing-checks [-- --days 30]` | What people checked with “Is it already on Unearthed?”: outcomes, websites we don’t cover yet, unrecorded listings checked most (needs `CLOUDFLARE_ACCOUNT_ID` and a token with Account Analytics: Read) |
 | `npm run worker:data` | Regenerate the Worker's bundled marketplace and hazard list from `data/` |
 
 ### Build settings (environment variables)

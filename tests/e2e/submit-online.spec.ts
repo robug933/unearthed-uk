@@ -324,16 +324,25 @@ test('warns when you already have a submission in progress for the listing', asy
   await expect(page.getByRole('link', { name: 'its pull request' })).toHaveAttribute('href', 'https://github.com/example/unearthed/pull/9');
 });
 
-test('the listing check mentions evidence for it that’s waiting to be checked', async ({ page }) => {
+test('the listing check mentions evidence for it that’s waiting to be checked, and counts the check without the link', async ({ page }) => {
   await stubApi(page);
+  const events: string[] = [];
+  await page.route(`${API}/api/events/listing-check`, (route) => {
+    events.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
   await page.goto('guides/submit/');
   const check = page.getByRole('region', { name: 'Is it already on Unearthed?' });
-  await check.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await expect(check.getByRole('link', { name: 'privacy' })).toBeVisible();
+  await check.getByLabel('Listing link').fill('https://www.amazon.co.uk/Lamp/dp/B0WEBLAMP1?tag=someone-21&order=203-1234567');
   await check.getByRole('button', { name: 'Check' }).click();
   const result = check.getByRole('status');
   await expect(result).toContainText('Not on Unearthed yet.');
   await expect(result).toContainText('waiting to be checked');
   await expect(result.getByRole('link', { name: 'submission 2026-12-07-zz99' })).toHaveAttribute('href', /submissions\/#2026-12-07-zz99$/);
+  await expect.poll(() => events.length).toBe(1);
+  expect(JSON.parse(events[0]!)).toEqual({ outcome: 'new', host: 'www.amazon.co.uk', listing: 'amazon-uk/B0WEBLAMP1' });
+  expect(events[0]).not.toMatch(/https|tag=|order/);
 });
 
 test('lists submissions in progress, highlighting one linked by reference', async ({ page }) => {
