@@ -86,8 +86,13 @@ actions_policy = {
 # its paid Secret Protection (the setting stays disabled and every plan would try again), so off.
 secret_scanning_non_provider_patterns = false
 
-# github-pages holds no secrets, but deploys the site: main only, with no admin bypass, too.
-secret_environments = ["submission-worker", "infra", "github-pages"]
+# Each holds only what its jobs need (docs/credentials.md):
+#   submission-worker  the Worker's deploy, and /verify (the App key)
+#   photo-storage      photo moves and removals: an R2-only token, and the App key
+#   cache-purge        a token that can only clear this zone's cache
+#   infra              the Infrastructure workflow
+#   github-pages       no secrets, but it deploys the site
+secret_environments = ["submission-worker", "photo-storage", "cache-purge", "infra", "github-pages"]
 
 dns_records = [
   # GitHub Pages

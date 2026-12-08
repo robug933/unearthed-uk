@@ -203,7 +203,9 @@ The steps stay here as a record of what each setting is for. Change those settin
    API token (My Profile → API Tokens) from the **Edit Cloudflare Workers** template, then add:
    *Account → Workers R2 Storage: Edit*, *Account → Queues: Edit* and
    *Zone → DNS: Edit* for `unearthed.org.uk` (so the deploy can create `api.unearthed.org.uk`).
-   Note the Account ID.
+   Set its zone resources to `unearthed.org.uk` only (the template's default is All zones). Note
+   the Account ID. Two more, smaller tokens for the photo jobs and the cache purge are in
+   [docs/credentials.md](../docs/credentials.md).
 
    For the site: in the `unearthed.org.uk` DNS, the apex points at GitHub Pages
    (CNAME `unearthed-report.github.io`, proxied). SSL/TLS mode **Full**, not Full (strict): behind
@@ -267,9 +269,11 @@ The steps stay here as a record of what each setting is for. Change those settin
    from your own computer too (`npm run new:report`, `npm run check:listings`), set the same
    two names as environment variables.
 
-   Jobs that use them (deploy `worker` and `purge-cache`, photos `sync`, verify) declare
-   `environment: submission-worker`. To rotate a secret, set the new value and run the Deploy
-   workflow so the Worker gets it; changing the session secret signs everyone out once.
+   Jobs that use them (deploy `worker`, verify) declare `environment: submission-worker`. The
+   photo jobs and the cache purge have environments and tokens of their own (`photo-storage`,
+   `cache-purge`; [docs/credentials.md](../docs/credentials.md)). To rotate a secret, set the new
+   value and run the Deploy workflow so the Worker gets it; changing the session secret signs
+   everyone out once.
 
 4. A **`submission`** label in the repository, and Settings → General → **Automatically delete
    head branches** on.

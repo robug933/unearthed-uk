@@ -143,20 +143,21 @@ jobs:
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   # Cloudflare caches the site in front of Pages; clear it so the new version shows at once. A
-  # separate job so the Cloudflare token lives only in the submission-worker environment (main only).
+  # separate job, in its own environment (main only), with a token that can only purge the cache.
   purge-cache:
     needs: pages
     if: vars.CLOUDFLARE_ACCOUNT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
-      name: submission-worker
+      name: cache-purge
     steps:
-      # Needs the token's Zone → Cache Purge permission. A failure here doesn't fail the deploy.
+      # CLOUDFLARE_CACHE_TOKEN: Zone → Zone: Read and Cache Purge, for this zone only
+      # (docs/credentials.md). A failure here doesn't fail the deploy.
       - name: Clear Cloudflare's cache
         continue-on-error: true
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CACHE_TOKEN }}
           ZONE_NAME: ${{ vars.CLOUDFLARE_ZONE || 'unearthed.org.uk' }}
         run: |
           auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
@@ -182,9 +183,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Only what the deploy needs runs here, next to the secrets: the tests ran in CI (the merge
+      # queue tests exactly what lands on main).
       - run: npm ci --ignore-scripts
-      - name: Test the Worker and the code it shares
-        run: npx vitest run tests/unit/worker.test.ts tests/unit/listing-page.test.ts tests/unit/listing-check.test.ts tests/unit/scaffold.test.ts tests/unit/marketplaces.test.ts
       # Queues and the bucket must exist before deploying a Worker bound to them. These fail
       # clearly if the API token lacks "Workers R2 Storage: Edit" or "Queues: Edit".
       - name: Create the photo bucket and submission queues if missing

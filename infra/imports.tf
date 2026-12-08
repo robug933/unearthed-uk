@@ -43,9 +43,10 @@ import {
   id       = "${var.github_repo}:${var.adopt.submission_branches_ruleset_id}"
 }
 
-# Environments that exist (the bootstrap makes infra), and their branch policies.
+# Environments that exist (the bootstrap makes infra), and their branch policies: the ones listed in
+# adopt.deployment_policy_ids. Any other environment is created.
 import {
-  for_each = var.adopt.enabled ? var.secret_environments : toset([])
+  for_each = var.adopt.enabled ? toset(keys(var.adopt.deployment_policy_ids)) : toset([])
   to       = github_repository_environment.secrets[each.key]
   id       = "${var.github_repo}:${each.key}"
 }
