@@ -136,6 +136,14 @@ resource "github_repository_ruleset" "main" {
           integration_id = 15368 # GitHub Actions
         }
       }
+      # Posted by the App, never by a workflow: no pull request can fake it.
+      dynamic "required_check" {
+        for_each = var.review_rules_required ? ["Review rules"] : []
+        content {
+          context        = required_check.value
+          integration_id = var.submission_app.id
+        }
+      }
     }
 
     required_code_scanning {
@@ -218,6 +226,46 @@ resource "github_repository_ruleset" "branch_names" {
 
   rules {
     creation = true
+  }
+}
+
+# Who may push to which branches. People's branches (feature/, fix/, ...) are the maintainers'
+# alone, and the App's self-merging ones (checks/, photos/) the App's: the "Review rules" check
+# passes those without a review, so nobody else may add commits to them. Anyone else with write
+# access (the reviewer teams) opens pull requests from a fork. Submission and Dependabot branches
+# stay open to updates: their pull requests need a code owner's approval anyway.
+resource "github_repository_ruleset" "who_pushes" {
+  name        = "who pushes"
+  repository  = github_repository.site.name
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = [for prefix in concat(var.branch_prefixes, ["checks", "photos"]) : "refs/heads/${prefix}/**/*"]
+      exclude = []
+    }
+  }
+
+  bypass_actors {
+    actor_id    = github_team.teams["maintainers"].id
+    actor_type  = "Team"
+    bypass_mode = "always"
+  }
+  bypass_actors {
+    actor_id    = 5 # the Repository admin role
+    actor_type  = "RepositoryRole"
+    bypass_mode = "always"
+  }
+  bypass_actors {
+    actor_id    = var.submission_app.id
+    actor_type  = "Integration"
+    bypass_mode = "always"
+  }
+
+  rules {
+    creation = true
+    update   = true
   }
 }
 

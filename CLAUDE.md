@@ -14,6 +14,7 @@
   - optional emails through Cloudflare Email Service: submission updates, and product watches with double opt-in. No seller emails.
 
   Next, in order:
+  0. "Review rules" check (worker/src/review-rules.ts): once the App has Checks write and Members read, and the check shows on PRs, set `review_rules_required = true` in infra. Not before: a required check that never arrives blocks every merge.
   1. Take the submission App off `main`'s bypass list (`infra/github.tf`), once one of its `checks/` or `photos/` PRs has merged by itself.
   2. Move the KV counters and pacing to a Durable Object.
   3. Wrangler environments, so the Worker can be deployed to another environment.
