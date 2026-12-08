@@ -151,9 +151,11 @@ jobs:
             -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan > plan.log 2>&1
           code=$?
           set -e
-          if [ "$code" = 1 ]; then
-            # Errors only, which name what failed without the plan's values.
-            grep -E '^(Error|│ Error)' plan.log || echo "::error::tofu plan failed; run it locally to see why."
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then
+            # Errors only, which name what failed without the plan's values. A crash (exit 11)
+            # prints a stack trace and no error line.
+            if grep -q 'OpenTofu crashed' plan.log; then echo "::error::OpenTofu crashed (exit $code); run the plan locally to see the stack trace."
+            else grep -E '^(Error|│ Error)' plan.log || echo "::error::tofu plan failed (exit $code); run it locally to see why."; fi
             exit 1
           fi
           echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -275,8 +277,9 @@ jobs:
             -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan > plan.log 2>&1
           code=$?
           set -e
-          if [ "$code" = 1 ]; then
-            grep -E '^(Error|│ Error)' plan.log || echo "::error::tofu plan failed; run it locally to see why."
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then
+            if grep -q 'OpenTofu crashed' plan.log; then echo "::error::OpenTofu crashed (exit $code); run the plan locally to see the stack trace."
+            else grep -E '^(Error|│ Error)' plan.log || echo "::error::tofu plan failed (exit $code); run it locally to see why."; fi
             exit 1
           fi
           tofu show -json infra.tfplan > plan.json
