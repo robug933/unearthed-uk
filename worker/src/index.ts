@@ -224,13 +224,21 @@ const submit: Handler = async (req, env) => {
   // Problems the contributor can fix are reported now, not after queueing.
   checkSubmission(input, DATA);
   const listing = listingKey(input.listingUrl)!;
-  if (!input.listing || !input.product) {
+  if (!input.listing || (!input.product && !input.existingProduct)) {
     const found = await repoReader(env)
       .then((reader) => lookupListing(input.listingUrl, DATA, reader, repoOf(env).dataPath))
       .catch((e) => (e instanceof SubmissionError ? Promise.reject(e) : null)); // GitHub down: let the queue sort it out
     if (found && !found.existing) {
       throw new SubmissionError('needs-listing-details', "This listing isn't recorded yet, so we need its title, seller and a short product description.");
     }
+  }
+  if (input.existingProduct && !input.product) {
+    const path = `${repoOf(env).dataPath}/products/${input.existingProduct}.yaml`;
+    const exists = await repoReader(env)
+      .then((reader) => reader.read(path))
+      .then((yaml) => yaml !== null)
+      .catch(() => true); // GitHub down: the queue checks again
+    if (!exists) throw new SubmissionError('invalid', 'The product you chose isn’t on Unearthed. Choose “a different product” and describe it.');
   }
 
   const files = (name: string) => form.getAll(name).filter((f): f is File => typeof f !== 'string');
@@ -254,7 +262,7 @@ const submit: Handler = async (req, env) => {
   let suffix = randomSuffix();
   while (await getRecord(env.TRACKING, `${today}-${suffix}`)) suffix = randomSuffix();
   const id = `${today}-${suffix}`;
-  const title = input.product?.name ?? listing;
+  const title = input.product?.name ?? input.listing?.title ?? listing;
   const rec = await acceptSubmission(env, { id, today, suffix, input, user, title, listing, full, previews: small });
   await recordSubmission(env, user).catch(() => undefined);
   return json({ reportId: id, submission: toPublic(rec), statusUrl: statusUrl(env, id) }, 202);

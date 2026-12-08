@@ -21,7 +21,7 @@ const OPENED = { ...SUBMISSION, state: 'open', pr: { number: 9, url: 'https://gi
 async function stubApi(
   page: Page,
   onSubmit: (body: Buffer) => void = () => {},
-  opts: { open?: boolean; submitError?: boolean; alreadySubmitted?: boolean } = {},
+  opts: { open?: boolean; submitError?: boolean; alreadySubmitted?: boolean; details?: Record<string, unknown> } = {},
 ) {
   let submitted = false;
   await page.route(`${API}/**`, async (route) => {
@@ -68,7 +68,7 @@ async function stubApi(
           marketplaceName: 'Amazon UK',
           listingId: 'B0WEBLAMP1',
           canonicalUrl: 'https://www.amazon.co.uk/dp/B0WEBLAMP1',
-          details: {
+          details: opts.details ?? {
             title: 'Retro Lamp E27 40W T1004, Industrial Desk Light',
             sellerName: 'Lamp Shop',
             sellerId: 'A9LAMPSHOP',
@@ -244,6 +244,52 @@ test('if a submission fails, offers the GitHub form and copies the answers', asy
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain('Listing: https://www.amazon.co.uk/dp/B0WEBLAMP1');
   expect(copied).toContain('What I saw: The earth pin is plastic.');
+});
+
+test('suggests a product already on Unearthed and adds the new listing to it', async ({ page }) => {
+  let sent = '';
+  await stubApi(page, (b) => (sent = b.toString('latin1')), {
+    details: { title: 'Lumexample X100 Adjustable Black Metal Desk Lamp', soldBy: 'marketplace', fulfilledBy: 'marketplace', brand: 'Lumexample' },
+  });
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+
+  const group = page.getByRole('group', { name: 'Is it one of these products already on Unearthed?' });
+  await expect(group).toBeVisible();
+  const match = group.getByRole('radio', { name: /Black metal desk lamp sold as "X100"/ });
+  await expect(group.getByText(/same model code X100; same brand Lumexample/)).toBeVisible();
+  await expect(group.getByRole('link', { name: 'Black metal desk lamp sold as "X100"' })).toHaveAttribute('href', /\/products\/example-metal-desk-lamp\/$/);
+  await expect(group.getByRole('radio', { name: 'No, it’s a different product' })).toBeChecked();
+  await expect(page.getByLabel('Short, neutral product name')).toBeVisible();
+  await match.check();
+  await expect(page.getByLabel('Short, neutral product name')).toBeHidden();
+
+  await page.getByRole('checkbox', { name: /No earth connection/i }).check();
+  await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('No earth wire inside.');
+  await page.getByLabel('Add photos').setInputFiles(PHOTO);
+  await page.getByLabel('What does it show?').fill('Inside the base.');
+  await page.getByLabel('What you bought, what you found, and what happened next').fill('Same lamp, another listing.');
+  await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible();
+
+  const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
+  expect(json.existingProduct).toBe('example-metal-desk-lamp');
+  expect(json.product).toBeUndefined();
+  expect(json.listing).toMatchObject({ title: 'Lumexample X100 Adjustable Black Metal Desk Lamp', soldBy: 'marketplace' });
+});
+
+test('suggests nothing for a product it doesn’t know, and asks for its details', async ({ page }) => {
+  await stubApi(page, () => {}, { details: { title: 'Oil Filled Radiator Heater 2kW', soldBy: 'marketplace', fulfilledBy: 'seller' } });
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByLabel('Short, neutral product name')).toHaveValue('Oil Filled Radiator Heater 2kW');
+  await expect(page.getByRole('group', { name: 'Is it one of these products already on Unearthed?' })).toBeHidden();
+  // Typing a known model code brings up the suggestion.
+  await page.getByLabel('Model codes (optional, comma-separated)').fill('X100');
+  await expect(page.getByRole('radio', { name: /Black metal desk lamp sold as "X100"/ })).toBeVisible();
 });
 
 test('warns when you already have a submission in progress for the listing', async ({ page }) => {

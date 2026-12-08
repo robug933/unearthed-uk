@@ -59,6 +59,13 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   pull request is open; the lookup warns them before they fill in the form.
 - **Listing lookup:** like `new:report`, it reads the listing page for the title, seller and
   price. Marketplaces often block it; the form then asks for the details.
+- **Same product, another listing:** the same design is often sold under many listings and brand
+  names. For a new listing, the form suggests products already on Unearthed (from the site's
+  `/product-index.json`, matched by EAN, model code, brand and title words in
+  `src/lib/product-match.ts`), and updates as people type. Picking one sends `existingProduct`,
+  and the listing is added to that product with no new product file (the Worker checks it exists
+  before queueing). Pull requests that create a new product list **possible matches** for the
+  maintainer, and `npm run validate` warns when two products share an EAN or model code.
 - **Listing checks** (daily, 05:40 UTC; [src/checks.ts](src/checks.ts), rules in
   `scripts/lib/listing-check.ts`): fetches every recorded listing, oldest-checked first, up to 60 a
   day. It appends a check (`by: unearthed-checker`) when the status (live, unavailable, removed) or

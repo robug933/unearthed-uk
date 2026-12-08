@@ -47,6 +47,27 @@ describe('validator', () => {
     }
   });
 
+  it('warns when two products share a model code or EAN', async () => {
+    const dir = fixtureWithOverlay();
+    try {
+      fs.writeFileSync(
+        path.join(dir, 'products/zz-another-desk-lamp.yaml'),
+        'name: Another desk lamp\ncategory: lamp\nsummary: A desk lamp.\nidentifiers:\n  model_codes: [x-100]\n',
+      );
+      const r = await validateData(dir, { checkPhotos: false });
+      const warning = r.issues.find((i) => i.message.includes('same model code X100'));
+      expect(warning?.level).toBe('warning');
+      expect(warning?.file).toContain('zz-another-desk-lamp.yaml');
+      expect(warning?.message).toContain('merged_into: example-metal-desk-lamp');
+      // A product merged into another isn't a duplicate any more.
+      fs.appendFileSync(path.join(dir, 'products/zz-another-desk-lamp.yaml'), 'merged_into: example-metal-desk-lamp\n');
+      const after = await validateData(dir, { checkPhotos: false });
+      expect(after.issues.some((i) => i.message.includes('same model code'))).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('refuses to publish placeholder photos', async () => {
     const dir = fixtureWithOverlay();
     try {

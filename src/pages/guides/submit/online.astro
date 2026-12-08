@@ -3,7 +3,7 @@ import Base from '../../../layouts/Base.astro';
 import PageHeader from '../../../components/PageHeader.astro';
 import Callout from '../../../components/Callout.astro';
 import { getModel } from '../../../lib/site-data';
-import { paths } from '../../../lib/links';
+import { paths, url } from '../../../lib/links';
 import { SITE, newIssueUrl } from '../../../lib/site';
 import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../../lib/schema';
 import { CATEGORY_LABEL } from '../../../lib/format';
@@ -42,7 +42,7 @@ const options = {
         </p>
       </div>
     ) : (
-      <div id="submit-app" class="max-w-[68ch]" data-api={api} data-fallback={newIssueUrl('submit-evidence.yml') ?? ''} data-options={JSON.stringify(options)}>
+      <div id="submit-app" class="max-w-[68ch]" data-api={api} data-fallback={newIssueUrl('submit-evidence.yml') ?? ''} data-options={JSON.stringify(options)} data-products={url('product-index.json')}>
         <div class="form-status mt-8" role="status" data-slot="service-status" data-tone="error" hidden>
           <p data-slot="service-message" />
           <p class="mt-2">
@@ -114,6 +114,16 @@ const options = {
                   <option value="seller">The seller</option>
                 </select>
               </div>
+              <fieldset class="field" data-slot="matches" hidden>
+                <legend class="label">Is it one of these products already on Unearthed?</legend>
+                <span class="hint">The same design is often sold under other listings and brand names. If it’s one of these, pick it and this listing is added to it.</span>
+                <div class="mt-2 grid gap-2" data-slot="match-list"></div>
+                <label class="choice mt-2">
+                  <input type="radio" name="existingProduct" value="" checked />
+                  <span>No, it’s a different product</span>
+                </label>
+              </fieldset>
+              <div data-slot="product-fields">
               <div class="field">
                 <label for="f-pname">Short, neutral product name</label>
                 <span class="hint">Filled in from the listing title; shorten it if it’s still salesy.</span>
@@ -136,6 +146,7 @@ const options = {
               <div class="field">
                 <label for="f-brands">Brand names (optional, comma-separated)</label>
                 <input id="f-brands" name="brands" />
+              </div>
               </div>
             </div>
           </fieldset>

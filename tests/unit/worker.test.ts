@@ -285,8 +285,10 @@ describe('worker HTTP handler', () => {
       }),
     };
     const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false };
-    /** What the site's /photo-hashes.json lists; null: it can't be read. */
-    const site = { hashes: null as string[] | null };
+    /** What the site's /photo-hashes.json lists (null: it can't be read), and its /product-index.json. */
+    const site = { hashes: null as string[] | null, products: [] as unknown[] };
+    /** Files on main, by repository path (the fake GitHub's contents API). */
+    const repoFiles = new Map<string, string>();
     const calls: { method: string; path: string; body?: Record<string, unknown> }[] = [];
     vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
       const u = new URL(input);
@@ -294,12 +296,16 @@ describe('worker HTTP handler', () => {
       const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
       calls.push({ method, path: u.pathname + u.search, ...(body && { body }) });
       const ok = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+      if (u.href === 'https://example.org/unearthed/product-index.json') return ok({ products: site.products });
       if (u.href === 'https://example.org/unearthed/photo-hashes.json') return site.hashes ? ok({ sha256: site.hashes }) : ok({ message: 'down' }, 503);
       if (u.hostname !== 'api.github.com') return new Response('blocked', { status: 503 }); // listing pages
       if (gh.mode === 'down') return ok({ message: 'Service unavailable' }, 503);
       if (u.pathname.endsWith('/installation')) return ok({ id: 7 });
       if (u.pathname.endsWith('/access_tokens')) return ok({ token: 'inst', expires_at: new Date(Date.now() + 3600_000).toISOString() });
-      if (u.pathname.includes('/contents/')) return ok({ message: 'Not Found' }, 404);
+      if (u.pathname.includes('/contents/')) {
+        const file = repoFiles.get(decodeURIComponent(u.pathname.replace(/^\/repos\/[^/]+\/[^/]+\/contents\//, '')));
+        return file === undefined ? ok({ message: 'Not Found' }, 404) : ok({ content: Buffer.from(file).toString('base64'), encoding: 'base64' });
+      }
       if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'base' } });
       if (u.pathname.endsWith('/git/commits/base')) return ok({ tree: { sha: 'tree0' } });
       if (u.pathname.endsWith('/git/blobs')) return ok({ sha: 'blob1' });
@@ -318,11 +324,9 @@ describe('worker HTTP handler', () => {
 
     const jpeg = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#000' } }).jpeg().withExif({ IFD0: { Make: 'PhoneCo' } }).toBuffer();
     const preview = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#000' } }).jpeg().toBuffer();
-    const form = (listingId = 'B0WEBLAMP1') => {
+    const form = (listingId = 'B0WEBLAMP1', change: (d: Record<string, unknown>) => void = () => undefined) => {
       const f = new FormData();
-      f.set(
-        'data',
-        JSON.stringify({
+      const data: Record<string, unknown> = {
           listingUrl: `https://www.amazon.co.uk/dp/${listingId}`,
           listing: { title: 'Web Lamp', soldBy: 'marketplace', fulfilledBy: 'marketplace' },
           product: { name: 'Web lamp', category: 'lamp', summary: 'A lamp.' },
@@ -331,8 +335,9 @@ describe('worker HTTP handler', () => {
           account: 'I bought it and opened the plug.',
           credit: 'github',
           confirmPublic: true,
-        }),
-      );
+      };
+      change(data);
+      f.set('data', JSON.stringify(data));
       f.append('photos', new File([jpeg], 'p.jpg', { type: 'image/jpeg' }));
       f.append('previews', new File([preview], 'p-small.jpg', { type: 'image/jpeg' }));
       return f;
@@ -353,7 +358,7 @@ describe('worker HTTP handler', () => {
       }
       return retries;
     };
-    return { worker, env, gh, site, calls, form, call, drain, queued, r2store, jpeg };
+    return { worker, env, gh, site, repoFiles, calls, form, call, drain, queued, r2store, jpeg };
   }
 
   it('queues a submission, stores the photos by hash, then opens a pull request authored as the user', async () => {
@@ -505,6 +510,66 @@ describe('worker HTTP handler', () => {
       await close(h);
       expect(h.env.TRACKING.store.has(`cleanup:${id}`)).toBe(false);
       expect(h.env.TRACKING.store.has(`photos:${id}`)).toBe(false);
+    });
+  });
+
+  describe('the same product under another listing', () => {
+    const existing = {
+      slug: 'acme-web-lamp-wl1',
+      name: 'Acme web lamp',
+      page: 'https://example.org/unearthed/products/acme-web-lamp-wl1/',
+      category: 'lamp',
+      modelCodes: ['WL-1'],
+      brands: ['Acme'],
+      eans: [],
+      titles: ['Acme Web Lamp WL1 @someone see #1'],
+    };
+    const treeOf = (h: Awaited<ReturnType<typeof harness>>) => (h.calls.find((c) => c.path.endsWith('/git/trees'))!.body!.tree as { path: string; content?: string }[]);
+    const prBody = (h: Awaited<ReturnType<typeof harness>>) => String(h.calls.find((c) => c.path.endsWith('/pulls') && c.method === 'POST')!.body!.body);
+
+    it('adds a new listing to a product the submitter picked', async () => {
+      const h = await harness();
+      h.repoFiles.set('data/products/acme-web-lamp-wl1.yaml', 'name: Acme web lamp\ncategory: lamp\n');
+      const sent = await h.call('POST', '/api/submit', h.form('B0WEBLAMP1', (d) => { delete d.product; d.existingProduct = 'acme-web-lamp-wl1'; }));
+      expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+      await h.drain();
+      const tree = treeOf(h);
+      expect(tree.some((t) => t.path.startsWith('data/products/'))).toBe(false);
+      expect(tree.find((t) => t.path === 'data/listings/amazon-uk/B0WEBLAMP1.yaml')!.content).toContain('product: acme-web-lamp-wl1');
+      expect(prBody(h)).toContain('New listing of an existing product (chosen by the submitter):** Acme web lamp (`acme-web-lamp-wl1`)');
+      expect(h.calls.find((c) => c.path.endsWith('/pulls') && c.method === 'POST')!.body!.title).toBe('Report: Acme web lamp');
+    });
+
+    it('refuses a product that isn’t there before queueing anything', async () => {
+      const h = await harness();
+      const sent = await h.call('POST', '/api/submit', h.form('B0WEBLAMP1', (d) => { delete d.product; d.existingProduct = 'no-such-lamp'; }));
+      expect(sent.status).toBe(400);
+      expect(sent.body.error.message).toMatch(/isn’t on Unearthed/);
+      expect(h.queued).toEqual([]);
+      // Not a slug at all.
+      expect((await h.call('POST', '/api/submit', h.form('B0WEBLAMP1', (d) => { d.existingProduct = '../x'; }))).status).toBe(400);
+    });
+
+    it('lists possible matches for the maintainer when it creates a new product', async () => {
+      const h = await harness();
+      h.site.products = [existing, { ...existing, slug: 'unrelated-heater', name: 'Oil heater', page: 'https://example.org/unearthed/products/unrelated-heater/', modelCodes: [], brands: [], titles: ['Oil filled radiator'] }, { ...existing, slug: 'evil', page: 'https://evil.example/x' }];
+      const sent = await h.call('POST', '/api/submit', h.form('B0WEBLAMP1', (d) => { (d.product as Record<string, unknown>).modelCodes = ['wl1']; }));
+      expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+      await h.drain();
+      const body = prBody(h);
+      expect(body).toContain('### Possibly the same product');
+      expect(body).toContain('- [Acme web lamp](https://example.org/unearthed/products/acme-web-lamp-wl1/) (`acme-web-lamp-wl1`): same model code WL-1');
+      expect(body).not.toContain('Oil heater');
+      expect(body).not.toContain('evil.example'); // only links to our own site
+      expect(body).toContain('**New product:** Web lamp');
+    });
+
+    it('opens the pull request without hints if the product index can’t be read', async () => {
+      const h = await harness();
+      h.site.products = null as never;
+      await h.call('POST', '/api/submit', h.form());
+      expect(await h.drain()).toEqual([]);
+      expect(prBody(h)).not.toContain('Possibly the same product');
     });
   });
 

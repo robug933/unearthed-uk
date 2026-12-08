@@ -7,6 +7,7 @@
  * the submission until its pull request opens.
  */
 import { guessCategory, guessModelCodes, shortTitle } from '../../scripts/lib/listing-page';
+import { findProductMatches, type ProductCandidate } from '../lib/product-match';
 import { isPending, list as listOf, pullRequestItem, STATE_LABEL, STATE_TONE, submissionItem, type OwnPullRequest, type PublicSubmission } from './submissions';
 
 const SESSION_KEY = 'unearthed-session';
@@ -200,6 +201,7 @@ export function startSubmitForm() {
       field<HTMLInputElement>('sellerNotes')!.value = notes ? `From the seller profile on ${new Date().toISOString().slice(0, 10)}: ${notes}.` : '';
       eans = d.ean ? [d.ean] : [];
       toggleSeller();
+      void updateMatches();
       status(
         lookupStatus,
         d.title
@@ -210,6 +212,60 @@ export function startSubmitForm() {
     }
     return data;
   }
+  // --- Is it a product we already have? ----------------------------------------------------------
+  // The same design is often sold under many listings and brands: suggest matches from the site's
+  // product index, and if one is picked, the new listing is added to it (no product details needed).
+  const matchBox = slot(form, 'matches');
+  const matchList = slot(form, 'match-list');
+  const productFields = slot(form, 'product-fields');
+  let candidates: Promise<ProductCandidate[]> | null = null;
+  const loadCandidates = () =>
+    (candidates ??= fetch(app.dataset.products!)
+      .then((r) => (r.ok ? (r.json() as Promise<{ products?: ProductCandidate[] }>) : { products: [] }))
+      .then((b) => b.products ?? [])
+      .catch(() => []));
+  const chosenProduct = () => form.querySelector<HTMLInputElement>('input[name="existingProduct"]:checked')?.value ?? '';
+  const showProductFields = () => (productFields.hidden = newListing.hidden || !!chosenProduct());
+  form.addEventListener('change', (e) => {
+    if ((e.target as HTMLInputElement).name === 'existingProduct') showProductFields();
+  });
+  async function updateMatches() {
+    if (newListing.hidden) return;
+    const matches = findProductMatches(
+      {
+        titles: [val('title'), val('productName')].filter(Boolean),
+        modelCodes: list(val('modelCodes')),
+        brands: list(val('brands')),
+        eans,
+      },
+      await loadCandidates(),
+    );
+    const keep = chosenProduct();
+    matchList.replaceChildren(
+      ...matches.map((m) => {
+        const label = document.createElement('label');
+        label.className = 'choice';
+        const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'existingProduct', value: m.slug, checked: m.slug === keep });
+        const text = document.createElement('span');
+        const link = Object.assign(document.createElement('a'), { href: m.page, target: '_blank', rel: 'noopener', textContent: m.name });
+        const why = Object.assign(document.createElement('span'), { className: 'block text-sm text-muted', textContent: m.reasons.join('; ') });
+        text.append(link, why);
+        label.append(input, text);
+        return label;
+      }),
+    );
+    if (!matches.some((m) => m.slug === keep)) form.querySelector<HTMLInputElement>('input[name="existingProduct"][value=""]')!.checked = true;
+    matchBox.hidden = !matches.length;
+    showProductFields();
+  }
+  let matchTimer: ReturnType<typeof setTimeout> | undefined;
+  for (const name of ['title', 'productName', 'modelCodes', 'brands']) {
+    field(name)!.addEventListener('input', () => {
+      clearTimeout(matchTimer);
+      matchTimer = setTimeout(() => void updateMatches(), 300);
+    });
+  }
+
   function showYourSubmission(s: PublicSubmission | undefined) {
     const box = slot(form, 'already');
     box.hidden = !s;
@@ -413,8 +469,9 @@ export function startSubmitForm() {
     try {
       const found = await lookup();
       if (!found) return status(submitStatus, 'Check the listing link in section 2.', 'error');
+      const existingProduct = found.existing ? '' : chosenProduct();
       if (!found.existing) {
-        for (const name of ['title', 'productName', 'summary']) {
+        for (const name of existingProduct ? ['title'] : ['title', 'productName', 'summary']) {
           if (!val(name)) {
             field(name)!.focus();
             return status(submitStatus, 'Fill in the listing and product details in section 2.', 'error');
@@ -435,14 +492,18 @@ export function startSubmitForm() {
             ...(soldBy === 'third-party' && val('sellerBusinessAddress') && { sellerBusinessAddress: val('sellerBusinessAddress') }),
             ...(soldBy === 'third-party' && val('sellerNotes') && { sellerNotes: val('sellerNotes') }),
           },
-          product: {
-            name: val('productName'),
-            category: val('category'),
-            summary: val('summary'),
-            modelCodes: list(val('modelCodes')),
-            brands: list(val('brands')),
-            eans,
-          },
+          ...(existingProduct
+            ? { existingProduct }
+            : {
+                product: {
+                  name: val('productName'),
+                  category: val('category'),
+                  summary: val('summary'),
+                  modelCodes: list(val('modelCodes')),
+                  brands: list(val('brands')),
+                  eans,
+                },
+              }),
         }),
         ...(val('purchased') && { purchased: val('purchased') }),
         ...(val('priceGbp') && { priceGbp: Number(val('priceGbp')) }),
@@ -532,6 +593,10 @@ export function startSubmitForm() {
     for (const name of ['submit-status', 'lookup-status', 'already', 'fallback']) slot(form, name).hidden = true;
     form.querySelectorAll<HTMLElement>('[data-hazard] .field').forEach((f) => (f.hidden = true));
     newListing.hidden = true;
+    matchBox.hidden = true;
+    matchList.replaceChildren();
+    form.querySelector<HTMLInputElement>('input[name="existingProduct"][value=""]')!.checked = true;
+    showProductFields();
     urlInput.focus();
     window.scrollTo({ top: form.offsetTop - 16 });
   });
