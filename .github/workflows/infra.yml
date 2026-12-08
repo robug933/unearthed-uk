@@ -1,17 +1,18 @@
 # Cloudflare and GitHub settings as code (infra/, OpenTofu).
 #
 # - Pull requests that touch infra/: format and validate (no credentials).
-# - Merged to main: plan, then apply. Anything that would delete or replace a resource stops the
-#   run; to go ahead, run this workflow by hand with "allow_destroy" ticked.
-# - Mondays: plan only, and fail if what's live no longer matches infra/ (someone changed it by
-#   hand). GitHub emails on a failed run.
-#
-# Needs the `infra` environment (main only) made by the bootstrap in infra/README.md.
+# - Merged to main: plan with read-only credentials (the infra-plan environment). If anything would
+#   change, the apply job waits for a maintainer to approve it in the infra environment (read the
+#   plan in this run's summary first). Then it plans again with the credentials that can change
+#   things, checks that's the same change, and applies it. Anything that would delete or replace a
+#   resource stops at the plan; to go ahead, run this workflow by hand with "allow_destroy" ticked.
+# - Mondays: plan only, read-only, and fail if what's live no longer matches infra/ (someone changed
+#   it by hand). GitHub emails on a failed run.
 #
 # The repository is public, so the logs are too: the plan itself goes to the run summary as
 # resource names only, never the attribute values (IDs, record contents). Run it locally for
-# the detail. And because the submission App may commit to main directly, infra/ only runs if
-# its latest change came through a pull request merged by an admin.
+# the detail. And infra/ only runs if its latest change came through a pull request merged by an
+# admin.
 name: Infrastructure
 
 on:
@@ -63,21 +64,25 @@ jobs:
       - name: Every environment's values fit the variables
         run: for f in envs/*.tfvars; do tofu validate -var-file="$f" >/dev/null || exit 1; echo "$f ok"; done
 
-  apply:
+  plan:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Read-only credentials (docs/credentials.md): this job can look, not change.
     environment:
-      name: infra
+      name: infra-plan
     defaults:
       run:
         working-directory: infra
+    outputs:
+      apply: ${{ steps.result.outputs.apply }}
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
-      # The account ID: the infra environment secret if set (the public logs then show it masked),
-      # else the repository variable.
+      # The account ID: the environment secret if set (the public logs then show it masked), else
+      # the repository variable.
       AWS_ENDPOINT_URL_S3: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
       TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       # Where mail to contact@ is forwarded (infra/cloudflare.tf). A secret, so it never reaches git
@@ -85,11 +90,18 @@ jobs:
       TF_VAR_contact_forward_to: ${{ secrets.CONTACT_FORWARD_TO }}
       TF_IN_AUTOMATION: '1'
     steps:
+      # A token that can only read what infra/ manages. permission-actions-variables isn't in the
+      # action's list of inputs, so GitHub warns about it, but the action passes it on all the same.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
         with:
           client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+          permission-administration: read
+          permission-pages: read
+          permission-actions-variables: read
+          permission-issues: read
+          permission-members: read
       # Before anything runs with the credentials: infra/ (and this workflow) must be as an admin
       # merged it. A commit pushed straight to main, or a pull request merged by a bot (the
       # submission App can do both), stops here. A run by hand must be by an admin too.
@@ -124,6 +136,7 @@ jobs:
           tofu_wrapper: false
       # Only the providers in .terraform.lock.hcl, at the hashes there.
       - run: tofu init -input=false -lockfile=readonly -var-file="envs/$INFRA_ENV.tfvars"
+      # No state lock: the state credentials here can only read. The apply job locks.
       - name: Plan
         id: plan
         env:
@@ -131,7 +144,7 @@ jobs:
           ALLOW_DESTROY: ${{ inputs.allow_destroy }}
         run: |
           set +e
-          tofu plan -input=false -lock-timeout=5m -detailed-exitcode -compact-warnings -no-color \
+          tofu plan -input=false -lock=false -detailed-exitcode -compact-warnings -no-color \
             -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan > plan.log 2>&1
           code=$?
           set -e
@@ -141,6 +154,10 @@ jobs:
             exit 1
           fi
           echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          tofu show -json infra.tfplan > plan.json
+          # What changes, and how: each resource's address and action, no values (so the hash can't
+          # give a secret away). The apply job checks its own plan has the same fingerprint.
+          echo "fingerprint=$(jq -c '[.resource_changes[]? | select(.change.actions != ["no-op"] or .change.importing != null) | {address, actions: .change.actions, importing: (.change.importing != null)}] | sort_by(.address)' plan.json | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
           {
             echo '## Infrastructure plan'
             echo '```'
@@ -148,65 +165,37 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           # Deletions and replacements need someone to ask for them.
-          destroys=$(tofu show -json infra.tfplan | jq -r '[.resource_changes[]? | select(.change.actions | index("delete")) | .address] | join(", ")')
+          destroys=$(jq -r '[.resource_changes[]? | select(.change.actions | index("delete")) | .address] | join(", ")' plan.json)
           if [ -n "$destroys" ] && [ "$ALLOW_DESTROY" != "true" ]; then
             echo "::error::The plan deletes or replaces: $destroys. Run this workflow by hand with allow_destroy if that's intended."
             exit 1
           fi
-      - name: Drift
-        if: github.event_name == 'schedule' && steps.plan.outputs.changes == 'true'
-        run: |
-          echo "::error::What's live doesn't match infra/ (the run summary lists what differs; `npm run infra -- plan` shows how). Change infra/ to match, or run this by hand to put it back."
-          exit 1
-      - name: Apply
-        if: github.event_name != 'schedule' && steps.plan.outputs.changes == 'true'
-        env:
-          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
-        run: |
-          if ! tofu apply -input=false -lock-timeout=5m -no-color infra.tfplan > apply.log 2>&1; then
-            grep -E '^(Error|│ Error)' apply.log || echo "::error::tofu apply failed; run a plan locally to see why."
-            exit 1
-          fi
-          grep -E '^Apply complete' apply.log
-      # Which outside pull requests need a maintainer's approval before their workflows run: no
-      # provider resource, so set here from infra/ (a scheduled run only reports a difference).
-      - name: Outside contributor approval
+      # Settings with no provider resource, set by the apply job from infra/'s outputs: which outside
+      # pull requests need approval before their workflows run, and CodeQL's query suite ("extended"
+      # adds security queries).
+      - name: Repository settings
+        id: settings
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
         run: |
           set -o pipefail
-          want=$(tofu output -var-file="envs/$INFRA_ENV.tfvars" -raw outside_contributor_approval)
-          live=$(gh api "repos/$REPO/actions/permissions/fork-pr-contributor-approval" -q .approval_policy)
-          if [ "$live" = "$want" ]; then echo "Approval needed for: $live"; exit 0; fi
-          if [ "$EVENT" = schedule ]; then
-            echo "::error::Outside contributor approval is '$live', infra/ says '$want'."; exit 1
+          want() { jq -r --arg o "$1" '.planned_values.outputs[$o].value' plan.json; }
+          differ=false
+          approval=$(gh api "repos/$REPO/actions/permissions/fork-pr-contributor-approval" -q .approval_policy)
+          if [ "$approval" != "$(want outside_contributor_approval)" ]; then
+            echo "::warning::Outside contributor approval is '$approval', infra/ says '$(want outside_contributor_approval)'."; differ=true
           fi
-          gh api -X PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" -f approval_policy="$want" >/dev/null
-          echo "Approval needed for: $want (was $live)"
-      # CodeQL default setup's query suite: no provider resource either, so set here from infra/
-      # ("extended" adds security queries). Needs the infra App's Administration permission.
-      - name: CodeQL query suite
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -o pipefail
-          want=$(tofu output -var-file="envs/$INFRA_ENV.tfvars" -raw codeql_query_suite)
-          live=$(gh api "repos/$REPO/code-scanning/default-setup" -q .query_suite)
-          if [ "$live" = "$want" ]; then echo "CodeQL queries: $live"; exit 0; fi
-          if [ "$EVENT" = schedule ]; then
-            echo "::error::CodeQL's query suite is '$live', infra/ says '$want'."; exit 1
+          suite=$(gh api "repos/$REPO/code-scanning/default-setup" -q .query_suite)
+          if [ "$suite" != "$(want codeql_query_suite)" ]; then
+            echo "::warning::CodeQL's query suite is '$suite', infra/ says '$(want codeql_query_suite)'."; differ=true
           fi
-          gh api -X PATCH "repos/$REPO/code-scanning/default-setup" -f state=configured -f query_suite="$want" >/dev/null
-          echo "CodeQL queries: $want (was $live)"
+          echo "differ=$differ" >> "$GITHUB_OUTPUT"
       # The AI Gateway's daily budget is a policy the provider can't manage yet: check it's there.
       - name: AI Gateway budget
         run: |
           set -o pipefail
-          want=$(tofu output -var-file="envs/$INFRA_ENV.tfvars" -json ai_gateway_budget)
+          want=$(jq '.planned_values.outputs.ai_gateway_budget.value' plan.json)
           gateway=$(jq -r .gateway <<<"$want"); budget=$(jq -r .dollars <<<"$want")
           live=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$TF_VAR_cloudflare_account_id/ai-gateway/gateways/$gateway/policies" \
@@ -216,6 +205,115 @@ jobs:
             exit 1
           fi
           echo "Daily budget: \$$live (limit \$$budget)"
+      - name: Anything to apply?
+        id: result
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ steps.plan.outputs.changes }}
+          SETTINGS: ${{ steps.settings.outputs.differ }}
+        run: |
+          apply=false
+          if [ "$CHANGES" = true ] || [ "$SETTINGS" = true ]; then apply=true; fi
+          echo "apply=$apply" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = schedule ] && [ "$apply" = true ]; then
+            echo "::error::What's live doesn't match infra/ (the run summary and warnings list what differs; \`npm run infra -- plan\` shows how). Change infra/ to match, or run this workflow by hand to put it back."
+            exit 1
+          fi
+          if [ "$apply" = true ]; then echo "Changes to apply: approve the apply job once you've read the plan above."; else echo "Nothing to change."; fi
       - name: Remove the plan and logs
         if: always()
-        run: rm -f -- infra.tfplan plan.log apply.log
+        run: rm -f -- infra.tfplan plan.json plan.log
+
+  apply:
+    needs: plan
+    if: needs.plan.outputs.apply == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The credentials that can change things. A maintainer approves each run (infra/: approvers).
+    environment:
+      name: infra
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL_S3: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_contact_forward_to: ${{ secrets.CONTACT_FORWARD_TO }}
+      TF_IN_AUTOMATION: '1'
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - run: tofu init -input=false -lockfile=readonly -var-file="envs/$INFRA_ENV.tfvars"
+      # Plan again, holding the lock, and go ahead only if it's the change that was approved. If
+      # something changed in between, run the workflow again and read the new plan.
+      - name: Plan again
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          APPROVED: ${{ needs.plan.outputs.fingerprint }}
+        run: |
+          set +e
+          tofu plan -input=false -lock-timeout=5m -detailed-exitcode -compact-warnings -no-color \
+            -var-file="envs/$INFRA_ENV.tfvars" -out=infra.tfplan > plan.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" = 1 ]; then
+            grep -E '^(Error|│ Error)' plan.log || echo "::error::tofu plan failed; run it locally to see why."
+            exit 1
+          fi
+          tofu show -json infra.tfplan > plan.json
+          now=$(jq -c '[.resource_changes[]? | select(.change.actions != ["no-op"] or .change.importing != null) | {address, actions: .change.actions, importing: (.change.importing != null)}] | sort_by(.address)' plan.json | sha256sum | cut -c1-64)
+          if [ "$now" != "$APPROVED" ]; then
+            echo "::error::The plan changed after it was approved. Run this workflow again and read the new plan."
+            exit 1
+          fi
+          echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Apply
+        if: steps.plan.outputs.changes == 'true'
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          if ! tofu apply -input=false -lock-timeout=5m -no-color infra.tfplan > apply.log 2>&1; then
+            grep -E '^(Error|│ Error)' apply.log || echo "::error::tofu apply failed; run a plan locally to see why."
+            exit 1
+          fi
+          grep -E '^Apply complete' apply.log
+      - name: Outside contributor approval
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          want=$(tofu output -var-file="envs/$INFRA_ENV.tfvars" -raw outside_contributor_approval)
+          live=$(gh api "repos/$REPO/actions/permissions/fork-pr-contributor-approval" -q .approval_policy)
+          if [ "$live" = "$want" ]; then echo "Approval needed for: $live"; exit 0; fi
+          gh api -X PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" -f approval_policy="$want" >/dev/null
+          echo "Approval needed for: $want (was $live)"
+      # Needs the infra App's Administration permission.
+      - name: CodeQL query suite
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          want=$(tofu output -var-file="envs/$INFRA_ENV.tfvars" -raw codeql_query_suite)
+          live=$(gh api "repos/$REPO/code-scanning/default-setup" -q .query_suite)
+          if [ "$live" = "$want" ]; then echo "CodeQL queries: $live"; exit 0; fi
+          gh api -X PATCH "repos/$REPO/code-scanning/default-setup" -f state=configured -f query_suite="$want" >/dev/null
+          echo "CodeQL queries: $want (was $live)"
+      - name: Remove the plan and logs
+        if: always()
+        run: rm -f -- infra.tfplan plan.json plan.log apply.log

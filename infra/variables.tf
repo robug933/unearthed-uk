@@ -173,6 +173,12 @@ variable "secret_environments" {
   type        = set(string)
 }
 
+variable "approvers" {
+  description = "Environments (from secret_environments) whose jobs wait for an approval, and the teams (from teams) who may give it."
+  type        = map(list(string))
+  default     = {}
+}
+
 # --- The site at Cloudflare ---------------------------------------------------------------------
 
 variable "dns_records" {
