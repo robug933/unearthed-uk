@@ -55,9 +55,10 @@ approvers = {
 
 required_checks = ["Validate data", "Test and build", "Pull request scope", "Dependency review"]
 
-# "Review rules": who must approve what (CODEOWNERS), posted by the App. See worker/README.md
-# before switching it on.
+# "Review rules": who must approve what (CODEOWNERS), posted by the review App
+# (docs/apps/review-app.md), which must be set up before switching it on.
 review_rules_required = true
+review_app            = { id = 0, slug = "SET-ME" } # the review App's ID and slug, once it exists
 
 merge_queue = {
   merge_method                      = "MERGE"

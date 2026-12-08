@@ -96,6 +96,7 @@ Set by hand:
 |---|---|---|
 | The Worker's own bindings (KV, R2, queues, AI, email) | [worker/wrangler.jsonc](../worker/wrangler.jsonc) | no secrets: bindings, not tokens |
 | The AI Gateway | Cloudflare | reached through the `AI` binding. No token; budget in the dashboard ([infra/README.md](../infra/README.md)) |
+| The review App's ID, private key and webhook secret | the Worker only (`REVIEW_APP_ID`, `REVIEW_APP_PRIVATE_KEY`, `REVIEW_WEBHOOK_SECRET`), set with `wrangler secret put` | never in GitHub, so no workflow can reach them; deploys keep them ([review App](apps/review-app.md)) |
 | Your `wrangler login` | `~/.config/.wrangler` in the dev container | your own Cloudflare session, for local commands only |
 | `infra/.env` | your machine, git-ignored | copies of the `infra` secrets (`CLOUDFLARE_API_TOKEN`, `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY`, `CONTACT_FORWARD_TO`), for local plans (`npm run infra -- plan`) |
 
@@ -109,6 +110,7 @@ Rotate even when nothing has leaked, so a copy nobody knows about stops working.
 | R2 state tokens (read and write, read only) | yearly | also take an end date |
 | Submission App private key and client secret | yearly | GitHub App keys never expire: only rotating ends them |
 | Infra App private key | yearly | set the new key in both `infra` and `infra-plan` |
+| Review App private key and webhook secret | yearly | `wrangler secret put` ([review App](apps/review-app.md#looking-after-it)) |
 | `SUBMIT_SESSION_SECRET` | yearly, or after anyone who could read it leaves | signs everyone out once |
 | eBay keys | when eBay asks, or if leaked | read-only, public data |
 

@@ -139,12 +139,12 @@ resource "github_repository_ruleset" "main" {
           integration_id = 15368 # GitHub Actions
         }
       }
-      # Posted by the App, never by a workflow: no pull request can fake it.
+      # Posted by the review App, never by a workflow or the submission App: neither can fake it.
       dynamic "required_check" {
         for_each = var.review_rules_required ? ["Review rules"] : []
         content {
           context        = required_check.value
-          integration_id = var.submission_app.id
+          integration_id = var.review_app != null ? var.review_app.id : var.submission_app.id
         }
       }
     }

@@ -213,6 +213,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           APP_ID: ${{ vars.SUBMIT_APP_ID }}
           APP_CLIENT_ID: ${{ vars.SUBMIT_APP_CLIENT_ID }}
+          APP_SLUG: ${{ vars.SUBMIT_APP_SLUG }}
           GITHUB_CLIENT_SECRET: ${{ secrets.SUBMIT_APP_CLIENT_SECRET }}
           GITHUB_APP_PRIVATE_KEY: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
           SESSION_SECRET: ${{ secrets.SUBMIT_SESSION_SECRET }}
@@ -244,5 +245,6 @@ jobs:
             --var "GITHUB_BASE_BRANCH:$BASE_BRANCH" \
             --var "GITHUB_APP_ID:$APP_ID" \
             --var "GITHUB_CLIENT_ID:$APP_CLIENT_ID" \
+            --var "SUBMIT_APP_SLUG:$APP_SLUG" \
             --var "AI_ENABLED:$AI_ENABLED" \
             --var "EMAIL_ENABLED:$EMAIL_ENABLED"

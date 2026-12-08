@@ -124,7 +124,7 @@ export const SUBMISSION_PERMISSIONS: Record<string, string> = { contents: 'write
  * been granted yet (it fails) doesn't stop the others.
  */
 export async function installationToken(appId: string, privateKeyPem: string, repo: string, permissions = SUBMISSION_PERMISSIONS): Promise<string> {
-  const key = `${repo} ${JSON.stringify(permissions)}`;
+  const key = `${appId} ${repo} ${JSON.stringify(permissions)}`;
   const cached = tokenCache.get(key);
   if (cached && cached.expires > Date.now() + 5 * 60_000) return cached.token;
   const jwt = await appJwt(appId, privateKeyPem);

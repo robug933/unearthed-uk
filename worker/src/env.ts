@@ -76,6 +76,16 @@ export interface Env {
   DATA_PATH?: string;
   GITHUB_APP_ID: string;
   GITHUB_CLIENT_ID: string;
+  /** The submission App's slug: its pull requests are by <slug>[bot] (review-rules.ts). */
+  SUBMIT_APP_SLUG?: string;
+  /**
+   * The review App (docs/apps/review-app.md), which alone posts the "Review rules" check. Set with
+   * `wrangler secret put` and kept nowhere else, unlike the submission App's key.
+   */
+  REVIEW_APP_ID?: string;
+  REVIEW_APP_PRIVATE_KEY?: string;
+  /** The review App's webhook secret: GitHub signs each delivery with it. */
+  REVIEW_WEBHOOK_SECRET?: string;
   /** Secrets */
   GITHUB_CLIENT_SECRET: string;
   GITHUB_APP_PRIVATE_KEY: string;

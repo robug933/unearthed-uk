@@ -14,7 +14,7 @@
  *   GET  /photos/<sha256>.jpg      → a full-size evidence photo (older links; new ones point at PHOTOS_URL, see photos.ts)
  *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
  *   POST /api/events/listing-check → a beacon from "Is it already on Unearthed?": outcome and website, never the link (events.ts)
- *   POST /api/review-rules         → { pr } or { merge_group: { ref, sha } }: post the "Review rules" check (review-rules.ts)
+ *   POST /api/github/webhook       → the review App's webhooks (signed by GitHub): post the "Review rules" check (review-rules.ts)
  *
  * Queue consumer: opens the pull request for each submission, paced to GitHub's limits (see jobs.ts
  * and pacing.ts).
@@ -27,7 +27,7 @@
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
  * opened by the GitHub App, with the user as co-author of its commit so they're credited.
  */
-import { checkOpenPullRequests, reviewRulesRequest, reviewToken } from './review-rules.ts';
+import { checkOpenPullRequests, reviewOptions, reviewToken, webhookRequest } from './review-rules.ts';
 import { lookUpListing } from '../../scripts/lib/marketplaces/index.ts';
 import { randomSuffix } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
@@ -416,7 +416,7 @@ const routes: Record<string, Handler> = {
   'POST /api/watch/confirm': confirmRequest,
   'POST /api/watch/stop': stopRequest,
   'POST /api/email/stop-submission': stopSubmissionRequest,
-  'POST /api/review-rules': reviewRulesRequest,
+  'POST /api/github/webhook': webhookRequest,
 };
 
 /** From the alerts page (JSON), or a mail client's one-click unsubscribe (query string). */
@@ -518,10 +518,10 @@ export default {
     const moved = await movePhotosToPublicBucket(env).catch((e: unknown) => ({ error: String(e) }));
     if ('error' in moved) console.error('moving photos to the public bucket failed:', moved.error);
     else if (moved.moved || moved.skipped.length) console.log(`photos moved to the public bucket: ${moved.moved}${moved.skipped.length ? `; left (not a photo, or doesn't match its hash): ${moved.skipped.join(', ')}` : ''}`);
-    // Backstop for the "Review rules" check, in case a workflow's request didn't arrive. Fails
-    // quietly until the App has been granted the permissions it needs (worker/README.md).
+    // Backstop for the "Review rules" check, in case a webhook didn't arrive. Fails quietly until
+    // the review App is set up (docs/apps/review-app.md).
     const reviewed = await reviewToken(env)
-      .then((t) => checkOpenPullRequests(t, env.GITHUB_REPO))
+      .then((t) => checkOpenPullRequests(t, env.GITHUB_REPO, reviewOptions(env)))
       .catch((e: unknown) => ({ error: String(e) }));
     if (typeof reviewed === 'object') console.warn('review rules backstop failed:', reviewed.error);
     // Optional: embeddings for "similar description" matches. Never in the way of anything else.

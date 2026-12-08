@@ -2,10 +2,10 @@
 #
 # Web submissions already arrive this way. Photos added with `npm run new:report` or a hand-made
 # pull request arrive full size; this replaces each with a preview, records its sha256 in the
-# report.md (scripts/sync-photos.ts) and opens a pull request with the change, which merges itself
-# through the merge queue once CI passes. It's opened with the submission App's token so CI runs on
-# it; the App never commits to the default branch itself, and the scope check keeps its pull
-# requests to data.
+# report.md (scripts/sync-photos.ts) and opens a pull request with the change, which merges through
+# the merge queue once a code owner approves it and CI passes. It's opened with the submission App's
+# token so CI runs on it; the App never commits to the default branch itself, and the scope check
+# keeps its pull requests to data.
 #
 # Needs the photo-storage environment: CLOUDFLARE_R2_TOKEN (Account → Workers R2 Storage: Edit, and
 # nothing else) and SUBMIT_APP_PRIVATE_KEY; repository variable CLOUDFLARE_ACCOUNT_ID; the App
@@ -66,7 +66,7 @@ jobs:
           npx tsx scripts/commit-changes.ts "$BRANCH" "$(printf 'Move full-size photos to R2, keep previews in git\n\nDone by .github/workflows/photos.yml (scripts/sync-photos.ts).')"
           url=$(gh pr create --base "${GITHUB_REF_NAME}" --head "$BRANCH" \
             --title "Move full-size photos to R2, keep previews in git" \
-            --body "Done by .github/workflows/photos.yml (scripts/sync-photos.ts). Merges itself once CI passes.")
+            --body "Done by .github/workflows/photos.yml (scripts/sync-photos.ts). Merges once a code owner approves it and CI passes.")
           echo "Opened $url"
-          # Into the merge queue once CI passes; if auto-merge can't be switched on, a maintainer merges it.
+          # Into the merge queue once approved and CI passes; if auto-merge can't be switched on, a maintainer merges it.
           gh pr merge --auto "$url" || gh pr merge --auto --merge "$url" || echo "::warning::Couldn't switch on auto-merge for $url; merge it by hand."

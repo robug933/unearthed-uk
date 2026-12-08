@@ -1,29 +1,46 @@
 /**
- * The "Review rules" check: who has to approve a pull request before it can merge, posted by the
- * App so that no workflow can fake it (the ruleset on main pins the check to the App).
+ * The "Review rules" check: who has to approve a pull request before it can merge. Posted by the
+ * review App (docs/apps/review-app.md), whose key is only in this Worker, and the ruleset on main
+ * pins the check to that App, so neither a workflow nor the submission App can fake it.
  *
- * - Opened by a maintainer: passes. Only maintainers, the App and tool bots can push to branches in
- *   the repository (the "Maintainer branches" ruleset in infra/), so nobody else can add to it.
- * - The App's own listing checks and photo moves (checks/, photos/): pass. "Pull request scope"
- *   keeps them to data, and only the App can create those branches.
- * - Anything else, including website submissions: every changed file needs an approval of the
- *   latest commit from one of its code owners (.github/CODEOWNERS on the base branch, never the
- *   pull request's own copy), or from a maintainer. Files with no code owner need a maintainer.
- *   A change request from someone whose approval would count holds it back.
+ * - Opened by a maintainer, from a branch in this repository: passes. Only maintainers, the
+ *   submission App and tool bots can push to branches here (the "who pushes" ruleset in infra/).
+ * - The submission App's daily listing checks (checks/): pass if every file is an existing
+ *   listing's YAML, changed in place. Anything else the App opens needs an approval like any other.
+ * - Anything else, including website submissions and photo moves: every changed file needs an
+ *   approval of the latest commit from one of its code owners (.github/CODEOWNERS on the base
+ *   branch, never the pull request's own copy), or from a maintainer. Files with no code owner need
+ *   a maintainer. A change request from someone whose approval would count holds it back.
  *
- * Triggered by .github/workflows/review-rules.yml (pull request, review and merge queue events),
- * with the hourly cron as a backstop. Anyone may ask for a pull request to be checked again: the
- * answer comes from GitHub, not from the request.
+ * Triggered by the review App's webhooks (pull requests, reviews and merge queue groups, each
+ * signed by GitHub), with the hourly cron as a backstop for pull requests. The files are read
+ * from GitHub's comparison of the exact commits, so the answer is about the commit it's posted on.
  */
 import type { Env } from './env.ts';
 import { gh, installationToken } from './github.ts';
 
 export const CHECK_NAME = 'Review rules';
 export const MAINTAINERS_TEAM = 'maintainers';
-/** The App's own branches that merge themselves (worker/src/checks.ts, .github/workflows/photos.yml). */
-export const SELF_MERGING_PREFIXES = ['checks/', 'photos/'];
-/** Separate from the submission token, so the queue still works if these aren't granted yet. */
+/** The submission App's branches that merge themselves: the daily listing checks (worker/src/checks.ts). */
+export const SELF_MERGING_PREFIX = 'checks/';
+/** What the review App's token may do. */
 export const REVIEW_PERMISSIONS: Record<string, string> = { checks: 'write', pull_requests: 'read', contents: 'read', members: 'read' };
+/** GitHub's comparison lists at most this many files; a pull request with more can't be checked. */
+export const MAX_FILES = 300;
+
+/** Settings from the Worker's environment (`reviewOptions`). */
+export interface ReviewOptions {
+  /** The review App's ID: only its own earlier check runs are compared with (to skip reposting). */
+  appId?: string;
+  /** The submission App's user, "<slug>[bot]". */
+  appBot?: string;
+  /** Where data/ lives in the repository. */
+  dataPath?: string;
+  /** The branch pull requests merge into. */
+  baseBranch?: string;
+}
+
+export const DEFAULT_APP_BOT = 'unearthed-report[bot]';
 
 // --- CODEOWNERS ---------------------------------------------------------------------------------
 
@@ -86,7 +103,15 @@ export interface PullRequestFacts {
   sameRepo: boolean;
   /** Changed files, including the old path of anything renamed. */
   files: string[];
+  /** Each changed file with how it changed (added, modified, removed, renamed, ...). */
+  changes: FileChange[];
   reviews: Review[];
+}
+
+export interface FileChange {
+  filename: string;
+  status: string;
+  previous_filename?: string;
 }
 
 export interface Decision {
@@ -98,13 +123,23 @@ export interface Decision {
 /** Whether `login` is in `team`; asked once per pair. */
 export type TeamCheck = (team: string, login: string) => Promise<boolean>;
 
-export async function decide(pr: PullRequestFacts, rules: OwnerRule[], inTeam: TeamCheck): Promise<Decision> {
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A listing check changes existing listings' YAML in place, and nothing else. */
+export function onlyListingUpdates(changes: FileChange[], dataPath = 'data'): boolean {
+  const listing = new RegExp(`^${escapeRegex(dataPath.replace(/\/+$/, ''))}/listings/[^/]+/[^/]+\\.yaml$`);
+  return changes.length > 0 && changes.every((c) => c.status === 'modified' && listing.test(c.filename));
+}
+
+export async function decide(pr: PullRequestFacts, rules: OwnerRule[], inTeam: TeamCheck, opts: ReviewOptions = {}): Promise<Decision> {
   const author = pr.author.toLowerCase();
-  if (await inTeam(MAINTAINERS_TEAM, author)) {
+  if (pr.sameRepo && (await inTeam(MAINTAINERS_TEAM, author))) {
     return { ok: true, title: 'Opened by a maintainer', summary: `@${pr.author} is a maintainer, so no other approval is needed.` };
   }
-  if (pr.authorIsBot && pr.sameRepo && SELF_MERGING_PREFIXES.some((p) => pr.headRef.startsWith(p))) {
-    return { ok: true, title: 'Automatic change by the App', summary: 'Listing checks and photo moves merge themselves; *Pull request scope* keeps them to data.' };
+  const appBot = (opts.appBot || DEFAULT_APP_BOT).toLowerCase();
+  const appListingCheck = pr.authorIsBot && author === appBot && pr.sameRepo && pr.headRef.startsWith(SELF_MERGING_PREFIX);
+  if (appListingCheck && onlyListingUpdates(pr.changes, opts.dataPath)) {
+    return { ok: true, title: 'Listing checks by the App', summary: 'Every file is an existing listing, changed in place, so the daily listing checks merge themselves.' };
   }
 
   // Each reviewer's latest approval or change request counts; comments don't change it.
@@ -159,6 +194,7 @@ export async function decide(pr: PullRequestFacts, rules: OwnerRule[], inTeam: T
     ok = false;
     lines.push('- No changed files.');
   }
+  if (appListingCheck) lines.unshift('- ⚠️ Not only existing listings changed in place, so this needs approving like any other pull request.');
   const title = ok ? 'Approved by the code owners' : held.length ? 'Changes requested' : 'Waiting for approval';
   return { ok, title, summary: `${lines.join('\n')}\n\nOnly approvals of the latest commit count. Code owners are in \`.github/CODEOWNERS\` on the base branch.` };
 }
@@ -170,7 +206,7 @@ interface ApiPull {
   state: string;
   user: { login: string; type: string };
   head: { ref: string; sha: string; repo: { full_name: string } | null };
-  base: { ref: string };
+  base: { ref: string; sha: string };
 }
 
 async function pages<T>(token: string, path: string, max: number): Promise<T[]> {
@@ -203,116 +239,177 @@ export function teamChecker(token: string, org: string): TeamCheck {
 }
 
 /** Check one pull request against the rules and post the result on its latest commit. */
-export async function checkPullRequest(token: string, repo: string, number: number): Promise<Decision & { sha: string; posted: boolean }> {
+export async function checkPullRequest(token: string, repo: string, number: number, opts: ReviewOptions = {}): Promise<Decision & { sha: string; posted: boolean }> {
   const org = repo.split('/')[0]!;
   const pr = await gh<ApiPull>(token, 'GET', `/repos/${repo}/pulls/${number}`);
   if (pr.state !== 'open') return { ok: false, title: 'Not open', summary: 'Only open pull requests are checked.', sha: pr.head.sha, posted: false };
-  const files = await pages<{ filename: string; previous_filename?: string }>(token, `/repos/${repo}/pulls/${number}/files`, 30);
+  // The files between these exact commits, so they can't be another push's (a fork's head is in
+  // this repository's network too).
+  const compared = await gh<{ files?: FileChange[] }>(token, 'GET', `/repos/${repo}/compare/${pr.base.sha}...${pr.head.sha}`);
+  const changes = compared.files ?? [];
   const reviews = await pages<{ user: { login: string } | null; state: string; commit_id: string }>(token, `/repos/${repo}/pulls/${number}/reviews`, 10);
   const codeowners = await gh<{ content: string }>(token, 'GET', `/repos/${repo}/contents/.github/CODEOWNERS?ref=${encodeURIComponent(pr.base.ref)}`).then(
     (c) => new TextDecoder().decode(Uint8Array.from(atob(c.content.replace(/\s/g, '')), (ch) => ch.charCodeAt(0))),
     () => '',
   );
-  const decision = await decide(
-    {
-      author: pr.user.login,
-      authorIsBot: pr.user.type === 'Bot',
-      headRef: pr.head.ref,
-      headSha: pr.head.sha,
-      sameRepo: pr.head.repo?.full_name === repo,
-      files: files.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename])),
-      reviews: reviews.flatMap((r) => (r.user ? [{ login: r.user.login, state: r.state, commitId: r.commit_id }] : [])),
-    },
-    parseCodeowners(codeowners, org),
-    teamChecker(token, org),
-  );
-  await postCheck(token, repo, pr.head.sha, decision);
-  return { ...decision, sha: pr.head.sha, posted: true };
+  const decision: Decision =
+    changes.length >= MAX_FILES
+      ? { ok: false, title: 'Too many files', summary: `GitHub lists at most ${MAX_FILES} changed files, so this can't be checked. Split it into smaller pull requests.` }
+      : await decide(
+          {
+            author: pr.user.login,
+            authorIsBot: pr.user.type === 'Bot',
+            headRef: pr.head.ref,
+            headSha: pr.head.sha,
+            sameRepo: pr.head.repo?.full_name === repo,
+            files: changes.flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename])),
+            changes,
+            reviews: reviews.flatMap((r) => (r.user ? [{ login: r.user.login, state: r.state, commitId: r.commit_id }] : [])),
+          },
+          parseCodeowners(codeowners, org),
+          teamChecker(token, org),
+          opts,
+        );
+  const posted = await postCheck(token, repo, pr.head.sha, decision, opts);
+  return { ...decision, sha: pr.head.sha, posted };
+}
+
+interface ApiCheckRun {
+  status: string;
+  conclusion: string | null;
+  output?: { title?: string | null; summary?: string | null };
 }
 
 /**
  * Waiting for an approval shows as in progress, not failed: nothing is wrong with the pull
- * request yet. A change request fails.
+ * request yet. A change request fails. Nothing is posted if the commit's latest check from this
+ * App already says the same (each post counts towards GitHub's limit on writes).
  */
-async function postCheck(token: string, repo: string, sha: string, d: Decision): Promise<void> {
-  const waiting = !d.ok && d.title === 'Waiting for approval';
-  await gh(token, 'POST', `/repos/${repo}/check-runs`, {
-    name: CHECK_NAME,
-    head_sha: sha,
-    ...(waiting ? { status: 'in_progress' } : { status: 'completed', conclusion: d.ok ? 'success' : 'failure' }),
-    output: { title: d.title, summary: d.summary },
-  });
+async function postCheck(token: string, repo: string, sha: string, d: Decision, opts: ReviewOptions, waitingAllowed = true): Promise<boolean> {
+  const waiting = waitingAllowed && !d.ok && d.title === 'Waiting for approval';
+  const result = waiting ? { status: 'in_progress' } : { status: 'completed', conclusion: d.ok ? 'success' : 'failure' };
+  if (opts.appId) {
+    const latest = await gh<{ check_runs: ApiCheckRun[] }>(
+      token,
+      'GET',
+      `/repos/${repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(CHECK_NAME)}&filter=latest&app_id=${encodeURIComponent(opts.appId)}`,
+    ).catch(() => null);
+    const r = latest?.check_runs[0];
+    if (r && r.status === result.status && (r.conclusion ?? undefined) === result.conclusion && r.output?.title === d.title && r.output?.summary === d.summary) return false;
+  }
+  await gh(token, 'POST', `/repos/${repo}/check-runs`, { name: CHECK_NAME, head_sha: sha, ...result, output: { title: d.title, summary: d.summary } });
+  return true;
 }
 
-const QUEUE_REF = /^(?:refs\/heads\/)?(gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{40})$/;
+const QUEUE_REF = /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-[0-9a-f]{40}$/;
+
+export interface MergeGroup {
+  head_sha: string;
+  head_ref: string;
+  base_ref: string;
+}
 
 /**
- * A merge queue group: passes if the pull request it was made for still passes. Earlier pull
- * requests in the same group were checked in their own groups. The group's ref must exist and
- * point at `sha`, so this can't be pointed at any other commit.
+ * A merge queue group, from a `merge_group` webhook (signed by GitHub, so its commit and branch are
+ * GitHub's own): passes if the pull request it was made for still passes. Earlier pull requests
+ * in the same group were checked in their own groups.
  */
-export async function checkMergeGroup(token: string, repo: string, ref: string, sha: string): Promise<Decision | null> {
-  const m = ref.match(QUEUE_REF);
-  if (!m || !/^[0-9a-f]{40}$/.test(sha)) return null;
-  const head = await gh<{ object: { sha: string } }>(token, 'GET', `/repos/${repo}/git/ref/heads/${m[1]!.split('/').map(encodeURIComponent).join('/')}`).catch(() => null);
-  if (head?.object.sha !== sha) return null;
-  const pr = await checkPullRequest(token, repo, Number(m[2]));
-  const d: Decision = { ok: pr.ok, title: pr.ok ? `#${m[2]} passes the review rules` : `#${m[2]} doesn't pass the review rules`, summary: pr.summary };
-  await gh(token, 'POST', `/repos/${repo}/check-runs`, { name: CHECK_NAME, head_sha: sha, status: 'completed', conclusion: d.ok ? 'success' : 'failure', output: { title: d.title, summary: d.summary } });
+export async function checkMergeGroup(token: string, repo: string, group: MergeGroup, opts: ReviewOptions = {}): Promise<Decision | null> {
+  const m = group.head_ref.match(QUEUE_REF);
+  const base = `refs/heads/${opts.baseBranch || 'main'}`;
+  if (!m || group.base_ref !== base || !/^[0-9a-f]{40}$/.test(group.head_sha)) return null;
+  const pr = await checkPullRequest(token, repo, Number(m[1]), opts);
+  const d: Decision = { ok: pr.ok, title: pr.ok ? `#${m[1]} passes the review rules` : `#${m[1]} doesn't pass the review rules`, summary: pr.summary };
+  await postCheck(token, repo, group.head_sha, d, opts, false);
   return d;
 }
 
-/**
- * Hourly backstop, in case a workflow's request didn't arrive: every open pull request, and every
- * merge queue group waiting for this check.
- */
-export async function checkOpenPullRequests(token: string, repo: string): Promise<number> {
+/** Hourly backstop, in case a webhook didn't arrive: every open pull request. */
+export async function checkOpenPullRequests(token: string, repo: string, opts: ReviewOptions = {}): Promise<number> {
   const open = await pages<{ number: number }>(token, `/repos/${repo}/pulls?state=open`, 3);
-  for (const p of open) await checkPullRequest(token, repo, p.number);
-  const groups = await gh<{ ref: string; object: { sha: string } }[]>(token, 'GET', `/repos/${repo}/git/matching-refs/heads/gh-readonly-queue/`);
-  for (const g of groups) {
-    const done = await gh<{ total_count: number }>(token, 'GET', `/repos/${repo}/commits/${g.object.sha}/check-runs?check_name=${encodeURIComponent(CHECK_NAME)}`);
-    if (!done.total_count) await checkMergeGroup(token, repo, g.ref, g.object.sha);
-  }
-  return open.length + groups.length;
+  for (const p of open) await checkPullRequest(token, repo, p.number, opts);
+  return open.length;
 }
 
-export const reviewToken = (env: Env) => installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_REPO, REVIEW_PERMISSIONS);
+export const reviewOptions = (env: Env): ReviewOptions => ({
+  appId: env.REVIEW_APP_ID,
+  appBot: `${env.SUBMIT_APP_SLUG || 'unearthed-report'}[bot]`,
+  dataPath: env.DATA_PATH || 'data',
+  baseBranch: env.GITHUB_BASE_BRANCH || 'main',
+});
 
-/** Requests per hour, across everyone; each costs about six GitHub API calls. */
-export const REVIEW_CHECKS_PER_HOUR = 600;
-/** Seconds between checks of the same pull request; sooner gets a 429 (the workflow retries). */
-export const REVIEW_CHECK_GAP = 10;
+export function reviewToken(env: Env): Promise<string> {
+  if (!env.REVIEW_APP_ID || !env.REVIEW_APP_PRIVATE_KEY) return Promise.reject(new Error('the review App is not set up (REVIEW_APP_ID, REVIEW_APP_PRIVATE_KEY; docs/apps/review-app.md)'));
+  return installationToken(env.REVIEW_APP_ID, env.REVIEW_APP_PRIVATE_KEY, env.GITHUB_REPO, REVIEW_PERMISSIONS);
+}
+
+// --- The review App's webhook ---------------------------------------------------------------------
+
+/** GitHub's payloads for these events are well under this. */
+const MAX_WEBHOOK_BYTES = 5_000_000;
+const PR_ACTIONS = new Set(['opened', 'reopened', 'synchronize', 'ready_for_review']);
+const REVIEW_ACTIONS = new Set(['submitted', 'edited', 'dismissed']);
+
+const hexBytes = (hex: string) => Uint8Array.from(hex.match(/../g)!, (b) => parseInt(b, 16));
+
+/** X-Hub-Signature-256: HMAC-SHA256 of the exact body with the webhook secret (compared in constant time by WebCrypto). */
+export async function validSignature(secret: string, body: Uint8Array<ArrayBuffer>, header: string | null): Promise<boolean> {
+  const m = /^sha256=([0-9a-f]{64})$/.exec(header ?? '');
+  if (!m || !secret) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+  return crypto.subtle.verify('HMAC', key, hexBytes(m[1]!), body);
+}
+
+interface WebhookPayload {
+  action?: string;
+  repository?: { full_name?: string };
+  pull_request?: { number?: number };
+  changes?: { base?: unknown };
+  merge_group?: Partial<MergeGroup>;
+}
 
 /**
- * POST /api/review-rules {"pr": 12} or {"merge_group": {"ref": "...", "sha": "..."}}. No sign-in:
- * the result depends only on GitHub's state, so the worst a stranger can do is spend API calls,
- * which the limits above bound.
+ * POST /api/github/webhook: the review App's events. Only GitHub knows the secret, so nothing
+ * else can ask for a check (or spend the App's API calls). A failure answers 503, and GitHub shows
+ * it under the App's recent deliveries, where it can be sent again.
  */
-export async function reviewRulesRequest(req: Request, env: Env): Promise<Response> {
-  const b = (await req.json().catch(() => null)) as { pr?: unknown; merge_group?: { ref?: unknown; sha?: unknown } } | null;
-  const pr = typeof b?.pr === 'number' && Number.isInteger(b.pr) && b.pr > 0 ? b.pr : null;
-  const group = typeof b?.merge_group?.ref === 'string' && typeof b.merge_group.sha === 'string' ? { ref: b.merge_group.ref, sha: b.merge_group.sha } : null;
-  if (!pr && !group) return Response.json({ error: 'invalid' }, { status: 400 });
-  const key = pr ? `review-rules:pr:${pr}` : `review-rules:group:${group!.sha}`;
-  const hour = `review-rules:hour:${new Date().toISOString().slice(0, 13)}`;
-  const busy = () => Response.json({ error: 'busy' }, { status: 429, headers: { 'Retry-After': String(REVIEW_CHECK_GAP) } });
-  if (env.RATE_LIMIT) {
-    const [last, used] = await Promise.all([env.RATE_LIMIT.get(key), env.RATE_LIMIT.get(hour)]);
-    if (last && Date.now() - Number(last) < REVIEW_CHECK_GAP * 1000) return busy();
-    if (Number(used ?? 0) >= REVIEW_CHECKS_PER_HOUR) return busy();
-    await Promise.all([env.RATE_LIMIT.put(key, String(Date.now()), { expirationTtl: 60 }), env.RATE_LIMIT.put(hour, String(Number(used ?? 0) + 1), { expirationTtl: 7200 })]);
+export async function webhookRequest(req: Request, env: Env): Promise<Response> {
+  if (!env.REVIEW_WEBHOOK_SECRET) return Response.json({ error: 'unavailable' }, { status: 503 });
+  if (Number(req.headers.get('Content-Length') ?? 0) > MAX_WEBHOOK_BYTES) return Response.json({ error: 'too-large' }, { status: 413 });
+  const body = new Uint8Array(await req.arrayBuffer());
+  if (body.length > MAX_WEBHOOK_BYTES) return Response.json({ error: 'too-large' }, { status: 413 });
+  if (!(await validSignature(env.REVIEW_WEBHOOK_SECRET, body, req.headers.get('X-Hub-Signature-256')))) {
+    return Response.json({ error: 'bad-signature' }, { status: 401 });
   }
+  const event = req.headers.get('X-GitHub-Event') ?? '';
+  let p: WebhookPayload;
   try {
-    const token = await reviewToken(env);
-    if (pr) {
-      const d = await checkPullRequest(token, env.GITHUB_REPO, pr);
-      return Response.json({ ok: d.ok, title: d.title });
+    p = JSON.parse(new TextDecoder().decode(body)) as WebhookPayload;
+  } catch {
+    return Response.json({ error: 'invalid' }, { status: 400 });
+  }
+  if (event === 'ping') return Response.json({ ok: true });
+  const ignored = () => Response.json({ ignored: true }, { status: 202 });
+  if (p.repository?.full_name?.toLowerCase() !== env.GITHUB_REPO.toLowerCase()) return ignored();
+
+  const opts = reviewOptions(env);
+  try {
+    if (event === 'pull_request' || event === 'pull_request_review') {
+      const relevant = event === 'pull_request' ? PR_ACTIONS.has(p.action ?? '') || (p.action === 'edited' && p.changes?.base !== undefined) : REVIEW_ACTIONS.has(p.action ?? '');
+      const number = p.pull_request?.number;
+      if (!relevant || typeof number !== 'number') return ignored();
+      const d = await checkPullRequest(await reviewToken(env), env.GITHUB_REPO, number, opts);
+      return Response.json({ ok: d.ok, title: d.title, posted: d.posted });
     }
-    const d = await checkMergeGroup(token, env.GITHUB_REPO, group!.ref, group!.sha);
-    return d ? Response.json({ ok: d.ok, title: d.title }) : Response.json({ error: 'not a merge queue group' }, { status: 400 });
+    if (event === 'merge_group' && p.action === 'checks_requested') {
+      const g = p.merge_group;
+      if (typeof g?.head_sha !== 'string' || typeof g.head_ref !== 'string' || typeof g.base_ref !== 'string') return Response.json({ error: 'invalid' }, { status: 400 });
+      const d = await checkMergeGroup(await reviewToken(env), env.GITHUB_REPO, { head_sha: g.head_sha, head_ref: g.head_ref, base_ref: g.base_ref }, opts);
+      return d ? Response.json({ ok: d.ok, title: d.title }) : ignored();
+    }
+    return ignored();
   } catch (e) {
-    console.error('review rules failed:', String(e));
+    console.error(`review rules (${event}) failed:`, String(e));
     return Response.json({ error: 'unavailable' }, { status: 503 });
   }
 }

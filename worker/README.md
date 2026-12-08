@@ -219,20 +219,19 @@ The steps stay here as a record of what each setting is for. Change those settin
 2. **GitHub App** (organisation settings → Developer settings → GitHub Apps):
    - Callback URL: `https://api.unearthed.org.uk/auth/callback`
    - Request user authorization during installation: off. Webhook: inactive.
-   - Repository permissions: Contents, Pull requests, Issues: **read and write**; Checks: **read
-     and write** (for the "Review rules" check). Organisation permissions: Members: **read** (to
-     tell which team a reviewer is in). Nothing else.
+   - Repository permissions: Contents, Pull requests, Issues: **read and write**. Nothing else
+     (never Workflows; the "Review rules" check is a separate App's, below).
    - Installed on this repository only. Note the App ID and Client ID; generate a client secret
      and a private key.
    - Adding a permission to an App that's already installed: save it, then accept it on the
-     installation (organisation settings → GitHub Apps → the App → Review request). Until then the
-     review check can't post, and nothing else is affected.
+     installation (organisation settings → GitHub Apps → the App → Review request).
 
-   **Turning on the "Review rules" check** (worker/src/review-rules.ts): once the App has Checks and
-   Members, and pull requests show a "Review rules" check posted by the App (open a test pull
-   request if none are open), set `review_rules_required = true` in
-   [`infra/envs/production.tfvars`](../infra/envs/production.tfvars). In that order: a required
-   check that never arrives stops everything merging.
+   **The "Review rules" check** (worker/src/review-rules.ts) is posted by a second App, the
+   [review App](../docs/apps/review-app.md), from its webhooks; its key is set on the Worker by hand
+   and kept nowhere else. Set it up as that page says. Only once pull requests show a "Review
+   rules" check from it, set `review_rules_required = true` in
+   [`infra/envs/production.tfvars`](../infra/envs/production.tfvars): a required check that never
+   arrives stops everything merging.
 
 3. **Repository settings** → Secrets and variables → Actions, and Environments:
 
