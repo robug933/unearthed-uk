@@ -1,5 +1,6 @@
 /** GitHub REST calls: the App's installation token, and the git data API to open a pull request. */
 import { base64ToBytes, base64url, bytesToBase64, utf8 } from './base64.ts';
+import { appName, errorText, log } from './log.ts';
 
 const API = 'https://api.github.com';
 const UA = 'unearthed-submit';
@@ -67,9 +68,17 @@ export async function gh<T>(token: string, method: string, path: string, body?: 
     },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
+  const remaining = Number(res.headers.get('x-ratelimit-remaining') ?? NaN);
+  const limit = Number(res.headers.get('x-ratelimit-limit') ?? NaN);
+  // Each hour's budget once, as it runs low (a tenth left), and every time GitHub refuses a call.
+  if (remaining < limit / 10 && remaining % 50 === 0) {
+    log('github.rate-limit-low', { remaining, limit, resource: res.headers.get('x-ratelimit-resource') ?? undefined }, 'warn');
+  }
   if (!res.ok) {
     const text = await res.text();
-    throw new GitHubError(res.status, `GitHub ${method} ${path}: ${res.status} ${text}`, rateLimitWait(res.status, res.headers, text));
+    const retryAfter = rateLimitWait(res.status, res.headers, text);
+    if (retryAfter !== undefined) log('github.rate-limited', { method, path: path.split('?')[0], status: res.status, retryAfter }, 'warn');
+    throw new GitHubError(res.status, `GitHub ${method} ${path}: ${res.status} ${text}`, retryAfter);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -134,6 +143,7 @@ export async function installationToken(appId: string, privateKeyPem: string, re
     permissions,
   });
   tokenCache.set(key, { token: tok.token, expires: Date.parse(tok.expires_at) || Date.now() + 30 * 60_000 });
+  log('github.token', { app: appName(appId), appId, permissions: Object.entries(permissions).map(([k, v]) => `${k}:${v}`) });
   return tok.token;
 }
 
@@ -312,7 +322,7 @@ export async function proposeChanges(
     body: message.split('\n').slice(2).join('\n'),
   });
   if (p.labels?.length) await gh(token, 'POST', `${r}/issues/${made.number}/labels`, { labels: p.labels }).catch(() => undefined);
-  await enableAutoMerge(token, made.node_id).catch((e) => console.warn(`couldn't switch on auto-merge for #${made.number}; it waits for a maintainer:`, e));
+  await enableAutoMerge(token, made.node_id).catch((e) => log('github.auto-merge-failed', { pr: made.number, error: errorText(e) }, 'warn'));
   return { pr: { url: made.html_url, number: made.number, sha }, skipped };
 }
 

@@ -7,6 +7,7 @@
  *
  * Addresses live only in KV (see notify.ts and watch.ts): never in git, pull requests or logs.
  */
+import { log } from './log.ts';
 import type { Env, KVLike } from './env.ts';
 
 export interface EmailBinding {
@@ -27,6 +28,8 @@ export interface OutgoingEmail {
   text: string;
   /** One-click unsubscribe (RFC 8058): a URL that takes a POST. Also added to the footer by the caller. */
   unsubscribe?: string;
+  /** What kind of email, for the logs (never the address). */
+  kind?: string;
 }
 
 const SEND_TIMEOUT_MS = 10_000;
@@ -58,7 +61,7 @@ export async function sendEmail(env: Env, mail: OutgoingEmail, now = new Date())
   if (!emailEnabled(env)) return false;
   try {
     if (!(await underDailyCap(env.RATE_LIMIT, Number(env.EMAIL_DAILY_LIMIT || 500), now))) {
-      console.warn('email: daily cap reached, not sent');
+      log('email.cap-reached', { kind: mail.kind }, 'warn');
       return false;
     }
     const message = {
@@ -79,10 +82,11 @@ export async function sendEmail(env: Env, mail: OutgoingEmail, now = new Date())
       const { headers: _dropped, ...plain } = message;
       await withTimeout(env.EMAIL!.send(plain), SEND_TIMEOUT_MS);
     }
+    log('email.sent', { kind: mail.kind });
     return true;
   } catch (e) {
     // The code only: never the address.
-    console.warn(`email not sent: ${(e as { code?: string }).code ?? (e as Error).message ?? 'error'}`);
+    log('email.not-sent', { kind: mail.kind, error: (e as { code?: string }).code ?? (e as Error).message ?? 'error' }, 'warn');
     return false;
   }
 }

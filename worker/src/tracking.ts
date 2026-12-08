@@ -11,6 +11,7 @@
  * Records are copied into each key's metadata so lists need no extra reads. KV lists can lag by up
  * to a minute, which is fine for these pages.
  */
+import { errorText, log } from './log.ts';
 import type { Env, KVLike } from './env.ts';
 import { gh } from './github.ts';
 import { notifySubmitter } from './notify.ts';
@@ -195,6 +196,7 @@ export async function refreshPullRequest(
     const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
     await saveRecord(env.TRACKING, next);
     if (state !== rec.state) {
+      log('submission.state', { id: rec.id, pr: rec.pr.number, from: rec.state, to: state });
       await afterFinished(env.TRACKING, next, now);
       await notifySubmitter(env, next);
     }
@@ -203,7 +205,8 @@ export async function refreshPullRequest(
       await gh(await token(), 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`).catch(() => undefined);
     }
     return next;
-  } catch {
+  } catch (e) {
+    log('submission.refresh-failed', { app: 'submission', id: rec.id, pr: rec.pr.number, error: errorText(e) }, 'warn');
     return rec; // GitHub unavailable: show what we last knew
   }
 }

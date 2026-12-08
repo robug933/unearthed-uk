@@ -6,6 +6,7 @@
  * and in a public pull request) and only until the submission is finished. Each email can stop
  * the rest: a link to the site's alerts page, and a one-click unsubscribe header.
  */
+import { errorText, log } from './log.ts';
 import { apiOrigin, type Env } from './env.ts';
 import { footer, hmacHex, sameString, sendEmail, sitePage } from './email.ts';
 import type { State, SubmissionRecord } from './tracking.ts';
@@ -91,6 +92,7 @@ export async function notifySubmitter(env: Env, rec: SubmissionRecord): Promise<
       const stop = await stopLinks(env, rec.id);
       sent = await sendEmail(env, {
         to,
+        kind: `submission-${rec.state}`,
         subject: m.subject,
         text: `${m.body}\n${footer([`You asked for emails about this submission. Stop them: ${stop.page}`])}`,
         unsubscribe: stop.oneClick,
@@ -99,7 +101,7 @@ export async function notifySubmitter(env: Env, rec: SubmissionRecord): Promise<
     if (FINAL.includes(rec.state)) await forgetAddress(env, rec.id);
     return sent;
   } catch (e) {
-    console.warn(`submission email not sent: ${(e as Error).message}`);
+    log('email.not-sent', { kind: 'submission', id: rec.id, error: errorText(e) }, 'warn');
     return false;
   }
 }

@@ -10,6 +10,7 @@ import { byLastCheck, checkListing, archivePage, type CheckDeps, type ListingChe
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import data from './generated/data.json' with { type: 'json' };
 import type { Env } from './env.ts';
+import { errorText, log } from './log.ts';
 import { lookupContext, recordLookup } from './lookups.ts';
 import { gh, listFiles, openIssueOnce, openPullRequestsFrom, proposeChanges, readFile } from './github.ts';
 
@@ -72,7 +73,7 @@ export async function runListingChecks(env: Env, token: string, opts: CheckRunOp
       archive: async (url) => (archives < maxArchives ? (archives++, archive(url)) : undefined),
     });
     results.push(r);
-    console.log(`check ${r.id}: ${r.outcome}, ${r.summary}`);
+    log('listing-check', { listing: r.id, outcome: r.outcome, summary: r.summary, from: r.previousStatus, to: r.status });
   }
 
   const changed = results.filter((r) => r.outcome === 'recorded' && r.newText);
@@ -128,7 +129,7 @@ async function alertStatusChanges(env: Env, token: string, today: string, kept: 
       '',
       'Worth a look: a removal may follow a report (record it as an action outcome), and a listing back on sale may be a relisting.',
     ].join('\n'),
-  }).catch((e) => console.error('couldn’t open the listing-check issue:', e));
+  }).catch((e) => log('listing-checks.issue-failed', { app: 'submission', issue: 'status changes', error: errorText(e) }, 'error'));
 }
 
 /** If every page the check fetched was unreadable, the marketplace is probably blocking the Worker. */
@@ -145,5 +146,5 @@ async function alertIfBlocked(env: Env, token: string, results: ListingCheckResu
       '',
       'Run `npm run check:listings` from your own computer to catch up, and close this issue when the daily check works again.',
     ].join('\n'),
-  }).catch((e) => console.error('couldn’t open the blocked-check issue:', e));
+  }).catch((e) => log('listing-checks.issue-failed', { app: 'submission', issue: 'blocked', error: errorText(e) }, 'error'));
 }

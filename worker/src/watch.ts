@@ -12,6 +12,7 @@
  * alerts page with their tokens in the URL fragment, which isn't sent to any server; the page then
  * POSTs them here. A link scanner opening the email can't confirm or stop anything.
  */
+import { log } from './log.ts';
 import { apiOrigin, siteOrigin, type Env, type KVLike } from './env.ts';
 import { footer, hmacHex, isEmail, normaliseEmail, randomToken, sameString, sendEmail, sitePage } from './email.ts';
 
@@ -81,6 +82,7 @@ export async function askToWatch(env: Env, rawEmail: string, product: ApiProduct
     env,
     {
       to: email,
+      kind: 'watch-confirm',
       subject: `Confirm email updates about ${product.name}`,
       text:
         `Someone, hopefully you, asked for email updates about “${product.name}” on Unearthed:\n${product.page}\n\n` +
@@ -198,6 +200,7 @@ export async function sendWatchDigest(env: Env, products: ApiProduct[], now = ne
       env,
       {
         to: email,
+        kind: 'watch-digest',
         subject: items.length === 1 ? `Update: ${items[0]!.p.name}` : `Updates on ${items.length} products you follow`,
         text: `${body}\n${footer([`You asked for updates about ${items.length === 1 ? 'this product' : 'these products'}. Stop them all and delete your address: ${stop.page}`])}`,
         unsubscribe: stop.oneClick,
@@ -236,6 +239,7 @@ export async function watchRequest(req: Request, env: Env, findProduct: (slug: s
   if (result === 'invalid-email') return json({ error: 'invalid-email', message: 'That doesn’t look like an email address.' }, 400);
   if (result === 'unknown-product') return json({ error: 'unknown-product', message: 'That product isn’t on Unearthed.' }, 400);
   if (result === 'not-sent') return json({ error: 'unavailable', message: 'We couldn’t send the email just now. Try again later.' }, 503);
+  log('watch.requested', { product: product?.slug, result: String(result) });
   return json({ ok: true }, 202);
 }
 
@@ -244,6 +248,7 @@ export async function confirmRequest(req: Request, env: Env): Promise<Response> 
   if (!env.WATCHES) return json({ error: 'unavailable' }, 503);
   const b = await body(req);
   const done = typeof b?.token === 'string' ? await confirmWatch(env, b.token) : null;
+  if (done) log('watch.confirmed', { product: done.product });
   return done ? json({ ok: true, product: done.product }) : json({ error: 'expired', message: 'That link has expired or was already used.' }, 400);
 }
 
@@ -254,5 +259,6 @@ export async function stopRequest(req: Request, env: Env, url: URL): Promise<Res
   const b = q.has('h') ? { h: q.get('h'), k: q.get('k') } : fromSite(req, env) ? await body(req) : null;
   const ok =
     typeof b?.h === 'string' && typeof b?.k === 'string' && (await stopWatching(env, b.h, b.k, typeof b.product === 'string' ? b.product : undefined));
+  if (ok) log('watch.stopped', { product: typeof b?.product === 'string' ? b.product : 'all', oneClick: q.has('h') });
   return ok ? json({ ok: true }) : json({ error: 'invalid', message: 'That link isn’t valid.' }, 400);
 }
