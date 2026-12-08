@@ -56,7 +56,9 @@ actions_policy = {
   outside_contributor_approval = "all_external_contributors"
 }
 
-secret_scanning_non_provider_patterns = true
+# Generic secrets (passwords, keys without a known format). GitHub ignores "enabled" here without
+# its paid Secret Protection (the setting stays disabled and every plan would try again), so off.
+secret_scanning_non_provider_patterns = false
 
 secret_environments = ["submission-worker", "infra"]
 

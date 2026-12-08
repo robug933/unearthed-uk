@@ -172,7 +172,7 @@ resource "github_repository_ruleset" "submission_branches" {
 
   conditions {
     ref_name {
-      include = [for prefix in local.app_branch_prefixes : "refs/heads/${prefix}/**"]
+      include = [for prefix in local.app_branch_prefixes : "refs/heads/${prefix}/**/*"]
       exclude = []
     }
   }
@@ -191,6 +191,10 @@ resource "github_repository_ruleset" "submission_branches" {
 # Branch names: a new branch must start with one of the agreed prefixes, the App's or the
 # tools' (Dependabot, the merge queue). Anyone, admins included, gets an error pushing any other
 # name; existing branches are left alone.
+#
+# Patterns end in /**/*, not /**: GitHub matches them like fnmatch with paths, where a trailing **
+# is one level only. "dependabot/**" would allow dependabot/x but refuse Dependabot's real
+# branches (dependabot/npm_and_yarn/x) and the merge queue's (gh-readonly-queue/main/pr-1-<sha>).
 locals {
   app_branch_prefixes  = ["submission", "checks", "photos"]
   tool_branch_prefixes = ["dependabot", "gh-readonly-queue"]
@@ -207,7 +211,7 @@ resource "github_repository_ruleset" "branch_names" {
       include = ["~ALL"]
       exclude = concat(
         ["~DEFAULT_BRANCH"],
-        [for prefix in concat(var.branch_prefixes, local.app_branch_prefixes, local.tool_branch_prefixes) : "refs/heads/${prefix}/**"],
+        [for prefix in concat(var.branch_prefixes, local.app_branch_prefixes, local.tool_branch_prefixes) : "refs/heads/${prefix}/**/*"],
       )
     }
   }
