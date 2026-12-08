@@ -218,7 +218,8 @@ The full guide, for the reviewer teams too, is [docs/reviewing.md](docs/reviewin
   Quickest: comment on the pull request. `/verify` sets `reviewed`; `/verify corroborated <note>` or
   `/verify official <source>` sets the level and the note. It commits to the pull request's branch,
   CI re-checks it, and you merge. It works for anyone with write access, on branches in this
-  repository (website submissions); for forks, edit the file.
+  repository (website submissions); for forks, edit the file. Reviewers can't push to website
+  submission branches themselves: suggest any other edit in your review (or ask a maintainer).
 
 ### Merging duplicate products
 
@@ -295,7 +296,10 @@ each pass alone but break together never reach `main`.
     changes, or from a maintainer. That includes website submissions. Code is owned by the
     maintainers, so a reviewer team can only approve the data it owns.
   - Only maintainers (and the App, on its own branches) may push to `feature/`, `fix/` and the
-    other people's branches. Anyone else with write access opens pull requests from a fork.
+    other people's branches, and to the App's `submission/`, `checks/` and `photos/` branches.
+    Only Dependabot (and maintainers) may push to `dependabot/` branches. Anyone else with write
+    access opens pull requests from a fork.
+  - Only admins can run *Remove a photo*.
 - **Repository and Cloudflare settings** are code in [`infra/`](infra/README.md). This covers rulesets, teams, environments, variables, DNS and the AI Gateway. Change them with a pull request, not in the dashboards: a weekly check reports anything changed by hand.
 
 ## Development

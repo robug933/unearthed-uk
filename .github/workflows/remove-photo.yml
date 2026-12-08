@@ -26,7 +26,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Deleting evidence is for admins (the maintainers team) only. Anyone with write access can start
+  # a workflow, so check who did before the job that has the secrets.
+  allowed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check who started it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          permission=$(gh api "repos/$REPO/collaborators/$ACTOR/permission" -q .permission 2>/dev/null || echo none)
+          [ "$permission" = admin ] || { echo "::error::Only an admin can remove a photo ($ACTOR has $permission)."; exit 1; }
+
   remove:
+    needs: allowed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
