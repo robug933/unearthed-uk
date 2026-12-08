@@ -1,6 +1,8 @@
 name: Table lamp
 category: lamp
 summary: Table lamp, sold on Amazon UK under the LEDSone brand.
+hero_photo: { report: 2026-12-08-ymtf, file: 04-product-solid-build.jpg }
+
 identifiers:
   model_codes:
     - PLTT+WCBN
