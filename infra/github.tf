@@ -233,10 +233,11 @@ resource "github_repository_ruleset" "branch_names" {
 }
 
 # Who may push to which branches. People's branches (feature/, fix/, ...) are the maintainers'
-# alone, and the App's self-merging ones (checks/, photos/) the App's: the "Review rules" check
-# passes those without a review, so nobody else may add commits to them. Anyone else with write
-# access (the reviewer teams) opens pull requests from a fork. Submission and Dependabot branches
-# stay open to updates: their pull requests need a code owner's approval anyway.
+# alone, and the App's (submission/, checks/, photos/) the App's and the maintainers'. The "Review
+# rules" check passes the self-merging checks/ and photos/ without a review. And a reviewer who
+# could push to a submission branch could approve their own commits on it (the App is its author,
+# so they wouldn't count as the author). Reviewers set verification with /verify (the App commits
+# it), suggest other edits in their review, or open a pull request from a fork.
 resource "github_repository_ruleset" "who_pushes" {
   name        = "who pushes"
   repository  = github_repository.site.name
@@ -245,7 +246,7 @@ resource "github_repository_ruleset" "who_pushes" {
 
   conditions {
     ref_name {
-      include = [for prefix in concat(var.branch_prefixes, ["checks", "photos"]) : "refs/heads/${prefix}/**/*"]
+      include = [for prefix in concat(var.branch_prefixes, local.app_branch_prefixes) : "refs/heads/${prefix}/**/*"]
       exclude = []
     }
   }
@@ -263,6 +264,43 @@ resource "github_repository_ruleset" "who_pushes" {
   bypass_actors {
     actor_id    = var.submission_app.id
     actor_type  = "Integration"
+    bypass_mode = "always"
+  }
+
+  rules {
+    creation = true
+    update   = true
+  }
+}
+
+# Dependabot's branches are Dependabot's: nobody else may create them or add commits to them, so
+# a pull request from dependabot/ only ever holds Dependabot's changes (and a maintainer's fixes).
+resource "github_repository_ruleset" "dependabot_branches" {
+  name        = "Dependabot branches"
+  repository  = github_repository.site.name
+  target      = "branch"
+  enforcement = "active"
+
+  conditions {
+    ref_name {
+      include = ["refs/heads/dependabot/**/*"]
+      exclude = []
+    }
+  }
+
+  bypass_actors {
+    actor_id    = 29110 # Dependabot (GitHub's own App)
+    actor_type  = "Integration"
+    bypass_mode = "always"
+  }
+  bypass_actors {
+    actor_id    = github_team.teams["maintainers"].id
+    actor_type  = "Team"
+    bypass_mode = "always"
+  }
+  bypass_actors {
+    actor_id    = 5 # the Repository admin role
+    actor_type  = "RepositoryRole"
     bypass_mode = "always"
   }
 
