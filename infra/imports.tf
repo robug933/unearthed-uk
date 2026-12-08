@@ -93,6 +93,15 @@ import {
   id = "${local.zone_id}/${each.value}"
 }
 
+# The DMARC record Cloudflare made, found by name: its content is what changes.
+import {
+  for_each = var.adopt.enabled && var.dmarc != null ? {
+    for r in data.cloudflare_dns_records.zone.result : r.id => r.id if r.type == "TXT" && r.name == "_dmarc.${var.zone_name}"
+  } : {}
+  to = cloudflare_dns_record.dmarc[0]
+  id = "${local.zone_id}/${each.value}"
+}
+
 import {
   for_each = local.adopt
   to       = cloudflare_zone_setting.ssl

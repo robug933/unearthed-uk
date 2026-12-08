@@ -193,6 +193,22 @@ variable "dns_records" {
   }))
 }
 
+variable "dmarc" {
+  description = "The domain's DMARC policy (its _dmarc TXT record), or null to leave the record to Cloudflare."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.dmarc == null || can(regex("^v=DMARC1; p=(none|quarantine|reject)(;|$)", var.dmarc))
+    error_message = "Start with \"v=DMARC1; p=none|quarantine|reject\"."
+  }
+}
+
+variable "caa_issuers" {
+  description = "Certificate authorities that may issue certificates for the domain and its subdomains (CAA issue records). Empty: no CAA records."
+  type        = list(string)
+  default     = []
+}
+
 variable "security_headers" {
   description = "Response headers set on the site and the photos domain."
   type        = map(string)
