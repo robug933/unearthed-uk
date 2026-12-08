@@ -215,6 +215,8 @@ jobs:
           GITHUB_APP_PRIVATE_KEY: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
           SESSION_SECRET: ${{ secrets.SUBMIT_SESSION_SECRET }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          # Repository variable AI_ENABLED=0 turns the optional AI suggestions off (worker/src/ai.ts).
+          AI_ENABLED: ${{ vars.AI_ENABLED == '0' && '0' || '1' }}
         run: |
           for v in CLOUDFLARE_API_TOKEN APP_ID APP_CLIENT_ID GITHUB_CLIENT_SECRET GITHUB_APP_PRIVATE_KEY SESSION_SECRET; do
             if [ -z "${!v}" ]; then echo "::error::$v is not set. See worker/README.md."; exit 1; fi
@@ -231,4 +233,5 @@ jobs:
             --var "GITHUB_REPO:$GITHUB_REPOSITORY" \
             --var "GITHUB_BASE_BRANCH:$BASE_BRANCH" \
             --var "GITHUB_APP_ID:$APP_ID" \
-            --var "GITHUB_CLIENT_ID:$APP_CLIENT_ID"
+            --var "GITHUB_CLIENT_ID:$APP_CLIENT_ID" \
+            --var "AI_ENABLED:$AI_ENABLED"

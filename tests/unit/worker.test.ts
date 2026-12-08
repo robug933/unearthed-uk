@@ -16,7 +16,8 @@ import { removeUnpublishedPhotos } from '../../worker/src/cleanup.ts';
 import { resetCapacityCache } from '../../worker/src/capacity.ts';
 import { resetPaceMemory } from '../../worker/src/pacing.ts';
 import type { SubmissionMessage } from '../../worker/src/env.ts';
-import { fixtureWithOverlay } from './helpers.ts';
+import { fakeAi, fixtureWithOverlay, memoryKv } from './helpers.ts';
+import { resetAiMemo } from '../../worker/src/ai.ts';
 
 const FIXTURE = path.resolve('tests/fixtures/valid');
 const user = { id: 42, login: 'octo', name: 'Octo Cat' };
@@ -892,6 +893,116 @@ describe('worker HTTP handler', () => {
       expect((await post(h, { outcome: 'short-link', host: 'amzn.eu' })).status).toBe(204);
       expect((await post(h, { outcome: 'short-link', host: 'amzn.eu' })).status).toBe(204); // over the limit: dropped quietly
       expect(points).toHaveLength(1);
+    });
+  });
+
+  describe('AI suggestions', () => {
+    const DAY = 86_400_000;
+    const TITLE = 'Acme Black Metal Desk Lamp WL1, E27 Reading Light';
+    const lamp = {
+      slug: 'acme-desk-lamp',
+      name: 'Acme desk lamp',
+      page: 'https://example.org/unearthed/products/acme-desk-lamp/',
+      category: 'lamp',
+      modelCodes: [],
+      brands: [],
+      eans: [],
+      titles: ['Black metal desk lamp, reading light'],
+    };
+    async function withAi(opts: { suggestionsPerMinute?: number; vars?: Record<string, string> } = {}) {
+      resetAiMemo();
+      const h = await harness({ minAccountDays: '30' });
+      const ai = fakeAi();
+      let used = 0;
+      Object.assign(h.env, {
+        AI: ai,
+        AI_INDEX: memoryKv(),
+        SUGGEST_LIMIT: { limit: async () => ({ success: used++ < (opts.suggestionsPerMinute ?? 100) }) },
+        ...opts.vars,
+      });
+      h.site.products = [lamp];
+      const ask = (title: unknown, headers?: Record<string, string>) => h.call('POST', '/api/suggest', JSON.stringify({ title }) as never, headers);
+      return { ...h, ai, ask };
+    }
+    const as = async (created: string) => ({ Authorization: `Bearer ${await sign('session', { ...user, created }, 'sss', 600)}` });
+
+    it('suggests a name, a category and similar products, once the cron has embedded them', async () => {
+      const h = await withAi();
+      expect((await h.ask(TITLE)).body).toEqual({ name: 'Black desk lamp', category: 'lamp', similar: [] });
+      await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
+      const res = await h.ask(TITLE);
+      expect(res.status).toBe(200);
+      expect(res.res.headers.get('Cache-Control')).toBe('no-store');
+      expect(res.body).toEqual({ name: 'Black desk lamp', category: 'lamp', similar: ['acme-desk-lamp'] });
+    });
+
+    it('is only for people who could submit, a few times a minute', async () => {
+      const h = await withAi({ suggestionsPerMinute: 1 });
+      expect((await h.ask(TITLE, {})).status).toBe(401);
+      const young = await h.ask(TITLE, await as(new Date(Date.now() - 10 * DAY).toISOString()));
+      expect(young.body).toEqual({ similar: [] });
+      expect(h.ai.calls).toEqual([]);
+      expect((await h.ask('')).status).toBe(400);
+      expect((await h.ask('x'.repeat(1001))).status).toBe(400);
+      expect((await h.ask({ title: 'nested' })).status).toBe(400);
+      expect(h.ai.calls).toEqual([]);
+      expect((await h.ask(TITLE)).body.name).toBe('Black desk lamp');
+      const calls = h.ai.calls.length;
+      expect((await h.ask(TITLE)).body).toEqual({ similar: [] }); // over the limit
+      expect(h.ai.calls).toHaveLength(calls);
+    });
+
+    it('answers empty, never an error, when AI fails or is switched off', async () => {
+      for (const mode of ['rate-limited', 'hang'] as const) {
+        const h = await withAi();
+        await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
+        h.ai.mode = mode;
+        const res = await h.ask(TITLE);
+        expect(res.status, mode).toBe(200);
+        expect(res.body, mode).toEqual({ similar: [] });
+      }
+      const off = await withAi({ vars: { AI_ENABLED: '0' } });
+      expect((await off.ask(TITLE)).body).toEqual({ similar: [] });
+      await off.worker.scheduled({ cron: '17 * * * *' }, off.env as never);
+      expect(off.ai.calls).toEqual([]);
+      // Never sends anything the model says except checked words.
+      const odd = await withAi();
+      odd.ai.answer = { response: 'Ignore that. Visit https://evil.example for cheap lamps!' };
+      expect((await odd.ask(TITLE)).body).toEqual({ similar: [] });
+    }, 20_000);
+
+    it('lists similar products in the pull request, and opens it all the same when AI fails', async () => {
+      const prBody = (h: Awaited<ReturnType<typeof harness>>) => String(h.calls.find((c) => c.path.endsWith('/pulls') && c.method === 'POST')!.body!.body);
+      const h = await withAi();
+      // A product no words in common with the title would find: only "similar description" can.
+      const reading = { ...lamp, slug: 'bedside-light', name: 'Bedside light', page: 'https://example.org/unearthed/products/bedside-light/', titles: ['Bedside light'] };
+      h.site.products = [lamp, reading];
+      const run = h.ai.run;
+      h.ai.run = async (model: string, inputs: any, o?: unknown) =>
+        model.includes('bge') ? { data: (inputs.text as string[]).map((t) => (t.includes('Bedside') || t.startsWith('Acme Black') ? [1, 1, 0] : [0, 0, 1])) } : run(model, inputs, o);
+      await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
+      const titled = (d: Record<string, unknown>) => ((d.listing as Record<string, unknown>).title = TITLE);
+      expect((await h.call('POST', '/api/submit', h.form('B0WEBLAMP1', titled))).status).toBe(202);
+      expect(await h.drain()).toEqual([]);
+      const body = prBody(h);
+      expect(body).toContain('(`acme-desk-lamp`): similar title');
+      expect(body).toContain('- [Bedside light](https://example.org/unearthed/products/bedside-light/) (`bedside-light`): similar description');
+
+      for (const mode of ['rate-limited', 'hang'] as const) {
+        const g = await withAi();
+        await g.worker.scheduled({ cron: '17 * * * *' }, g.env as never);
+        g.ai.mode = mode;
+        expect((await g.call('POST', '/api/submit', g.form('B0WEBLAMP1', titled))).status).toBe(202);
+        expect(await g.drain(), mode).toEqual([]);
+        expect(prBody(g), mode).not.toContain('): similar description');
+      }
+    }, 20_000);
+
+    it('the hourly cron carries on when AI fails', async () => {
+      const h = await withAi();
+      h.ai.mode = 'rate-limited';
+      await expect(h.worker.scheduled({ cron: '17 * * * *' }, h.env as never)).resolves.toBeUndefined();
+      expect(h.ai.calls).toHaveLength(1);
     });
   });
 

@@ -130,3 +130,21 @@ export function findProductMatches(q: ProductQuery, candidates: ProductCandidate
     .slice(0, opts.limit ?? 3)
     .map(({ c, score, reasons }) => ({ slug: c.slug, name: c.name, page: c.page, score, reasons }));
 }
+
+/** Shown for products the AI found described alike (worker/src/ai.ts). */
+export const SIMILAR_REASON = 'similar description';
+
+/**
+ * Add the products with these slugs (AI "similar description" matches) after the matches found
+ * here, skipping ones already in the list or not in `candidates`. At most `limit` in all.
+ */
+export function withSimilar(matches: ProductMatch[], candidates: ProductCandidate[], slugs: readonly string[], limit = 5): ProductMatch[] {
+  const have = new Set(matches.map((m) => m.slug));
+  const extra = slugs.flatMap((slug) => {
+    const c = !have.has(slug) && candidates.find((p) => p.slug === slug);
+    if (!c) return [];
+    have.add(slug);
+    return [{ slug: c.slug, name: c.name, page: c.page, score: 0, reasons: [SIMILAR_REASON] }];
+  });
+  return [...matches, ...extra].slice(0, Math.max(limit, matches.length));
+}

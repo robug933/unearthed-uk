@@ -8,7 +8,7 @@
  */
 import { listingAnchor } from '../lib/already-reported';
 import { guessCategory, guessModelCodes, shortTitle } from '../../scripts/lib/listing-page';
-import { findProductMatches, type ProductCandidate } from '../lib/product-match';
+import { findProductMatches, withSimilar, type ProductCandidate } from '../lib/product-match';
 import { isPending, list as listOf, pullRequestItem, STATE_LABEL, STATE_TONE, submissionItem, type OwnPullRequest, type PublicSubmission } from './submissions';
 
 const SESSION_KEY = 'unearthed-session';
@@ -158,6 +158,9 @@ export function startSubmitForm() {
   const lookupStatus = slot(form, 'lookup-status');
   const newListing = slot(form, 'new-listing');
   let looked: { url: string; data: Lookup } | null = null;
+  /** Values the form filled in itself (undefined: the person's own), which AI suggestions may replace. */
+  let guessed: { productName?: string | undefined; category?: string | undefined; summary?: string | undefined; marketplace: string; brand?: string | undefined } | null = null;
+  const summaryFor = (name: string, marketplace: string, brand?: string) => `${name}, sold on ${marketplace}${brand ? ` under the ${brand} brand` : ''}.`;
   let eans: string[] = [];
   const setIfEmpty = (name: string, value: string | number | undefined) => {
     const el = field<HTMLInputElement | HTMLSelectElement>(name);
@@ -201,9 +204,21 @@ export function startSubmitForm() {
       setIfEmpty('priceGbp', d.priceGbp);
       if (d.title) {
         const short = shortTitle(d.title);
+        // Ours if it was empty, or still holds what we filled in last time (a lookup can run twice).
+        const ours = (name: 'productName' | 'summary', was: string) => (!was || was === guessed?.[name] ? val(name) : undefined);
+        const before = { productName: val('productName'), category: val('category'), summary: val('summary') };
         setIfEmpty('productName', short);
         setIfEmpty('category', guessCategory(d.title));
-        setIfEmpty('summary', `${short}, sold on ${data.marketplaceName}${d.brand ? ` under the ${d.brand} brand` : ''}.`);
+        setIfEmpty('summary', summaryFor(short, data.marketplaceName, d.brand));
+        // What we filled in ourselves, so AI suggestions only ever replace our own guesses.
+        guessed = {
+          productName: ours('productName', before.productName),
+          // A select always has a value; ours unless the person changed it from our guess earlier.
+          category: !guessed || before.category === guessed.category ? val('category') : undefined,
+          summary: ours('summary', before.summary),
+          marketplace: data.marketplaceName,
+          brand: d.brand,
+        };
         setIfEmpty('modelCodes', [...new Set([d.modelNumber, ...guessModelCodes(d.title)].filter(Boolean))].join(', '));
       }
       setIfEmpty('brands', d.brand);
@@ -215,6 +230,7 @@ export function startSubmitForm() {
       eans = d.ean ? [d.ean] : [];
       toggleSeller();
       void updateMatches();
+      if (d.title) void askAi(d.title);
       status(
         lookupStatus,
         d.title
@@ -244,14 +260,19 @@ export function startSubmitForm() {
   });
   async function updateMatches() {
     if (newListing.hidden) return;
-    const matches = findProductMatches(
-      {
-        titles: [val('title'), val('productName')].filter(Boolean),
-        modelCodes: list(val('modelCodes')),
-        brands: list(val('brands')),
-        eans,
-      },
-      await loadCandidates(),
+    const all = await loadCandidates();
+    const matches = withSimilar(
+      findProductMatches(
+        {
+          titles: [val('title'), val('productName')].filter(Boolean),
+          modelCodes: list(val('modelCodes')),
+          brands: list(val('brands')),
+          eans,
+        },
+        all,
+      ),
+      all,
+      aiSimilar.title === val('title') ? aiSimilar.slugs : [],
     );
     const keep = chosenProduct();
     matchList.replaceChildren(
@@ -271,6 +292,35 @@ export function startSubmitForm() {
     matchBox.hidden = !matches.length;
     showProductFields();
   }
+
+  // --- Optional AI help (worker/src/ai.ts) --------------------------------------------------------
+  // A plainer product name and category than our own guess, and products described alike. If it
+  // doesn't answer, or answers nothing, the form simply keeps what it has.
+  let aiSimilar: { title: string; slugs: string[] } = { title: '', slugs: [] };
+  let aiAsked = '';
+  async function askAi(title: string) {
+    title = title.trim();
+    if (title.length < 3 || title === aiAsked) return;
+    aiAsked = title;
+    const r = await call('/api/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.slice(0, 1000) }) }).catch(() => null);
+    if (!r?.ok || val('title') !== title) return;
+    const s = r.body as { name?: unknown; category?: unknown; similar?: unknown };
+    const g = guessed;
+    if (g && typeof s.name === 'string' && s.name && g.productName !== undefined && val('productName') === g.productName) {
+      field('productName')!.value = g.productName = s.name.slice(0, 120);
+      if (g.summary !== undefined && val('summary') === g.summary) field('summary')!.value = g.summary = summaryFor(g.productName, g.marketplace, g.brand).slice(0, 300);
+    }
+    const category = field<HTMLSelectElement>('category')!;
+    if (g && typeof s.category === 'string' && g.category !== undefined && category.value === g.category && [...category.options].some((o) => o.value === s.category)) {
+      category.value = g.category = s.category;
+    }
+    if (Array.isArray(s.similar)) {
+      aiSimilar = { title, slugs: s.similar.filter((x): x is string => typeof x === 'string').slice(0, 5) };
+      void updateMatches();
+    }
+  }
+  field('title')!.addEventListener('change', () => void askAi(val('title')));
+
   let matchTimer: ReturnType<typeof setTimeout> | undefined;
   for (const name of ['title', 'productName', 'modelCodes', 'brands']) {
     field(name)!.addEventListener('input', () => {

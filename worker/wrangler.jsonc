@@ -32,14 +32,25 @@
     "HOURLY_LIMIT": "200",
     "MIN_ACCOUNT_DAYS": "30",
     // GitHub writes an hour the submission queue may use; GitHub allows about 500 (src/pacing.ts).
-    "GITHUB_WRITES_PER_HOUR": "400"
+    "GITHUB_WRITES_PER_HOUR": "400",
+    // Optional AI suggestions (src/ai.ts). "0" turns them off; the deploy workflow passes the
+    // repository variable AI_ENABLED. Calls go through the AI Gateway below, which caches answers and
+    // has a daily budget, and are capped per day here too.
+    "AI_ENABLED": "1",
+    "AI_GATEWAY": "unearthed",
+    "AI_DAILY_CALLS": "3000"
   },
+  // Workers AI: a plain product name and category from a listing title, and "similar description"
+  // matches. Nothing depends on it (src/ai.ts).
+  "ai": { "binding": "AI" },
   // Counters for the per-account daily limit and the hourly cap, and the queue's pace
   // (src/pacing.ts). No ID: wrangler creates the namespace on the first deploy and reuses it after that.
   "kv_namespaces": [
     { "binding": "RATE_LIMIT" },
     // Where each web submission is up to (see src/tracking.ts).
-    { "binding": "TRACKING" }
+    { "binding": "TRACKING" },
+    // Product embeddings for "similar description" matches, made by the hourly cron (src/ai.ts).
+    { "binding": "AI_INDEX" }
   ],
   // PHOTOS (private): the previews that go into git, and queued submissions. PUBLIC_PHOTOS: full-size
   // photos by SHA-256 and nothing else, served on its own domain (PHOTOS_URL). Created on deploy if missing.
@@ -63,10 +74,12 @@
     ]
   },
   // Listing lookups fetch marketplace pages, so cap them per account: 10 a minute. Events from
-  // "Is it already on Unearthed?" (src/events.ts): 30 a minute per IP address.
+  // "Is it already on Unearthed?" (src/events.ts): 30 a minute per IP address. AI suggestions
+  // (src/ai.ts): 10 a minute per account.
   "ratelimits": [
     { "name": "LOOKUP_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
-    { "name": "EVENT_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+    { "name": "EVENT_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+    { "name": "SUGGEST_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
   ],
   // What people check with "Is it already on Unearthed?": outcome, website, listing; never the
   // link (src/events.ts). Created on the first write; kept 3 months.
