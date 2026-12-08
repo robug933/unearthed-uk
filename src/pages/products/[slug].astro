@@ -17,6 +17,7 @@ import type { ProductView } from '../../lib/model';
 import { servePhoto } from '../../lib/images';
 import { absoluteUrl, paths, url } from '../../lib/links';
 import { listingAnchor } from '../../lib/already-reported';
+import { evidenceSummary, groupFindings, groupListings, listingName, listingSummary } from '../../lib/product-page';
 import {
   CATEGORY_LABEL,
   formatDate,
@@ -52,11 +53,21 @@ const reports = p
     )
   : [];
 
-// Label each photo with the findings it proves.
+// Label each photo with the findings it proves (photo file names repeat across reports).
 const photoLabels = new Map<string, string[]>();
 for (const r of p?.reports ?? []) {
-  for (const f of r.findings) for (const ph of f.photos) photoLabels.set(ph.file, [...(photoLabels.get(ph.file) ?? []), f.hazard.data.title]);
+  for (const f of r.findings) {
+    for (const ph of f.photos) {
+      const key = `${ph.reportId}/${ph.file}`;
+      photoLabels.set(key, [...(photoLabels.get(key) ?? []), f.hazard.data.title]);
+    }
+  }
 }
+const manyReports = (p?.reports.length ?? 0) > 1;
+const findingGroups = p ? groupFindings(p) : [];
+const listingGroups = p ? groupListings(p) : [];
+const listings = p ? listingSummary(p) : undefined;
+const reportAnchor = (id: string) => `#report-${id}`;
 const allPhotos = p?.reports.flatMap((r) => r.photos) ?? [];
 const photoAnchor = (reportId: string, file: string) => `#photo-${reportId}-${file.replace(/\.[a-z]+$/, '')}`;
 const photoNumber = new Map(allPhotos.map((ph, i) => [`${ph.reportId}/${ph.file}`, i + 1]));
@@ -127,9 +138,17 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                 )}
                 <dt class="font-semibold">Evidence</dt>
                 <dd class="flex flex-wrap items-center gap-2">
-                  {plural(p.reports.length, 'report')}, {plural(allPhotos.length, 'photo')}
+                  {evidenceSummary(p)}, {plural(allPhotos.length, 'photo')}
                   <VerificationBadge level={p.verification} />
                 </dd>
+                {listings && (
+                  <>
+                    <dt class="font-semibold">Listings</dt>
+                    <dd>
+                      <a href="#seen-on">{listings}</a>
+                    </dd>
+                  </>
+                )}
               </dl>
               <div class="mt-6">
                 {p.status === 'on-sale' && p.onSaleSince && p.daysOnSaleSinceReported !== undefined ? (
@@ -157,107 +176,146 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
 
           <section aria-labelledby="seen-on" class="mt-14">
             <h2 id="seen-on" class="display text-2xl font-bold">Seen on</h2>
-            <div class="mt-4 grid gap-4 md:grid-cols-2">
-              {p.listings.map((l) => (
-                <div class="card scroll-mt-6 p-4" id={listingAnchor(l.marketplaceId, l.nativeId)}>
-                  <div class="flex items-start justify-between gap-3">
-                    <div>
-                      <p class="font-bold">
-                        <a href={paths.marketplace(l.marketplaceId)}>{l.marketplace.data.name}</a>
-                        <span class="font-normal text-muted">
-                          {' '}
-                          · {l.marketplace.data.listing_id.label} {l.nativeId}
-                        </span>
-                      </p>
-                      <p class="mt-1 text-sm">
-                        <a href={l.data.url} rel="nofollow noopener noreferrer" target="_blank" class="break-words">
-                          “{l.data.title_as_listed}”
-                        </a>
-                      </p>
-                    </div>
-                    <StatusPill status={l.metrics.status} />
-                  </div>
-                  <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-                    <dt class="text-muted">Sold by</dt>
-                    <dd>
-                      {l.data.sold_by === 'marketplace' ? (
-                        l.marketplace.data.name
-                      ) : l.seller ? (
-                        <a href={paths.seller(l.seller.id)}>{l.seller.data.name}</a>
-                      ) : (
-                        'Third-party seller (not recorded)'
-                      )}
-                    </dd>
-                    <dt class="text-muted">Fulfilment</dt>
-                    <dd class:list={[l.data.fulfilled_by === 'marketplace' && 'font-semibold']}>{FULFILMENT_LABEL[l.data.fulfilled_by]}</dd>
-                    {l.firstReported && (
-                      <>
-                        <dt class="text-muted">First reported</dt>
-                        <dd>{formatDate(l.firstReported)}</dd>
-                      </>
-                    )}
-                    {l.metrics.lastChecked && (
-                      <>
-                        <dt class="text-muted">Last checked</dt>
-                        <dd>
-                          {formatDate(l.metrics.lastChecked)}
-                          {l.data.checks.at(-1)?.archive_url && (
-                            <>
+            {listingGroups.map((g) => (
+              <div class="mt-4">
+                {p.listings.length > 1 && (
+                  <h3 class="font-bold">
+                    <a href={paths.marketplace(g.marketplace.id)}>{g.marketplace.data.name}</a>
+                    <span class="font-normal text-muted">
+                      {' '}
+                      · {plural(g.listings.length, 'listing')}
+                      {g.listings.length > 1 && `, ${g.live} still on sale`}
+                    </span>
+                  </h3>
+                )}
+                <div class="mt-2 grid gap-4 md:grid-cols-2">
+                  {g.listings.map((l) => (
+                    <div class="card scroll-mt-6 p-4" id={listingAnchor(l.marketplaceId, l.nativeId)}>
+                      <div class="flex items-start justify-between gap-3">
+                        <div>
+                          <p class="font-bold">
+                            <a href={paths.marketplace(l.marketplaceId)}>{l.marketplace.data.name}</a>
+                            <span class="font-normal text-muted">
                               {' '}
-                              (<a href={l.data.checks.at(-1)!.archive_url}>archived copy</a>)
-                            </>
+                              · {l.marketplace.data.listing_id.label} {l.nativeId}
+                            </span>
+                          </p>
+                          <p class="mt-1 text-sm">
+                            <a href={l.data.url} rel="nofollow noopener noreferrer" target="_blank" class="break-words">
+                              “{l.data.title_as_listed}”
+                            </a>
+                          </p>
+                        </div>
+                        <StatusPill status={l.metrics.status} />
+                      </div>
+                      <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+                        <dt class="text-muted">Sold by</dt>
+                        <dd>
+                          {l.data.sold_by === 'marketplace' ? (
+                            l.marketplace.data.name
+                          ) : l.seller ? (
+                            <a href={paths.seller(l.seller.id)}>{l.seller.data.name}</a>
+                          ) : (
+                            'Third-party seller (not recorded)'
                           )}
                         </dd>
-                      </>
-                    )}
-                    {l.metrics.daysToRemoval !== undefined && (
-                      <>
-                        <dt class="text-muted">Removed after</dt>
-                        <dd>{plural(l.metrics.daysToRemoval, 'day')} (at most)</dd>
-                      </>
-                    )}
-                    {l.relistedFrom && (
-                      <>
-                        <dt class="text-muted">Relisted from</dt>
-                        <dd>
-                          {l.relistedFrom.marketplace.data.listing_id.label} {l.relistedFrom.nativeId}, which was taken down
-                        </dd>
-                      </>
-                    )}
-                  </dl>
+                        <dt class="text-muted">Fulfilment</dt>
+                        <dd class:list={[l.data.fulfilled_by === 'marketplace' && 'font-semibold']}>{FULFILMENT_LABEL[l.data.fulfilled_by]}</dd>
+                        {l.firstReported && (
+                          <>
+                            <dt class="text-muted">First reported</dt>
+                            <dd>{formatDate(l.firstReported)}</dd>
+                          </>
+                        )}
+                        {l.metrics.lastChecked && (
+                          <>
+                            <dt class="text-muted">Last checked</dt>
+                            <dd>
+                              {formatDate(l.metrics.lastChecked)}
+                              {l.data.checks.at(-1)?.archive_url && (
+                                <>
+                                  {' '}
+                                  (<a href={l.data.checks.at(-1)!.archive_url}>archived copy</a>)
+                                </>
+                              )}
+                            </dd>
+                          </>
+                        )}
+                        {l.metrics.daysToRemoval !== undefined && (
+                          <>
+                            <dt class="text-muted">Removed after</dt>
+                            <dd>{plural(l.metrics.daysToRemoval, 'day')} (at most)</dd>
+                          </>
+                        )}
+                        {manyReports && l.reports.length > 0 && (
+                          <>
+                            <dt class="text-muted">{l.reports.length === 1 ? 'Report' : 'Reports'}</dt>
+                            <dd>
+                              {l.reports.map((r, i) => (
+                                <>
+                                  {i > 0 && ', '}
+                                  <a href={reportAnchor(r.id)}>{r.id}</a>
+                                </>
+                              ))}
+                            </dd>
+                          </>
+                        )}
+                        {l.relistedFrom && (
+                          <>
+                            <dt class="text-muted">Relisted from</dt>
+                            <dd>
+                              {l.relistedFrom.marketplace.data.listing_id.label} {l.relistedFrom.nativeId}, which was taken down
+                            </dd>
+                          </>
+                        )}
+                      </dl>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            ))}
           </section>
 
           <section aria-labelledby="findings" class="mt-14">
             <h2 id="findings" class="display text-2xl font-bold">What’s wrong</h2>
             <ul class="mt-4 space-y-4">
-              {p.reports.flatMap((r) =>
-                r.findings.map((f) => (
-                  <li class="card p-4">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <HazardBadge hazard={f.hazard} size="md" />
-                      <span class="text-sm text-muted">{f.hazard.data.summary}</span>
-                    </div>
-                    <p class="mt-3 leading-relaxed">{f.description}</p>
-                    {f.photos.length > 0 ? (
-                      <p class="mt-2 text-sm">
-                        <span class="font-semibold">Evidence:</span>{' '}
-                        {f.photos.map((ph, i) => (
-                          <>
-                            {i > 0 && ', '}
-                            <a href={photoAnchor(ph.reportId, ph.file)}>photo {photoNumber.get(`${ph.reportId}/${ph.file}`)}</a>
-                          </>
-                        ))}
-                        {p.reports.length > 1 && <span class="text-muted"> · report {r.id}</span>}
-                      </p>
-                    ) : (
-                      <p class="mt-2 text-sm font-semibold text-alert">No photo yet. Findings without photos are not published.</p>
-                    )}
-                  </li>
-                )),
-              )}
+              {findingGroups.map((g) => (
+                <li class="card p-4">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <HazardBadge hazard={g.hazard} size="md" />
+                    {g.reports > 1 && <span class="rounded-sm bg-ink px-1.5 py-0.5 text-xs font-bold text-paper">Found in {g.reports} reports</span>}
+                    <span class="text-sm text-muted">{g.hazard.data.summary}</span>
+                  </div>
+                  <ul class:list={['mt-3', g.entries.length > 1 && 'space-y-3 divide-y divide-line']}>
+                    {g.entries.map(({ report: r, finding: f }) => (
+                      <li class:list={[g.entries.length > 1 && 'pt-3 first:pt-0']}>
+                        <p class="leading-relaxed">{f.description}</p>
+                        <p class="mt-2 text-sm">
+                          {f.photos.length > 0 ? (
+                            <>
+                              <span class="font-semibold">Evidence:</span>{' '}
+                              {f.photos.map((ph, i) => (
+                                <>
+                                  {i > 0 && ', '}
+                                  <a href={photoAnchor(ph.reportId, ph.file)}>photo {photoNumber.get(`${ph.reportId}/${ph.file}`)}</a>
+                                </>
+                              ))}
+                            </>
+                          ) : (
+                            <span class="font-semibold text-alert">No photo yet. Findings without photos are not published.</span>
+                          )}
+                          {manyReports && (
+                            <span class="text-muted">
+                              {' '}
+                              · bought from {listingName(r.listing)}, <a href={reportAnchor(r.id)}>report {r.id}</a>
+                            </span>
+                          )}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
             </ul>
           </section>
 
@@ -267,7 +325,24 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                 Evidence
               </h2>
               <p class="mt-1 mb-4 text-sm text-muted">Select a photo to zoom in. All tests were carried out with the product unplugged.</p>
-              <EvidenceGallery id={p.id} photos={allPhotos} labels={photoLabels} />
+              {manyReports ? (
+                p.reports
+                  .filter((r) => r.photos.length > 0)
+                  .map((r) => (
+                    <div class="mt-6 first:mt-0" id={`evidence-${r.id}`}>
+                      <h3 class="mb-3 font-bold">
+                        <a href={reportAnchor(r.id)}>Report {r.id}</a>
+                        <span class="font-normal text-muted">
+                          {' '}
+                          · bought from {listingName(r.listing)} · {plural(r.photos.length, 'photo')}
+                        </span>
+                      </h3>
+                      <EvidenceGallery id={`${p.id}-${r.id}`} photos={r.photos} labels={photoLabels} />
+                    </div>
+                  ))
+              ) : (
+                <EvidenceGallery id={p.id} photos={allPhotos} labels={photoLabels} />
+              )}
             </section>
           )}
 
@@ -318,7 +393,8 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                   <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
                     <dt class="text-muted">Bought from</dt>
                     <dd>
-                      {r.listing.marketplace.data.name} ({r.listing.marketplace.data.listing_id.label} {r.listing.nativeId})
+                      <a href={`#${listingAnchor(r.listing.marketplaceId, r.listing.nativeId)}`}>{listingName(r.listing)}</a>
+                      {r.listing.seller && r.listing.data.sold_by !== 'marketplace' && <span class="text-muted"> · sold by {r.listing.seller.data.name}</span>}
                     </dd>
                     {r.data.purchased && (
                       <>
@@ -334,6 +410,14 @@ const description = p ? `${p.data.summary} ${p.hazards.map((h) => h.data.title).
                     )}
                     <dt class="text-muted">Markings</dt>
                     <dd>{r.data.markings.length ? r.data.markings.join(', ') : 'Not recorded'}</dd>
+                    {manyReports && r.photos.length > 0 && (
+                      <>
+                        <dt class="text-muted">Photos</dt>
+                        <dd>
+                          <a href={`#evidence-${r.id}`}>{plural(r.photos.length, 'photo')}</a>
+                        </dd>
+                      </>
+                    )}
                   </dl>
                   {Content && r.body.trim() && (
                     <div class="prose mt-4">

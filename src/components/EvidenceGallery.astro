@@ -6,7 +6,7 @@ import { servePhoto } from '../lib/images';
 
 interface Props {
   photos: PhotoRef[];
-  /** Captions prefixed with the finding(s) each photo proves. */
+  /** Captions prefixed with the finding(s) each photo proves, by `<report id>/<file>`. */
   labels?: Map<string, string[]>;
   id: string;
 }
@@ -29,7 +29,7 @@ const served = await Promise.all(photos.map(async (p) => ({ ref: p, img: await s
           {img.placeholder && <span class="absolute right-1.5 bottom-1.5 rounded-sm bg-ink px-1.5 py-0.5 text-[0.7rem] font-semibold text-paper">Photo needed</span>}
         </a>
         <p class="mt-1.5 text-sm leading-snug">
-          {labels.get(ref.file)?.length ? <span class="font-semibold">{labels.get(ref.file)!.join(', ')}: </span> : null}
+          {labels.get(`${ref.reportId}/${ref.file}`)?.length ? <span class="font-semibold">{labels.get(`${ref.reportId}/${ref.file}`)!.join(', ')}: </span> : null}
           <span class="pswp-caption-content">{ref.caption}</span>
         </p>
       </li>
