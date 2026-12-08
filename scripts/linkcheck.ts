@@ -35,7 +35,7 @@ await checker.check({
   path: `${origin}${base}`,
   recurse: true,
   concurrency: 20,
-  linksToSkip: [`^(?!${origin.replace(/[.]/g, '\\.')})`],
+  linksToSkip: [`^(?!${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`],
 });
 server.close();
 

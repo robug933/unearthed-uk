@@ -52,11 +52,11 @@ interface Lookup {
 const $ = <T extends Element = HTMLElement>(root: ParentNode, sel: string) => root.querySelector<T & Element>(sel) as T | null;
 const slot = (root: ParentNode, name: string) => $<HTMLElement>(root, `[data-slot="${name}"]`)!;
 
-function status(el: HTMLElement, text: string, tone: 'info' | 'error' | 'ok' = 'info', html = false) {
+/** Text only: messages can include things from the URL or the API. */
+function status(el: HTMLElement, text: string, tone: 'info' | 'error' | 'ok' = 'info') {
   el.hidden = !text;
   el.dataset.tone = tone;
-  if (html) el.innerHTML = text;
-  else el.textContent = text;
+  el.textContent = text;
 }
 
 async function toBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
@@ -214,12 +214,19 @@ export function startSubmitForm() {
     const box = slot(form, 'already');
     box.hidden = !s;
     if (!s) return;
-    const link = s.pr ? `<a href="${encodeURI(s.pr.url)}">its pull request</a>` : 'its pull request once it opens';
-    box.innerHTML = '';
+    const ref = document.createElement('strong');
+    ref.textContent = s.id;
+    // Only link to GitHub, whatever the API said.
+    let link: Node = document.createTextNode('its pull request once it opens');
+    if (s.pr && /^https:\/\/github\.com\//.test(s.pr.url)) {
+      const a = document.createElement('a');
+      a.href = s.pr.url;
+      a.textContent = 'its pull request';
+      link = a;
+    }
     const p = document.createElement('p');
-    p.innerHTML = `You already sent evidence for this listing (reference <strong></strong>). To add more photos or details, comment on ${link} instead of sending it again.`;
-    p.querySelector('strong')!.textContent = s.id;
-    box.append(p);
+    p.append('You already sent evidence for this listing (reference ', ref, '). To add more photos or details, comment on ', link, ' instead of sending it again.');
+    box.replaceChildren(p);
   }
   $(form, '[data-action="lookup"]')!.addEventListener('click', () => void lookup());
   urlInput.addEventListener('change', () => void lookup());
