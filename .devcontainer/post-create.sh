@@ -7,7 +7,7 @@ sudo mkdir -p /home/vscode/.claude
 sudo chown -R "$(id -u):$(id -g)" /home/vscode/.claude
 
 # Install project dependencies once the project has them.
-# Always from the lockfile, never a fresh resolve.
+# Always from the lockfile, never a fresh resolve, and without install scripts (.npmrc).
 npm ci
 
 # Browser + system libs for Playwright smoke tests, once Playwright is a dependency.
