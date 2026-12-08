@@ -237,10 +237,25 @@ lawyer.
 ## Branches and pull requests
 
 `main` is protected. Every change arrives as a pull request, and before it can be merged:
-- three checks must pass: **Validate data**, **Test and build** and **Pull request scope**;
-- **CodeQL** must find no new high or critical security alert, and no error.
+- the required checks must pass: **Validate data**, **Test and build**, **Pull request scope** and **Review rules** (who must approve; below);
+- **CodeQL** must find no new high or critical security alert, and no error;
+- **every commit must be signed** (below).
 
-No review approval is required: maintainers can merge their own pull requests once the checks pass. Force pushes and deleting `main` are blocked. These rules are defined in [`infra/`](infra/README.md), not in the repository settings.
+Maintainers' own pull requests need no approval; others need their code owners' ("Review rules", below). Force pushes and deleting `main` are blocked. These rules are defined in [`infra/`](infra/README.md), not in the repository settings.
+
+**Signed commits.** Every commit in a pull request must show as *Verified* on GitHub, or the merge queue won't take it.
+- **Commits made on GitHub's website** (the web editor, or "Commit changes" on a file) are signed automatically.
+- **From your own computer:** sign with an SSH key. Add it on GitHub as a **signing key** (Settings → SSH and GPG keys → New SSH key → Key type: Signing Key), then:
+
+  ```sh
+  git config --global gpg.format ssh
+  git config --global user.signingkey ~/.ssh/id_ed25519.pub
+  git config --global commit.gpgsign true
+  ```
+
+  Your commit email must be one on your GitHub account (your `…@users.noreply.github.com` address works). In the dev container, the key comes from your computer's SSH agent.
+- **Website submissions, listing checks, photo moves and `/verify`** are committed by the submission App through GitHub's API, and GitHub signs them. A submitter is credited with a `Co-authored-by` line.
+- **Forgot to sign?** `git rebase -S main` re-signs your branch's commits; then force-push the branch.
 
 Pull requests are merged through a **merge queue**, always as merge commits (no squash or rebase,
 so branches built on each other keep working). "Merge when ready" adds a pull request to the

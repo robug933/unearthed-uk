@@ -24,8 +24,9 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   who they are, then thrown away. The site holds a 2-hour signed session token (sessionStorage,
   sent as `Authorization: Bearer`), so there are no third-party cookies.
 - **Pull requests:** opened by the App (installation token) on a `submission/<report-id>` branch.
-  The commit is authored as the user (`<id>+<login>@users.noreply.github.com`), so it counts as
-  their contribution. Nobody needs a fork.
+  The commit is the App's, made with GraphQL's `createCommitOnBranch` so GitHub signs it (main
+  requires signed commits), with a `Co-authored-by:` line for the user
+  (`<id>+<login>@users.noreply.github.com`), so GitHub credits them too. Nobody needs a fork.
 - **Photos:** shrunk and re-encoded to JPEG in the browser (which drops EXIF/GPS), at up to
   2000px plus a 640px preview. The Worker strips metadata segments again, and rejects anything
   that isn't a JPEG or is over 1 MB. Full images go to the public R2 bucket
