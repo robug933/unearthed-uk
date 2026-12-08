@@ -8,6 +8,7 @@ import { parseListingUrl } from '../../src/lib/marketplaces.ts';
 import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, PHOTO_KINDS } from '../../src/lib/schema.ts';
 import { photoFileName, productSlug, scaffold, slugify, type ScaffoldInput } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
+import type { ProductMatch } from '../../src/lib/product-match.ts';
 import { mdText } from './markdown.ts';
 import type { Session } from './tokens.ts';
 
@@ -49,6 +50,11 @@ export const submissionSchema = z.strictObject({
       eans: z.array(z.string().regex(/^\d{8,14}$/)).max(10).default([]),
     })
     .optional(),
+  /**
+   * A new listing of a product already on Unearthed (the submitter picked it from the suggestions):
+   * its slug. Then `product` isn't needed.
+   */
+  existingProduct: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a product slug').max(120).optional(),
   purchased: isoDate.optional(),
   priceGbp: z.number().nonnegative().max(100_000).optional(),
   markings: z.array(z.enum(MARKINGS)).max(MARKINGS.length).default([]),
@@ -132,6 +138,8 @@ export interface Plan {
   photoCaptions: string[];
   title: string;
   lookup: ListingLookup;
+  /** The product the report goes under, and whether this submission creates it. */
+  product: { slug: string; isNew: boolean };
 }
 
 /** Checks that need nothing but the form and the bundled data, so they can run before queueing. */
@@ -191,7 +199,7 @@ export async function planSubmission(
     answers.existingListing = true;
     title = lookup.existing.productName ?? lookup.existing.product;
   } else {
-    if (!input.listing || !input.product) {
+    if (!input.listing || (!input.product && !input.existingProduct)) {
       throw new SubmissionError('needs-listing-details', "This listing isn't recorded yet, so we need its title, seller and a short product description.");
     }
     const l = input.listing;
@@ -213,12 +221,19 @@ export async function planSubmission(
             },
           };
     }
-    const p = input.product;
-    const first = productSlug({ brands: p.brands, modelCodes: p.modelCodes, title: l.title }, () => false, ctx.suffix);
-    const taken = (await ctx.repo.read(`${ctx.dataPath}/products/${first}.yaml`)) !== null;
-    const slug = taken ? `${first}-${ctx.suffix}` : first;
-    answers.product = { slug, create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands, eans: p.eans } };
-    title = p.name;
+    if (input.existingProduct) {
+      const yaml = await ctx.repo.read(`${ctx.dataPath}/products/${input.existingProduct}.yaml`);
+      if (yaml === null) throw new SubmissionError('invalid', 'The product you chose isn’t on Unearthed any more. Choose “a different product” and describe it.');
+      answers.product = { slug: input.existingProduct };
+      title = (parseYaml(yaml) as { name?: string } | null)?.name ?? input.existingProduct;
+    } else {
+      const p = input.product!;
+      const first = productSlug({ brands: p.brands, modelCodes: p.modelCodes, title: l.title }, () => false, ctx.suffix);
+      const taken = (await ctx.repo.read(`${ctx.dataPath}/products/${first}.yaml`)) !== null;
+      const slug = taken ? `${first}-${ctx.suffix}` : first;
+      answers.product = { slug, create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands, eans: p.eans } };
+      title = p.name;
+    }
   }
 
   const { files, reportId, reportDir } = scaffold(answers);
@@ -229,11 +244,19 @@ export async function planSubmission(
     photoCaptions: input.photos.map((p) => p.caption),
     title,
     lookup,
+    product: { slug: answers.product.slug, isNew: !!answers.product.create },
   };
 }
 
-export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, photoUrls: string[] = []): string {
+export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, photoUrls: string[] = [], matches: ProductMatch[] = []): string {
   const { lookup } = plan;
+  const kind = lookup.existing ? 'Adds a report to' : plan.product.isNew ? 'New product' : 'New listing of an existing product (chosen by the submitter)';
+  const others = matches.filter((m) => m.slug !== plan.product.slug);
+  const hints = others.length
+    ? `\n### Possibly the same product\nAlready on Unearthed, judged by model codes, EANs, brands and title words. If it's the same design, point the listing's \`product:\` at it and drop the new product file.\n\n${others
+        .map((m) => `- [${mdText(m.name)}](${m.page}) (\`${m.slug}\`): ${mdText(m.reasons.join('; '))}`)
+        .join('\n')}\n`
+    : '';
   const gallery = photoUrls.length
     ? `\n### Photos\nFull size (the files in this pull request are small previews; the full images are stored by their SHA-256):\n\n${photoUrls
         .map((u, i) => `${i + 1}. [${mdText(plan.photoCaptions[i] ?? `Photo ${i + 1}`)}](${u})`)
@@ -242,11 +265,11 @@ export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, phot
   return `New evidence submitted through the website by @${user.login}.
 
 - **Listing:** ${lookup.marketplaceName} ${lookup.listingId} — ${lookup.canonicalUrl}
-- **${lookup.existing ? 'Adds a report to' : 'New product'}:** ${mdText(plan.title)}
+- **${kind}:** ${mdText(plan.title)}${plan.product.isNew ? '' : ` (\`${plan.product.slug}\`)`}
 - **Report:** \`${plan.reportId}\` (verification: pending)
 
 The photos were re-encoded in the submitter's browser and their metadata stripped again by the submission service.
-${gallery}
+${gallery}${hints}
 ### Maintainer checklist
 - [ ] Photos show what the findings say, and nothing private (names, addresses, order numbers, faces, house interiors)
 - [ ] Findings are facts, not opinions; the account follows the [evidence standard](${siteUrl})

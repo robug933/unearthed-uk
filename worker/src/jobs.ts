@@ -13,6 +13,7 @@ import { apiOrigin, type Env } from './env.ts';
 import { openIssueOnce, openPullRequest } from './github.ts';
 import { planSubmission, pullRequestBody, SubmissionError, type RepoReader, type Submission } from './submission.ts';
 import { mdText } from './markdown.ts';
+import { possibleMatches } from './product-index.ts';
 import type { Session } from './tokens.ts';
 import { getRecord, rememberPhotos, saveRecord, updateRecord, type SubmissionRecord } from './tracking.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
@@ -132,6 +133,7 @@ export async function processSubmission(
         user,
         new URL('../../evidence-standard/', env.SUBMIT_PAGE).href,
         job.photos.map((sha) => `${apiOrigin(env)}/${photoKey(sha)}`),
+        await possibleMatches(env, job.input),
       ),
       labels: ['submission'],
     });

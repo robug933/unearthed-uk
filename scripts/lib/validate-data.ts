@@ -12,6 +12,7 @@ import { COLLECTIONS, LIST_COLLECTIONS, type CollectionName, NATIVE_ID_RE, REPOR
 import { displayPath, listReportPhotos, loadRawData, type RawEntry } from '../../src/lib/fs-data.ts';
 import { buildModel, canonicalProductId, type Entry, type ParsedData } from '../../src/lib/model.ts';
 import { isValidListingId, normaliseListingId, parseListingUrl, type MarketplaceRules } from '../../src/lib/marketplaces.ts';
+import { isCode, normCode } from '../../src/lib/product-match.ts';
 import { todayIso } from '../../src/lib/metrics.ts';
 
 export type Level = 'error' | 'warning' | 'notice';
@@ -238,6 +239,24 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
       else if (!r.data.photos.some((ph) => ph.file === p.data.hero_photo!.file)) {
         add('error', f, `hero_photo: report ${r.id} has no photo "${p.data.hero_photo.file}"`);
       }
+    }
+  }
+
+  // Likely duplicates: two products (not merged) with the same EAN or model code.
+  const byIdentifier = new Map<string, string[]>();
+  for (const p of parsed.products) {
+    if (p.data.merged_into) continue;
+    const keys = new Set([
+      ...p.data.identifiers.eans.map((e) => `EAN ${e}`),
+      ...p.data.identifiers.model_codes.map(normCode).filter(isCode).map((c) => `model code ${c}`),
+    ]);
+    for (const k of keys) byIdentifier.set(k, [...(byIdentifier.get(k) ?? []), p.id]);
+  }
+  for (const [what, ids] of byIdentifier) {
+    if (ids.length < 2) continue;
+    const [first, ...rest] = [...ids].sort();
+    for (const id of rest) {
+      add('warning', file('products', id), `same ${what} as ${file('products', first!)}. If it's the same design, point its listings at ${first} and set merged_into: ${first}.`);
     }
   }
 
