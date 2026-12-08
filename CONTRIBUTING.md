@@ -268,6 +268,15 @@ each pass alone but break together never reach `main`.
 - **Who reviews:** `.github/CODEOWNERS` asks the `maintainers` team (defined in `infra/`) to
   review everything. Repository admins can bypass the rules only when merging a pull request, not
   by pushing directly.
+- **Who must approve (the "Review rules" check):** posted by the submission App, so no workflow
+  can fake it (`worker/src/review-rules.ts`).
+  - A maintainer's own pull requests, and the App's listing checks and photo moves, pass without
+    a review.
+  - Everything else needs an approval of its latest commit from the code owners of every file it
+    changes, or from a maintainer. That includes website submissions. Code is owned by the
+    maintainers, so a reviewer team can only approve the data it owns.
+  - Only maintainers (and the App, on its own branches) may push to `feature/`, `fix/` and the
+    other people's branches. Anyone else with write access opens pull requests from a fork.
 - **Repository and Cloudflare settings** are code in [`infra/`](infra/README.md). This covers rulesets, teams, environments, variables, DNS and the AI Gateway. Change them with a pull request, not in the dashboards: a weekly check reports anything changed by hand.
 
 ## Development

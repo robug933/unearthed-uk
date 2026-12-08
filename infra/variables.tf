@@ -106,6 +106,16 @@ variable "required_checks" {
   type        = list(string)
 }
 
+variable "review_rules_required" {
+  description = <<-EOT
+    Require the "Review rules" check, posted by the submission App (worker/src/review-rules.ts).
+    Switch on only once the App has the Checks and Members permissions and the check is showing on
+    pull requests, or nothing can merge.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "merge_queue" {
   description = "The merge queue on main."
   type = object({

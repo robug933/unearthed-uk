@@ -116,16 +116,24 @@ export async function appJwt(appId: string, privateKeyPem: string, now = Date.no
 /** Installation tokens last an hour; reuse one while the Worker instance is warm (saves 2 API calls and an RSA signature). */
 const tokenCache = new Map<string, { token: string; expires: number }>();
 
-export async function installationToken(appId: string, privateKeyPem: string, repo: string): Promise<string> {
-  const cached = tokenCache.get(repo);
+/** What the submission queue, listing checks and photo moves use. */
+export const SUBMISSION_PERMISSIONS: Record<string, string> = { contents: 'write', pull_requests: 'write', issues: 'write' };
+
+/**
+ * A token limited to `permissions`. Each set gets its own token, so asking for one the App hasn't
+ * been granted yet (it fails) doesn't stop the others.
+ */
+export async function installationToken(appId: string, privateKeyPem: string, repo: string, permissions = SUBMISSION_PERMISSIONS): Promise<string> {
+  const key = `${repo} ${JSON.stringify(permissions)}`;
+  const cached = tokenCache.get(key);
   if (cached && cached.expires > Date.now() + 5 * 60_000) return cached.token;
   const jwt = await appJwt(appId, privateKeyPem);
   const inst = await gh<{ id: number }>(jwt, 'GET', `/repos/${repo}/installation`);
   const tok = await gh<{ token: string; expires_at: string }>(jwt, 'POST', `/app/installations/${inst.id}/access_tokens`, {
     repositories: [repo.split('/')[1]],
-    permissions: { contents: 'write', pull_requests: 'write', issues: 'write' },
+    permissions,
   });
-  tokenCache.set(repo, { token: tok.token, expires: Date.parse(tok.expires_at) || Date.now() + 30 * 60_000 });
+  tokenCache.set(key, { token: tok.token, expires: Date.parse(tok.expires_at) || Date.now() + 30 * 60_000 });
   return tok.token;
 }
 
