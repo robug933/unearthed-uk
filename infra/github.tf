@@ -84,12 +84,8 @@ resource "github_repository_ruleset" "main" {
     actor_type  = "RepositoryRole"
     bypass_mode = "pull_request"
   }
-  # The submission App commits listing checks and photo moves straight to main.
-  bypass_actors {
-    actor_id    = var.submission_app.id
-    actor_type  = "Integration"
-    bypass_mode = "always"
-  }
+  # Nothing else: the submission App proposes its listing checks and photo moves as pull requests
+  # like everyone else, and the scope check keeps them to data.
 
   rules {
     deletion         = true
