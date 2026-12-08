@@ -110,12 +110,33 @@ function setUp(root: HTMLElement) {
     }
     const what = `${r.marketplace} ${r.label} ${r.listingId}`;
 
+    if (r.kind === 'recorded' && r.entry.problems === false && r.entry.noProblemsFound) {
+      const page = ownPage(r.entry.page);
+      const c = r.entry.noProblemsFound;
+      return show(
+        null,
+        el(
+          'p',
+          {},
+          el('strong', { textContent: c.current ? 'Checked: no problems found.' : 'Checked over a year ago: no problems found then.' }),
+          ` A buyer checked ${what} (“${r.entry.name}”) on ${date(c.date)} and found nothing wrong. That’s not a safety certificate: sellers can change what they ship.`,
+        ),
+        el(
+          'p',
+          { className: 'mt-3 flex flex-wrap gap-2' },
+          ...(page ? [el('a', { className: 'btn btn-primary', href: page, textContent: 'See what was checked' })] : []),
+          el('a', { className: 'btn btn-secondary', href: submitLinkFor(d.submit!, r.canonicalUrl), textContent: 'Found a problem? Send evidence' }),
+        ),
+      );
+    }
+
     if (r.kind === 'recorded') {
       const page = ownPage(r.entry.page);
       const reports = `${r.entry.reports} report${r.entry.reports === 1 ? '' : 's'}`;
       return show(
         null,
         el('p', {}, el('strong', { textContent: 'Yes, it’s on Unearthed.' }), ` ${what} is recorded under “${r.entry.name}”, with ${reports}. ${statusLine(r)}`.trimEnd()),
+        ...(r.entry.fixedSince ? [el('p', { className: 'mt-2' }, el('strong', { textContent: 'Since fixed?' }), ` A later check, on ${date(r.entry.fixedSince)}, found no problems. The original report is still shown.`)] : []),
         el(
           'p',
           { className: 'mt-3 flex flex-wrap gap-2' },

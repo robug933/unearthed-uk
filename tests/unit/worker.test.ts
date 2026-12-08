@@ -212,6 +212,40 @@ describe('web submission', () => {
     ).rejects.toMatchObject({ code: 'needs-listing-details' });
   });
 
+  it('takes a "checked: no problems found" report with at least three passed checks', async () => {
+    const passed = [
+      { hazard: 'plug-not-bs1363', description: 'Moulded BS 1363 plug.', photos: [0] },
+      { hazard: 'pin-sleeves-missing', description: 'Live and neutral pins are sleeved.', photos: [0] },
+      { hazard: 'no-earth-connection', description: 'Earth wire connected; continuity 0.1 ohm.', photos: [0] },
+    ];
+    const checked = { ...base, findings: [], passed, actions: [] };
+    expect(submissionSchema.safeParse({ ...checked, passed: passed.slice(0, 2) }).success).toBe(false);
+    expect(submissionSchema.safeParse({ ...checked, passed: [] }).success).toBe(false);
+    const ctx = { data, repo: fixtureRepo(FIXTURE), dataPath: 'data', today: '2026-12-07', suffix: 'chk1' };
+    await expect(planSubmission(submissionSchema.parse({ ...base, passed: [{ ...passed[2]! }] }), user, ctx)).rejects.toThrow(/only be listed once/);
+
+    const plan = await planSubmission(submissionSchema.parse(checked), user, ctx);
+    expect(plan.noProblems).toBe(true);
+    const dir = fixtureWithOverlay();
+    try {
+      for (const f of plan.files) {
+        const target = path.join(dir, f.path.replace(/^data\//, ''));
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, f.content);
+      }
+      const photo = path.join(dir, plan.photoPaths[0]!.replace(/^data\//, ''));
+      fs.mkdirSync(path.dirname(photo), { recursive: true });
+      fs.writeFileSync(photo, await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#888' } }).jpeg().toBuffer());
+      const r = await validateData(dir, { checkPhotos: true });
+      expect(r.issues.filter((i) => i.level === 'error')).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    const report = plan.files.find((f) => f.path.endsWith('report.md'))!.content;
+    expect(report).toContain('passed:');
+    expect(report).toContain('findings: []');
+  });
+
   it('requires a description and a photo for every problem, and an account', () => {
     expect(submissionSchema.safeParse({ ...base, findings: [{ hazard: 'no-earth-connection', description: 'x', photos: [] }] }).success).toBe(false);
     expect(submissionSchema.safeParse({ ...base, findings: [{ hazard: 'no-earth-connection', description: ' ', photos: [0] }] }).success).toBe(false);

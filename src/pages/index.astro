@@ -9,12 +9,13 @@ import type { ProductView } from '../lib/model';
 
 const model = await getModel();
 const { stats } = model;
-const publicProducts = model.products.filter((p) => p.public);
+// Products with problems: "checked: no problems found" ones have their own page.
+const publicProducts = model.products.filter((p) => p.public && p.kind === 'problems');
 
 // Latest reports, one card per product.
 const latest: ProductView[] = [];
 for (const r of model.reports) {
-  if (r.public && r.product.public && !latest.includes(r.product)) latest.push(r.product);
+  if (r.public && !r.noProblems && r.product.public && r.product.kind === 'problems' && !latest.includes(r.product)) latest.push(r.product);
   if (latest.length === 6) break;
 }
 const longest = publicProducts

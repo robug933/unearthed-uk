@@ -74,11 +74,21 @@ body:
         - other
     validations:
       required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: What did you find?
+      description: "\"No problems found\" needs at least 3 checks, each with a photo. It is listed as \"checked: no problems found\", never as safe, and the seller isn't named."
+      options:
+        - At least one problem
+        - "No problems: I made at least 3 checks and everything was fine"
+    validations:
+      required: true
   - type: checkboxes
     id: hazards
     attributes:
-      label: What's wrong with it?
-      description: Tick everything you found. Each one is explained on the hazards page of the site.
+      label: What's wrong with it? (or, if you found no problems, what you checked)
+      description: Tick everything you found, or everything you checked. Each one is explained on the hazards page of the site.
       options:
         - label: No earth connection [no-earth-connection]
         - label: Poor earth continuity [earth-continuity-fail]

@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { z } from 'zod';
 import { checkbox, confirm, input, number, select } from '@inquirer/prompts';
 import { loadRawData, resolveDataDir } from '../src/lib/fs-data.ts';
-import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, hazardSchema, listingSchema, marketplaceSchema, productSchema, sellerSchema } from '../src/lib/schema.ts';
+import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, MIN_PASSED_CHECKS, hazardSchema, listingSchema, marketplaceSchema, productSchema, sellerSchema } from '../src/lib/schema.ts';
 import { isValidListingId, normaliseListingId, parseListingUrl, type MarketplaceRules } from '../src/lib/marketplaces.ts';
 import { todayIso } from '../src/lib/metrics.ts';
 import { productSlug, randomSuffix, scaffold, slugify, type ScaffoldAction, type ScaffoldInput, type ScaffoldPhoto } from './lib/scaffold.ts';
@@ -231,25 +231,39 @@ console.log('\nYour purchase\n');
 const purchased = await input({ message: 'Order date (YYYY-MM-DD, blank if unsure):', validate: isDate });
 const price = await number({ message: 'Price paid in £ (blank if unsure):', required: false, min: 0, step: 'any', default: details.priceGbp });
 const markings = await checkbox({ message: 'Markings on the product or its label:', choices: MARKINGS.map((m) => ({ value: m })) });
+const noProblems = await select({
+  message: 'What did you find?',
+  choices: [
+    { name: 'At least one problem', value: false },
+    { name: `No problems: I made at least ${MIN_PASSED_CHECKS} checks and everything was fine (listed as "checked: no problems found", not as safe)`, value: true },
+  ],
+});
 const found = await checkbox({
-  message: "What's wrong? (space to select, enter when done)",
+  message: noProblems ? `Which checks did you make? (at least ${MIN_PASSED_CHECKS})` : "What's wrong? (space to select, enter when done)",
   choices: hazards.map((h) => ({ name: `${h.data.title} — ${h.data.summary}`, value: h.id })),
   required: true,
+  validate: (c) => !noProblems || c.length >= MIN_PASSED_CHECKS || `Choose at least ${MIN_PASSED_CHECKS}.`,
   pageSize: 15,
 });
 const hazardTitle = (id: string) => hazards.find((h) => h.id === id)?.data.title ?? id;
 
-console.log('\nFor each problem, say what you saw or measured, in plain facts (e.g. "The earth pin is plastic. Nothing is connected to it.").\n');
+console.log(
+  noProblems
+    ? '\nFor each check, say what you looked at and what you saw (e.g. "Moulded plug marked BS 1363/A; pins sleeved."). Each needs a photo.\n'
+    : '\nFor each problem, say what you saw or measured, in plain facts (e.g. "The earth pin is plastic. Nothing is connected to it.").\n',
+);
 const findings: ScaffoldInput['report']['findings'] = [];
+const passed: NonNullable<ScaffoldInput['report']['passed']> = [];
 for (const h of found) {
   const description = await input({ message: `${hazardTitle(h)}:${blankToTodo}` });
-  findings.push({ hazard: h, description, photos: [] });
+  (noProblems ? passed : findings).push({ hazard: h, description, photos: [] });
 }
+const checks = [...findings, ...passed];
 
 // 3. Photos ---------------------------------------------------------------------------------------
-const picked = await askForPhotos(findings.map((f) => ({ hazard: f.hazard, title: hazardTitle(f.hazard) })));
+const picked = await askForPhotos(checks.map((f) => ({ hazard: f.hazard, title: hazardTitle(f.hazard) })));
 const photos: ScaffoldPhoto[] = picked.map(({ file, caption, kind }) => ({ file, caption, kind }));
-for (const p of picked) for (const f of findings) if (p.shows.includes(f.hazard)) f.photos!.push(p.file);
+for (const p of picked) for (const f of checks) if (p.shows.includes(f.hazard)) f.photos!.push(p.file);
 
 // 4. Who you told ---------------------------------------------------------------------------------
 const actions: ScaffoldAction[] = [];
@@ -257,7 +271,7 @@ const defaultOrg: Partial<Record<(typeof ACTION_TARGETS)[number], string>> = {
   marketplace: `${mp.data.name} customer service`,
   'trading-standards': 'Citizens Advice consumer helpline',
 };
-let another = await confirm({ message: 'Have you reported it to anyone yet (the marketplace, seller, Trading Standards…)?', default: false });
+let another = !noProblems && (await confirm({ message: 'Have you reported it to anyone yet (the marketplace, seller, Trading Standards…)?', default: false }));
 while (another) {
   const to = await select({ message: 'Who did you tell?', choices: ACTION_TARGETS.map((t) => ({ value: t })) });
   const organisation = await input({ message: 'Organisation (who exactly):', required: true, default: defaultOrg[to] });
@@ -277,6 +291,7 @@ answers.report = {
   ...(price !== undefined && { priceGbp: price }),
   markings,
   findings,
+  passed,
   photos,
   actions,
   account,
@@ -318,7 +333,8 @@ const todos: string[] = [];
 const inReport = `in ${rel}/report.md`;
 if (!photos.length) todos.push(`Add your photos: put them in inbox/ and run npm run add:photos -- ${reportId}`);
 if (findings.some((f) => !f.description?.trim())) todos.push(`Describe each problem (the TODO lines under findings) ${inReport}`);
+if (passed.some((f) => !f.description.trim())) todos.push(`Describe each check (the TODO lines under passed) ${inReport}`);
 if (!account.trim()) todos.push(`Write your account (the TODO at the bottom) ${inReport}`);
-if (!actions.length) todos.push(`When you report it to someone, add it under actions: ${inReport}`);
+if (!actions.length && !noProblems) todos.push(`When you report it to someone, add it under actions: ${inReport}`);
 todos.push('npm run validate', 'npm run dev, and check the page at http://localhost:4321/', 'Open a pull request');
 console.log(`\nNext:\n${todos.map((t, n) => `  ${n + 1}. ${t}`).join('\n')}\n`);

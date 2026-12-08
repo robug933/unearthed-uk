@@ -18,6 +18,7 @@ export const paths = {
   home: () => url(),
   products: () => url('products/'),
   product: (slug: string) => url(`products/${slug}/`),
+  checked: () => url('checked/'),
   marketplaces: () => url('marketplaces/'),
   marketplace: (id: string) => url(`marketplaces/${id}/`),
   sellers: () => url('sellers/'),

@@ -46,7 +46,7 @@ describe('CSV', async () => {
   it('has one row per public listing', () => {
     const lines = buildCsv(model, ctx).trimEnd().split('\r\n');
     expect(lines[0]).toBe(CSV_COLUMNS.join(','));
-    expect(lines).toHaveLength(1 + model.stats.listings);
+    expect(lines).toHaveLength(1 + model.listings.filter((l) => l.public).length);
   });
   it('escapes quotes, commas and formula-like cells', () => {
     expect(csvCell('a "b", c')).toBe('"a ""b"", c"');

@@ -50,15 +50,19 @@ if (!fm) {
 }
 const doc = parseDocument(fm[1]!);
 const photosNode = doc.get('photos') as YAMLSeq | undefined;
-const findingsNode = doc.get('findings') as YAMLSeq | undefined;
-if (!isSeq(findingsNode) || !findingsNode.items.length) {
-  console.error('This report has no findings yet; add at least one under findings: first.');
+// Problems found, and checks that found nothing wrong ("no problems found" reports have only these).
+const checkMaps = (['findings', 'passed'] as const).flatMap((key) => {
+  const node = doc.get(key);
+  return isSeq(node) ? (node.items.filter(isMap) as YAMLMap[]) : [];
+});
+if (!checkMaps.length) {
+  console.error('This report has no findings or passed checks yet; add them under findings: (or passed:) first.');
   process.exit(1);
 }
-const findings = findingsNode.items.filter(isMap).map((m) => ({ hazard: String((m as YAMLMap).get('hazard')), title: hazardTitle(String((m as YAMLMap).get('hazard'))) }));
+const findings = checkMaps.map((m) => ({ hazard: String(m.get('hazard')), title: hazardTitle(String(m.get('hazard'))) }));
 const existing = isSeq(photosNode) ? photosNode.items.filter(isMap).map((m) => String((m as YAMLMap).get('file'))) : [];
 const onDisk = fs.existsSync(path.join(match.dir, 'photos')) ? fs.readdirSync(path.join(match.dir, 'photos')) : [];
-console.log(`\n  ${match.id}: ${existing.length} photo(s) so far, ${findings.length} problem(s): ${findings.map((f) => f.title).join(', ')}`);
+console.log(`\n  ${match.id}: ${existing.length} photo(s) so far, ${findings.length} check(s): ${findings.map((f) => f.title).join(', ')}`);
 
 // 3. Ask, update and copy ---------------------------------------------------------------------------
 const picked = await askForPhotos(findings, existing.length, new Set([...existing, ...onDisk]));
@@ -73,7 +77,7 @@ for (const p of picked) {
     photosNode.items.push(entry);
   } else doc.set('photos', doc.createNode([entry]));
 }
-for (const m of findingsNode.items.filter(isMap) as YAMLMap[]) {
+for (const m of checkMaps) {
   const add = picked.filter((p) => p.shows.includes(String(m.get('hazard')))).map((p) => p.file);
   if (!add.length) continue;
   const list = m.get('photos');

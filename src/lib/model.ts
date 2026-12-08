@@ -88,6 +88,12 @@ export interface ReportView {
   product: ProductView;
   photos: PhotoRef[];
   findings: FindingView[];
+  /** Checks that found nothing wrong. */
+  passed: FindingView[];
+  /** No findings: a "checked: no problems found" report. */
+  noProblems: boolean;
+  /** When the product was checked: the purchase date if given, else the submission date. */
+  checkedOn: string;
   actions: ActionView[];
   public: boolean;
   draft: boolean;
@@ -160,8 +166,16 @@ export interface ListingView {
   marketplace: MarketplaceView;
   seller?: SellerView;
   product: ProductView;
-  /** Public reports only. */
+  /** Public reports only, both kinds. */
   reports: ReportView[];
+  /** Public reports that found problems. */
+  problemReports: ReportView[];
+  /** At least one public report found problems. Only these count anywhere problems are counted. */
+  hasProblems: boolean;
+  /** The latest public "no problems found" report, and whether it's recent enough to count. */
+  lastChecked?: { date: string; report: ReportView; current: boolean };
+  /** Reported with problems, then a later check found none: the date of that check. */
+  fixedSince?: string;
   hazards: HazardView[];
   firstReported?: string;
   metrics: ListingMetrics;
@@ -183,9 +197,13 @@ export interface TimelineEvent {
   listing?: ListingView;
 }
 
+/** "problems": at least one listing was reported with problems. "checked": only "no problems found" reports. */
+export type ProductKind = 'problems' | 'checked';
+
 export interface ProductView {
   id: string;
   data: Product;
+  kind: ProductKind;
   /** Public listings only. */
   listings: ListingView[];
   /** Public reports only. */
@@ -210,12 +228,17 @@ export interface ProductView {
 }
 
 export interface SiteStats {
+  /** Products with problems (the "checked" ones are counted separately). */
   products: number;
   listings: number;
   liveAfterReport: number;
   marketplaces: number;
   reports: number;
   sellers: number;
+  /** Products with only "no problems found" reports. */
+  checkedProducts: number;
+  /** Listings reported with problems that a later check found fixed. */
+  fixedListings: number;
 }
 
 export interface Model {
@@ -244,6 +267,9 @@ export interface Model {
     regulation: Map<string, RegulationView>;
   };
 }
+
+/** A "no problems found" check counts as current for this long; after that it shows its age. */
+export const CHECK_CURRENT_DAYS = 365;
 
 export const severityRank = (s: Severity) => SEVERITIES.indexOf(s);
 export const verificationRank = (v: Verification) => VERIFICATION_LEVELS.indexOf(v);
@@ -354,6 +380,7 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
     product.set(e.id, {
       id: e.id,
       data: e.data,
+      kind: 'checked',
       listings: [],
       reports: [],
       hazards: [],
@@ -392,6 +419,8 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
       seller: s,
       product: prod,
       reports: [],
+      problemReports: [],
+      hasProblems: false,
       hazards: [],
       metrics: { status: 'unknown' },
       public: false,
@@ -433,6 +462,19 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
         photos: f.photos.map((file) => photoOrProblem(file, `finding "${f.hazard}"`)).filter((p): p is PhotoRef => !!p),
       });
     }
+    const passed: FindingView[] = [];
+    for (const c of e.data.passed) {
+      const h = hazard.get(c.hazard);
+      if (!h) {
+        problems.push(`report ${e.id}: passed check for unknown hazard "${c.hazard}"`);
+        continue;
+      }
+      passed.push({
+        hazard: h,
+        description: c.description,
+        photos: c.photos.map((file) => photoOrProblem(file, `passed check "${c.hazard}"`)).filter((p): p is PhotoRef => !!p),
+      });
+    }
     const actions: ActionView[] = [...e.data.actions].sort(byDateAsc((a) => a.date)).map((a) => ({
       ...a,
       screenshotPhoto: a.screenshot ? photoOrProblem(a.screenshot, `action on ${a.date}`) : undefined,
@@ -448,6 +490,9 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
       product: l.product,
       photos: [...photos.values()],
       findings,
+      passed,
+      noProblems: e.data.findings.length === 0,
+      checkedOn: e.data.purchased ?? e.data.submitted,
       actions,
       public: isPublic,
       draft: e.data.draft || e.data.verification === 'pending',
@@ -459,22 +504,36 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
 
   for (const l of listing.values()) {
     l.public = l.reports.length > 0 && (showDrafts || !l.draft);
+    l.problemReports = l.reports.filter((r) => !r.noProblems);
+    l.hasProblems = l.problemReports.length > 0;
     l.firstReported = minDate(
-      l.reports.flatMap((r) => r.actions.filter((a) => REPORTING_TARGETS.has(a.to)).map((a) => a.date)),
+      l.problemReports.flatMap((r) => r.actions.filter((a) => REPORTING_TARGETS.has(a.to)).map((a) => a.date)),
     );
     l.metrics = listingMetrics(l.data.checks, l.firstReported, today);
-    l.hazards = uniqueHazards(l.reports.flatMap((r) => r.findings.map((f) => f.hazard)));
+    l.hazards = uniqueHazards(l.problemReports.flatMap((r) => r.findings.map((f) => f.hazard)));
+    const lastCheck = l.reports.filter((r) => r.noProblems).sort(byDateAsc((r) => r.checkedOn)).at(-1);
+    if (lastCheck) {
+      l.lastChecked = { date: lastCheck.checkedOn, report: lastCheck, current: daysBetween(lastCheck.checkedOn, today) <= CHECK_CURRENT_DAYS };
+      const lastProblem = l.problemReports.map((r) => r.checkedOn).sort().at(-1);
+      if (lastProblem && lastCheck.checkedOn > lastProblem) {
+        l.fixedSince = lastCheck.checkedOn;
+        // Fixed: no longer "still on sale after being reported".
+        delete l.metrics.daysOnSaleSinceReported;
+      }
+    }
   }
 
   for (const p of product.values()) {
     p.listings = [...listing.values()].filter((l) => l.public && l.product === p);
     p.public = p.listings.length > 0 && (showDrafts || !p.draft);
     if (!p.public) continue;
+    p.kind = p.listings.some((l) => l.hasProblems) ? 'problems' : 'checked';
     p.reports = p.listings.flatMap((l) => l.reports).sort(byDateAsc((r) => r.data.submitted));
     p.hazards = uniqueHazards(p.reports.flatMap((r) => r.findings.map((f) => f.hazard)));
     p.worstSeverity = p.hazards[0]?.data.severity;
     p.marketplaces = unique(p.listings.map((l) => l.marketplace));
-    p.sellers = unique(p.listings.flatMap((l) => (l.seller ? [l.seller] : [])));
+    // Sellers are named only for listings with problems.
+    p.sellers = unique(p.listings.flatMap((l) => (l.seller && l.hasProblems ? [l.seller] : [])));
     const live = p.listings.filter((l) => l.metrics.status === 'live');
     p.status = live.length > 0 ? 'on-sale' : p.listings.every((l) => l.metrics.status === 'removed') ? 'removed' : 'unknown';
     p.firstReported = minDate(p.listings.map((l) => l.firstReported));
@@ -490,7 +549,10 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
   }
 
   const publicListings = [...listing.values()].filter((l) => l.public);
-  for (const l of publicListings) {
+  // Marketplaces, sellers and every count are about problems: listings only checked are left out,
+  // and nobody is named for selling something that passed.
+  const problemListings = publicListings.filter((l) => l.hasProblems);
+  for (const l of problemListings) {
     l.marketplace.listings.push(l);
     l.marketplace.reports.push(...l.reports);
     if (l.seller) {
@@ -505,6 +567,7 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
 
   for (const mp of marketplace.values()) {
     mp.products = unique(mp.listings.map((l) => l.product));
+    mp.reports = mp.reports.filter((r) => !r.noProblems);
     const toMarketplace = mp.reports.flatMap((r) =>
       r.actions.filter((a) => a.to === 'marketplace').map((a) => ({ a, r })),
     );
@@ -586,15 +649,17 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
     });
 
   const products = [...product.values()].sort(productOrder);
-  const publicProducts = products.filter((p) => p.public);
-  const publicReports = [...report.values()].filter((r) => r.public);
+  const publicProducts = products.filter((p) => p.public && p.kind === 'problems');
+  const publicReports = [...report.values()].filter((r) => r.public && !r.noProblems);
   const stats: SiteStats = {
     products: publicProducts.length,
-    listings: publicListings.length,
-    liveAfterReport: publicListings.filter((l) => l.metrics.daysOnSaleSinceReported !== undefined).length,
+    listings: problemListings.length,
+    liveAfterReport: problemListings.filter((l) => l.metrics.daysOnSaleSinceReported !== undefined).length,
     marketplaces: [...marketplace.values()].filter((m) => m.listings.length > 0).length,
     reports: publicReports.length,
     sellers: [...seller.values()].filter((s) => s.public).length,
+    checkedProducts: products.filter((p) => p.public && p.kind === 'checked').length,
+    fixedListings: publicListings.filter((l) => l.fixedSince).length,
   };
 
   return {
@@ -706,7 +771,7 @@ function buildTimeline(p: ProductView): TimelineEvent[] {
         listing: r.listing,
       });
     }
-    events.push({ date: r.data.submitted, kind: 'submitted', title: 'Evidence submitted to Unearthed', ...(several && { detail: `Report ${r.id}` }), report: r, listing: r.listing });
+    events.push({ date: r.data.submitted, kind: 'submitted', title: r.noProblems ? `Checked on ${where(r.listing)}: no problems found` : 'Evidence submitted to Unearthed', ...(several && { detail: `Report ${r.id}` }), report: r, listing: r.listing });
   }
   for (const l of p.listings) {
     for (const c of l.data.checks) {

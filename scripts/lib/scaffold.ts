@@ -32,6 +32,8 @@ export interface ScaffoldInput {
     markings: string[];
     /** One per hazard found. A blank description becomes a TODO for the contributor to fill in. */
     findings: { hazard: string; description?: string; photos?: string[] }[];
+    /** Checks that found nothing wrong. With no findings, at least 3 make a "no problems found" report. */
+    passed?: { hazard: string; description: string; photos: string[] }[];
     photos?: ScaffoldPhoto[];
     actions?: ScaffoldAction[];
     /** The contributor's account (the report body). Blank becomes a TODO. */
@@ -150,6 +152,7 @@ export function scaffold(input: ScaffoldInput): { files: ScaffoldFile[]; reportI
       description: f.description?.trim() || TODO_DESCRIPTION,
       photos: f.photos ?? [],
     })),
+    ...(r.passed?.length && { passed: r.passed.map((f) => ({ ...f, description: f.description.trim() || TODO_DESCRIPTION })) }),
     actions: r.actions ?? [],
   };
   const body = `${r.account?.trim() || TODO_ACCOUNT}\n`;

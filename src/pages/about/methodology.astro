@@ -1,6 +1,8 @@
 ---
 import Prose from '../../layouts/Prose.astro';
 import { paths } from '../../lib/links';
+import { MIN_PASSED_CHECKS } from '../../lib/schema';
+import { CHECK_CURRENT_DAYS } from '../../lib/model';
 ---
 
 <Prose eyebrow="About" title="Methodology" lede="How evidence is checked, how products are grouped, and how every number on the site is worked out.">
@@ -10,6 +12,7 @@ import { paths } from '../../lib/links';
     <li><strong>Listing:</strong> one page on one marketplace, identified by the marketplace’s own ID (for example an Amazon ASIN). Each listing has exactly one record.</li>
     <li><strong>Seller:</strong> the business named as the seller on the listing, with the details shown on its marketplace profile.</li>
     <li><strong>Report:</strong> one buyer’s purchase: their findings and photos, and who they told and what was said.</li>
+    <li><strong>“Checked: no problems found” report:</strong> a buyer’s purchase where every check they made passed. See <a href="#checked">below</a>.</li>
     <li><strong>Check:</strong> a dated sighting of whether a listing is still on sale, ideally with an archived copy of the page.</li>
   </ul>
 
@@ -26,6 +29,22 @@ import { paths } from '../../lib/links';
   <p>
     We cannot examine every product in person. We rely on clear photographs of simple, objective checks, such as an empty earth terminal or an open-circuit meter
     reading, which are hard to fake and easy for anyone to repeat.
+  </p>
+
+  <h2 id="checked">“Checked: no problems found”</h2>
+  <p>
+    A buyer can also send evidence that their product passed. It needs at least {MIN_PASSED_CHECKS} of the same unplugged checks, each with a photo that shows it, and
+    a maintainer reviews it like any other report. These records:
+  </p>
+  <ul>
+    <li>never say a product is safe. They show that one buyer’s unit passed the checks listed, on the date given. Another unit, or the next batch, may not;</li>
+    <li>go in their own <a href={paths.checked()}>Checked</a> section, and are left out of every count of problems, marketplaces and sellers;</li>
+    <li>don’t name the seller;</li>
+    <li>are shown as over a year old once the latest check is more than {CHECK_CURRENT_DAYS} days old.</li>
+  </ul>
+  <p>
+    When a reported listing is later checked with no problems found, it is shown as <strong>fixed since</strong> that date. Its earlier reports, and the
+    seller’s name, stay on the record.
   </p>
 
   <h2>Grouping the same product</h2>
@@ -51,6 +70,7 @@ import { paths } from '../../lib/links';
 
   <h2>Limitations</h2>
   <ul>
+    <li>“No problems found” is about one unit and the checks listed. It is not a safety test, and it can’t show that a product is safe.</li>
     <li>The data covers products people have chosen to report. It shows that problems exist, not how common they are on each marketplace.</li>
     <li>Listing checks are periodic, so status can lag by days or weeks.</li>
     <li>Marketplaces with more reports here are not necessarily worse. They may just be more widely used.</li>

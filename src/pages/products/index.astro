@@ -7,7 +7,8 @@ import { paths } from '../../lib/links';
 import { CATEGORY_LABEL } from '../../lib/format';
 
 const model = await getModel();
-const products = model.products.filter((p) => p.public);
+// Products with problems; those only checked with no problems found are on /checked/.
+const products = model.products.filter((p) => p.public && p.kind === 'problems');
 const categories = [...new Set(products.map((p) => p.data.category))];
 ---
 
@@ -18,6 +19,9 @@ const categories = [...new Set(products.map((p) => p.data.category))];
     lede="Each product is one physical design, grouped across every listing, marketplace and brand name it has been seen under. Products still on sale come first."
   >
     <p class="mt-4"><a href={paths.search()} class="font-semibold">Search and filter by marketplace, hazard or status →</a></p>
+    {model.stats.checkedProducts + model.stats.fixedListings > 0 && (
+      <p class="mt-2"><a href={paths.checked()}>Checked with no problems found, and listings since fixed →</a></p>
+    )}
   </PageHeader>
   {products.length === 0 && <p class="text-muted">No products have been published yet.</p>}
   {

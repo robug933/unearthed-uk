@@ -18,10 +18,10 @@ export interface FindingGroup {
  * Findings by hazard: worst severity first, then the most often reported. Within a hazard, in
  * report order (oldest first). A hazard found by three buyers is one group, not three cards.
  */
-export function groupFindings(p: Pick<ProductView, 'reports'>): FindingGroup[] {
+export function groupFindings(p: Pick<ProductView, 'reports'>, which: 'findings' | 'passed' = 'findings'): FindingGroup[] {
   const groups = new Map<string, FindingGroup>();
   for (const report of p.reports) {
-    for (const finding of report.findings) {
+    for (const finding of report[which]) {
       const g = groups.get(finding.hazard.id) ?? { hazard: finding.hazard, entries: [], reports: 0 };
       if (!g.entries.some((e) => e.report === report)) g.reports++;
       g.entries.push({ report, finding });
@@ -31,6 +31,14 @@ export function groupFindings(p: Pick<ProductView, 'reports'>): FindingGroup[] {
   return [...groups.values()].sort(
     (a, b) => severityRank(a.hazard.data.severity) - severityRank(b.hazard.data.severity) || b.reports - a.reports || a.hazard.data.title.localeCompare(b.hazard.data.title),
   );
+}
+
+/** Checks that found nothing wrong, by hazard (the same shape as findings). */
+export const groupPassed = (p: Pick<ProductView, 'reports'>) => groupFindings(p, 'passed');
+
+/** The newest "no problems found" check among a product's listings. */
+export function latestCheck(p: Pick<ProductView, 'listings'>): NonNullable<ListingView['lastChecked']> | undefined {
+  return p.listings.flatMap((l) => (l.lastChecked ? [l.lastChecked] : [])).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
 }
 
 /** One marketplace and the product's listings on it. */

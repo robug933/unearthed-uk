@@ -1,0 +1,7 @@
+product: example-usb-charger
+url: https://www.ebay.co.uk/itm/987654321098
+title_as_listed: USB plug charger 5V 2A UK
+seller: ebay-uk/example-lamps-uk
+fulfilled_by: seller
+checks:
+  - { date: 2026-11-03, status: live }

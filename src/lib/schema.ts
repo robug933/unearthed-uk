@@ -208,6 +208,19 @@ export const findingSchema = z.strictObject({
   photos: z.array(photoFile).default([]),
 });
 
+/** A check that found nothing wrong: the hazard was looked for, and the photos show what was seen. */
+export const passedCheckSchema = z.strictObject({
+  /** A code from data/hazards.yaml: what was checked for. */
+  hazard: slug,
+  /** Facts only: what was checked and what was seen, e.g. "BS 1363 plug, 13 A fuse, sleeved pins". */
+  description: text,
+  /** File names from this report's photos list that show it. At least one. */
+  photos: z.array(photoFile).min(1, 'each passed check needs at least one photo'),
+});
+
+/** "No problems found" needs at least this many passed checks (and no findings). */
+export const MIN_PASSED_CHECKS = 3;
+
 export const actionSchema = z.strictObject({
   date: isoDate,
   to: z.enum(ACTION_TARGETS),
@@ -238,9 +251,27 @@ export const reportSchema = z.strictObject({
   verification: z.enum(VERIFICATION_LEVELS).default('pending'),
   verification_note: text.optional(),
   photos: z.array(photoSchema).default([]),
-  findings: z.array(findingSchema).min(1, 'a report needs at least one finding'),
+  /** Problems found. A report with none is a "checked: no problems found" report. */
+  findings: z.array(findingSchema).default([]),
+  /** Checks that found nothing wrong. Never "safe": only what was looked at, on that date. */
+  passed: z.array(passedCheckSchema).default([]),
   actions: z.array(actionSchema).default([]),
   draft: z.boolean().default(false),
+}).superRefine((r, ctx) => {
+  if (!r.findings.length && r.passed.length < MIN_PASSED_CHECKS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['findings'],
+      message: `a report needs at least one finding, or (for "no problems found") at least ${MIN_PASSED_CHECKS} passed checks`,
+    });
+  }
+  const found = new Set(r.findings.map((f) => f.hazard));
+  const seen = new Set<string>();
+  r.passed.forEach((c, i) => {
+    if (found.has(c.hazard)) ctx.addIssue({ code: 'custom', path: ['passed', i, 'hazard'], message: `"${c.hazard}" is both a finding and a passed check` });
+    if (seen.has(c.hazard)) ctx.addIssue({ code: 'custom', path: ['passed', i, 'hazard'], message: `"${c.hazard}" is listed twice` });
+    seen.add(c.hazard);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -311,6 +342,7 @@ export type Listing = z.output<typeof listingSchema>;
 export type Product = z.output<typeof productSchema>;
 export type Photo = z.output<typeof photoSchema>;
 export type Finding = z.output<typeof findingSchema>;
+export type PassedCheck = z.output<typeof passedCheckSchema>;
 export type Action = z.output<typeof actionSchema>;
 export type Report = z.output<typeof reportSchema>;
 export type Hazard = z.output<typeof hazardSchema>;

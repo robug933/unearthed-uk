@@ -6,7 +6,8 @@
  * at /schema/api/*.json, and tests check every payload against them.
  */
 import { z } from 'zod';
-import type { ListingView, Model, PhotoRef, ProductView, ReportView } from './model.ts';
+import type { FindingView, ListingView, Model, PhotoRef, ProductView, ReportView } from './model.ts';
+import { latestCheck } from './product-page.ts';
 import {
   ACTION_OUTCOMES,
   ACTION_TARGETS,
@@ -59,6 +60,9 @@ export const reportOut = z.object({
   markings: z.array(z.enum(MARKINGS)),
   verification: z.enum(VERIFICATION_LEVELS),
   findings: z.array(z.object({ hazard: z.string(), description: z.string(), photos: z.array(z.string()) })),
+  /** Checks that found nothing wrong. A report with no findings is a "checked: no problems found" report. */
+  passed: z.array(z.object({ hazard: z.string(), description: z.string(), photos: z.array(z.string()) })),
+  no_problems_found: z.boolean(),
   actions: z.array(
     z.object({
       date,
@@ -94,6 +98,12 @@ export const listingOut = z.object({
   hazards: z.array(z.string()),
   relisted_from: z.string().nullable(),
   checks: z.array(checkSchema),
+  /** False when every report on this listing found no problems. Such listings don't name the seller. */
+  has_problems: z.boolean(),
+  /** The latest "no problems found" report, and whether it's under a year old. */
+  last_checked_no_problems: z.object({ date, current: z.boolean() }).nullable(),
+  /** Set when a "no problems found" report came after the last problem report. */
+  fixed_since: date.nullable(),
 });
 
 export const productSummaryOut = z.object({
@@ -115,6 +125,9 @@ export const productSummaryOut = z.object({
   report_count: z.number().int(),
   identifiers: z.object({ model_codes: z.array(z.string()), brands: z.array(z.string()), eans: z.array(z.string()) }),
   hero_photo: z.string().nullable(),
+  /** "problems": at least one listing has a problem report. "checked": only "no problems found" reports. Not a safety certificate. */
+  kind: z.enum(['problems', 'checked']),
+  last_checked_no_problems: z.object({ date, current: z.boolean() }).nullable(),
 });
 
 export const apiSchemas = {
@@ -138,7 +151,14 @@ export const apiSchemas = {
     /** Key: "<marketplace>:<listing id>", e.g. "amazon-uk:B0ABCDEFGH". */
     listings: z.record(
       z.string(),
-      z.object({ product: z.string(), page: z.string(), status: listingStatus, worst_severity: z.enum(SEVERITIES).nullable(), hazards: z.array(z.string()) }),
+      z.object({
+        product: z.string(),
+        page: z.string(),
+        status: listingStatus,
+        worst_severity: z.enum(SEVERITIES).nullable(),
+        hazards: z.array(z.string()),
+        has_problems: z.boolean(),
+      }),
     ),
   }),
   marketplaces: z.object({
@@ -229,7 +249,13 @@ export function productSummary(p: ProductView, ctx: ApiContext): z.infer<typeof 
     report_count: p.reports.length,
     identifiers: p.data.identifiers,
     hero_photo: p.heroPhoto ? ctx.photoUrl(p.heroPhoto) : null,
+    kind: p.kind,
+    last_checked_no_problems: checkedJson(latestCheck(p)),
   };
+}
+
+function checkedJson(c: ListingView['lastChecked']): { date: string; current: boolean } | null {
+  return c ? { date: c.date, current: c.current } : null;
 }
 
 export function listingJson(l: ListingView): z.infer<typeof listingOut> {
@@ -240,7 +266,8 @@ export function listingJson(l: ListingView): z.infer<typeof listingOut> {
     url: l.data.url,
     title_as_listed: l.data.title_as_listed,
     product: l.product.id,
-    seller: l.seller ? { id: l.seller.id, name: l.seller.data.name } : null,
+    // Nobody is named for selling something that passed its checks.
+    seller: l.seller && l.hasProblems ? { id: l.seller.id, name: l.seller.data.name } : null,
     sold_by: l.data.sold_by,
     fulfilled_by: l.data.fulfilled_by,
     status: l.metrics.status,
@@ -253,8 +280,13 @@ export function listingJson(l: ListingView): z.infer<typeof listingOut> {
     hazards: l.hazards.map((h) => h.id),
     relisted_from: nul(l.data.relisted_from),
     checks: l.data.checks,
+    has_problems: l.hasProblems,
+    last_checked_no_problems: checkedJson(l.lastChecked),
+    fixed_since: nul(l.fixedSince),
   };
 }
+
+const findingJson = (f: FindingView) => ({ hazard: f.hazard.id, description: f.description, photos: f.photos.map((p) => p.file) });
 
 export function reportJson(r: ReportView, ctx: ApiContext): z.infer<typeof reportOut> {
   return {
@@ -266,7 +298,9 @@ export function reportJson(r: ReportView, ctx: ApiContext): z.infer<typeof repor
     price_gbp: nul(r.data.price_gbp),
     markings: r.data.markings,
     verification: r.data.verification,
-    findings: r.findings.map((f) => ({ hazard: f.hazard.id, description: f.description, photos: f.photos.map((p) => p.file) })),
+    findings: r.findings.map(findingJson),
+    passed: r.passed.map(findingJson),
+    no_problems_found: r.noProblems,
     actions: r.actions.map((a) => ({
       date: a.date,
       to: a.to,
@@ -312,6 +346,7 @@ export function buildApi(model: Model, ctx: ApiContext) {
             status: l.metrics.status,
             worst_severity: nul(l.hazards[0]?.data.severity),
             hazards: l.hazards.map((h) => h.id),
+            has_problems: l.hasProblems,
           },
         ]),
       ),
@@ -399,6 +434,9 @@ export const CSV_COLUMNS = [
   'report_count',
   'verification',
   'page',
+  'has_problems',
+  'last_checked_no_problems',
+  'fixed_since',
 ] as const;
 
 export function csvCell(v: unknown): string {
@@ -412,6 +450,7 @@ export function csvCell(v: unknown): string {
 export function buildCsv(model: Model, ctx: ApiContext): string {
   const rows = publicListings(model).map((l) => {
     const p = l.product;
+    const seller = l.hasProblems ? l.seller : undefined;
     const row: Record<(typeof CSV_COLUMNS)[number], unknown> = {
       product_slug: p.id,
       product_name: p.data.name,
@@ -422,9 +461,9 @@ export function buildCsv(model: Model, ctx: ApiContext): string {
       listing_id: l.nativeId,
       listing_url: l.data.url,
       title_as_listed: l.data.title_as_listed,
-      seller_id: l.seller?.id,
-      seller_name: l.seller?.data.name,
-      seller_business_name: l.seller?.data.business_name,
+      seller_id: seller?.id,
+      seller_name: seller?.data.name,
+      seller_business_name: seller?.data.business_name,
       sold_by: l.data.sold_by,
       fulfilled_by: l.data.fulfilled_by,
       status: l.metrics.status,
@@ -437,6 +476,9 @@ export function buildCsv(model: Model, ctx: ApiContext): string {
       report_count: l.reports.length,
       verification: p.verification,
       page: ctx.pageUrl(`products/${p.id}/`),
+      has_problems: l.hasProblems,
+      last_checked_no_problems: l.lastChecked?.date,
+      fixed_since: l.fixedSince,
     };
     return CSV_COLUMNS.map((c) => csvCell(row[c])).join(',');
   });

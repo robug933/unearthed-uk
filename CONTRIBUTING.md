@@ -22,7 +22,7 @@ good evidence looks like. The technical part is at the end.
 
 ## Evidence standard
 
-1. **Every finding links to the photos that prove it.** Findings without photos are not
+1. **Every finding (and every passed check) links to the photos that prove it.** Findings without photos are not
    published; `npm run validate` enforces this.
 2. **Only your own photos**, of a product you bought, from the listing you name.
 3. **Facts, not conclusions.** Describe what you saw and measured.
@@ -154,6 +154,21 @@ actions:
 
 Your account, in your own words.
 ```
+
+**"Checked: no problems found"** reports have no `findings`, and instead list at least 3
+checks that passed, each with a photo (`npm run new:report` and the online form both ask):
+
+```yaml
+findings: []
+passed:
+  - hazard: plug-not-bs1363
+    description: Moulded plug, marked BS 1363/A.
+    photos: [02-plug-face.jpg]
+```
+
+They're listed under *Checked*, never called safe, and left out of every count of problems.
+Their seller isn't named. A report with problems can list `passed` checks as well; a hazard
+can't be in both. See the [methodology](https://unearthed.org.uk/about/methodology/#checked).
 
 **Product** `data/products/<slug>.yaml`: `name`, `category`, `summary`, `identifiers`
 (`model_codes`, `brands`, `eans`), optional `hero_photo`, and `merged_into` for duplicates.
