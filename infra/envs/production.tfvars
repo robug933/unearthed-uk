@@ -45,6 +45,19 @@ code_scanning = {
   security_alerts_threshold = "high_or_higher"
 }
 
+# Only GitHub's own actions and the ones listed; CI never gets a write token by default; and nobody
+# from outside runs our workflows until a maintainer approves their pull request.
+# feature/<name>, fix/<name> and so on (CONTRIBUTING.md, "Branches and pull requests").
+branch_prefixes = ["feature", "fix", "docs", "data", "infra", "ci", "chore"]
+
+actions_policy = {
+  allowed_actions              = ["opentofu/setup-opentofu@*"]
+  workflow_token               = "read"
+  outside_contributor_approval = "all_external_contributors"
+}
+
+secret_scanning_non_provider_patterns = true
+
 secret_environments = ["submission-worker", "infra"]
 
 dns_records = [

@@ -161,6 +161,23 @@ jobs:
             exit 1
           fi
           grep -E '^Apply complete' apply.log
+      # Which outside pull requests need a maintainer's approval before their workflows run: no
+      # provider resource, so set here from infra/ (a scheduled run only reports a difference).
+      - name: Outside contributor approval
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          want=$(tofu output -var-file="envs/$INFRA_ENV.tfvars" -raw outside_contributor_approval)
+          live=$(gh api "repos/$REPO/actions/permissions/fork-pr-contributor-approval" -q .approval_policy)
+          if [ "$live" = "$want" ]; then echo "Approval needed for: $live"; exit 0; fi
+          if [ "$EVENT" = schedule ]; then
+            echo "::error::Outside contributor approval is '$live', infra/ says '$want'."; exit 1
+          fi
+          gh api -X PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" -f approval_policy="$want" >/dev/null
+          echo "Approval needed for: $want (was $live)"
       # The AI Gateway's daily budget is a policy the provider can't manage yet: check it's there.
       - name: AI Gateway budget
         run: |
