@@ -58,7 +58,14 @@ export async function fetchPhotos(hashes: Iterable<string>, opts: { log?: (s: st
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const buf = Buffer.from(await res.arrayBuffer());
       if (sha256Hex(buf) !== sha) throw new Error('downloaded file does not match its hash');
-      fs.writeFileSync(target, buf);
+      // "wx": never over a file that appeared meanwhile (another build filling the same cache).
+      try {
+        fs.writeFileSync(target, buf, { flag: 'wx' });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+        result.cached++;
+        continue;
+      }
       result.fetched++;
       opts.log?.(`  ↓ ${sha.slice(0, 12)}…`);
     } catch (e) {
