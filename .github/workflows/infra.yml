@@ -76,7 +76,7 @@ jobs:
         working-directory: infra
     outputs:
       apply: ${{ steps.result.outputs.apply }}
-      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+      changing: ${{ steps.plan.outputs.changing }}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
@@ -155,9 +155,11 @@ jobs:
           fi
           echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           tofu show -json infra.tfplan > plan.json
-          # What changes, and how: each resource's address and action, no values (so the hash can't
-          # give a secret away). The apply job checks its own plan has the same fingerprint.
-          echo "fingerprint=$(jq -c '[.resource_changes[]? | select(.change.actions != ["no-op"] or .change.importing != null) | {address, actions: .change.actions, importing: (.change.importing != null)}] | sort_by(.address)' plan.json | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+          # What changes, and how: each resource's address and action, never a value (the same names
+          # the run summary shows). The apply job checks its own plan makes the same changes.
+          changing=$(jq -c '[.resource_changes[]? | select(.change.actions != ["no-op"] or .change.importing != null) | {address, actions: .change.actions, importing: (.change.importing != null)}] | sort_by(.address)' plan.json)
+          echo "changing=$changing" >> "$GITHUB_OUTPUT"
+          echo "Changing: $changing"
           {
             echo '## Infrastructure plan'
             echo '```'
@@ -263,7 +265,7 @@ jobs:
         id: plan
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
-          APPROVED: ${{ needs.plan.outputs.fingerprint }}
+          APPROVED: ${{ needs.plan.outputs.changing }}
         run: |
           set +e
           tofu plan -input=false -lock-timeout=5m -detailed-exitcode -compact-warnings -no-color \
@@ -275,9 +277,13 @@ jobs:
             exit 1
           fi
           tofu show -json infra.tfplan > plan.json
-          now=$(jq -c '[.resource_changes[]? | select(.change.actions != ["no-op"] or .change.importing != null) | {address, actions: .change.actions, importing: (.change.importing != null)}] | sort_by(.address)' plan.json | sha256sum | cut -c1-64)
+          now=$(jq -c '[.resource_changes[]? | select(.change.actions != ["no-op"] or .change.importing != null) | {address, actions: .change.actions, importing: (.change.importing != null)}] | sort_by(.address)' plan.json)
           if [ "$now" != "$APPROVED" ]; then
-            echo "::error::The plan changed after it was approved. Run this workflow again and read the new plan."
+            # Which resources differ (names and actions only), so the cause can be found.
+            echo "Approved: $APPROVED"
+            echo "Now:      $now"
+            diff <(jq -c '.[]' <<<"$APPROVED") <(jq -c '.[]' <<<"$now") || true
+            echo "::error::This plan doesn't make the same changes as the one approved (the lines above show which). If something changed in between, run this workflow again and read the new plan."
             exit 1
           fi
           echo "changes=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
