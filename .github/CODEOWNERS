@@ -1,0 +1,13 @@
+# Who is asked to review what (https://docs.github.com/articles/about-code-owners).
+#
+# The maintainers team is defined in infra/ (envs/production.tfvars, `teams`). Reviews from code
+# owners aren't required yet: with one maintainer, their own pull requests could never merge. Once
+# there are two, set require_code_owner_review in the main ruleset (infra/github.tf).
+
+*                               @unearthed-report/maintainers
+
+# Who may change the rules, the workflows and the infrastructure: keep these with the maintainers
+# even if other teams later own parts of the data or the site.
+/.github/                       @unearthed-report/maintainers
+/infra/                         @unearthed-report/maintainers
+/worker/                        @unearthed-report/maintainers

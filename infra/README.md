@@ -6,7 +6,7 @@ them here, in a pull request, rather than in the dashboards.
 | File | What it manages |
 |---|---|
 | [cloudflare.tf](cloudflare.tf) | the site's DNS records (GitHub Pages, www, domain verification), SSL mode and Always Use HTTPS; its security headers, cache rule and www redirect; `photos.unearthed.org.uk` on the public R2 bucket; the AI Gateway (caching, rate limit, authentication) |
-| [github.tf](github.tf) | repository settings and Pages; the `main` and `submission branches` rulesets (merge queue, required checks); the `submission-worker` and `infra` environments; repository variables; the `submission` label |
+| [github.tf](github.tf) | repository settings and Pages; the `main` and `submission branches` rulesets (merge queue, required checks); the `submission-worker` and `infra` environments; repository variables; the `submission` label; teams (who maintains the repository; `.github/CODEOWNERS` asks them to review) |
 | [variables.tf](variables.tf) | every name, ID and limit the above use |
 | [envs/production.tfvars](envs/production.tfvars) | their values for production; one file per environment |
 | [imports.tf](imports.tf) | where each existing resource came from (importing is a no-op once it's in the state) |
@@ -81,7 +81,7 @@ It walks you through these steps, and is safe to run again:
    |---|---|---|
    | `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens, "Unearthed infra" | Account: AI Gateway Edit, Workers R2 Storage Edit. Zone `unearthed.org.uk`: Zone Read, Zone Settings Edit, DNS Edit, Transform Rules Edit, Cache Rules Edit, Single Redirect Edit |
    | `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | Cloudflare → R2 → Manage API tokens, "Unearthed infra state" | Object Read & Write, the state bucket only |
-   | `INFRA_APP_CLIENT_ID` (variable), `INFRA_APP_PRIVATE_KEY` | a GitHub App "Unearthed infra", installed on this repository only | Administration, Pages, Variables, Issues: read and write |
+   | `INFRA_APP_CLIENT_ID` (variable), `INFRA_APP_PRIVATE_KEY` | a GitHub App "Unearthed infra", installed on this repository only | Repository: Administration, Pages, Variables, Issues: read and write. Organization: Members: read and write (teams) |
 
    Why the credentials are separate:
    - The Worker's deploy token can't change zone settings or rules.

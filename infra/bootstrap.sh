@@ -86,7 +86,8 @@ say "3c. A GitHub App for OpenTofu"
 cat <<EOF
 github.com/organizations/${REPO%%/*}/settings/apps/new. Name it "Unearthed infra".
   Homepage: https://github.com/$REPO · Webhook: untick Active.
-  Repository permissions: Administration, Pages, Variables, Issues: Read and write. Nothing else.
+  Repository permissions: Administration, Pages, Variables, Issues: Read and write.
+  Organization permissions: Members: Read and write (for teams). Nothing else.
   Where can it be installed: Only on this account. Create it, then:
   - note the Client ID; "Generate a private key" (a .pem file downloads)
   - Install App → only the "${REPO#*/}" repository.

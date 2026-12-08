@@ -50,7 +50,23 @@ variable "submission_app" {
   type = object({
     id        = number
     client_id = string
+    slug      = string # its pull requests are by <slug>[bot]
   })
+}
+
+# --- People -------------------------------------------------------------------------------------
+
+variable "teams" {
+  description = <<-EOT
+    Organisation teams and their access to the repository (pull, triage, push, maintain, admin).
+    maintainers can manage the team; members are in it. GitHub usernames.
+  EOT
+  type = map(object({
+    description           = string
+    repository_permission = string
+    maintainers           = optional(list(string), [])
+    members               = optional(list(string), [])
+  }))
 }
 
 # --- GitHub rules -------------------------------------------------------------------------------
@@ -140,6 +156,8 @@ variable "adopt" {
     submission_branches_ruleset_id = optional(number)
     # environment name → the ID of its "main" deployment branch policy
     deployment_policy_ids = optional(map(number), {})
+    # repository variables that already existed (ones added later are created)
+    actions_variables = optional(list(string), [])
   })
   default = { enabled = false }
 }
