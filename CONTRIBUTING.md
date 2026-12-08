@@ -212,7 +212,7 @@ The full guide, for the reviewer teams too, is [docs/reviewing.md](docs/reviewin
 - [ ] Listing/product/seller are right; search for an existing product before accepting a new one.
 - [ ] Set `verification`:
   - `reviewed`: evidence checked.
-  - `corroborated`: two or more independent buyers, or you reproduced it. Add a `verification_note`.
+  - `corroborated`: two or more independent buyers reported it. Add a `verification_note`.
   - `official`: recall, Trading Standards action, or removal citing safety. Add a `verification_note` with the source.
 
   Quickest: comment on the pull request. `/verify` sets `reviewed`; `/verify corroborated <note>` or

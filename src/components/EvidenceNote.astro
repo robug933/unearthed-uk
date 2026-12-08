@@ -12,7 +12,7 @@ const { class: className = '' } = Astro.props;
 ---
 
 <p class:list={['max-w-3xl text-sm text-muted', className]} data-evidence-note>
-  <strong class="text-ink">About this evidence:</strong> reports are buyers’ own photos and accounts of what they bought. A maintainer checks that the photos show what
-  each report describes; we don’t test the products ourselves, and other units may differ. Sellers can <a href={paths.about('right-of-reply')}>reply</a>, and we
+  <strong class="text-ink">About this evidence:</strong> reports are buyers’ own photos and accounts of what they bought. A maintainer looks over each report before it’s published,
+  to check its photos appear to show what it describes; we don’t test the products ourselves, and other units may differ. Sellers can <a href={paths.about('right-of-reply')}>reply</a>, and we
   <a href={paths.about('corrections')}>correct mistakes</a>. <a href={`${paths.about('methodology')}#verification`}>How we check</a>.
 </p>
