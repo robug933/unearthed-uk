@@ -30,7 +30,7 @@ export function issueForms(marketplaces: Entry<Marketplace>[], hazards: Entry<Ha
         type: 'markdown',
         attributes: {
           value:
-            'Thanks for helping. Please read the [evidence standard](../blob/main/CONTRIBUTING.md#evidence-standard) first: every finding needs photos that prove it, and all checks must be done **with the product unplugged**.',
+            'Thanks for helping. Please read the [evidence standard](../blob/main/CONTRIBUTING.md#evidence-standard) first: every finding needs your own photos that back it up, and all checks must be done **with the product unplugged**.',
         },
       },
       privacy,
@@ -178,7 +178,7 @@ export function issueForms(marketplaces: Entry<Marketplace>[], hazards: Entry<Ha
         id: 'archive_url',
         attributes: {
           label: 'Archived copy (optional)',
-          description: 'Save the page at https://web.archive.org/save and paste the link. It proves what the page showed that day.',
+          description: 'Save the page at https://web.archive.org/save and paste the link. It keeps a copy of what the page showed that day.',
         },
       },
     ],

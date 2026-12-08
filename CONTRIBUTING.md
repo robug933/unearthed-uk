@@ -22,7 +22,7 @@ good evidence looks like. The technical part is at the end.
 
 ## Evidence standard
 
-1. **Every finding (and every passed check) links to the photos that prove it.** Findings without photos are not
+1. **Every finding (and every passed check) links to the reporter’s own photos that back it up.** Findings without photos are not
    published; `npm run validate` enforces this.
 2. **Only your own photos**, of a product you bought, from the listing you name.
 3. **Facts, not conclusions.** Describe what you saw and measured.

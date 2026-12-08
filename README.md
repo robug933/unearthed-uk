@@ -7,7 +7,7 @@ online marketplaces, and how long they stay on sale after being reported.**
 
 Unearthed names the marketplaces, listings and sellers; groups the same physical product sold
 under different names and listings; and counts the days each listing stays on sale after
-someone reported it. Every finding links to the photos that prove it.
+someone reported it. Every finding links to photos taken by the person who reported it.
 
 The data is the database: plain YAML and Markdown files in [`data/`](data/). The website, a
 JSON API, a CSV download and an RSS feed are all generated from them, and anyone can reuse

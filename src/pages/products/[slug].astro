@@ -56,7 +56,7 @@ const reports = p
     )
   : [];
 
-// Label each photo with the findings it proves (photo file names repeat across reports).
+// Label each photo with the findings it backs up (photo file names repeat across reports).
 const photoLabels = new Map<string, string[]>();
 for (const r of p?.reports ?? []) {
   for (const f of r.findings) {

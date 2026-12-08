@@ -8,7 +8,7 @@ labels:
 body:
   - type: markdown
     attributes:
-      value: "Thanks for helping. Please read the [evidence standard](../blob/main/CONTRIBUTING.md#evidence-standard) first: every finding needs photos that prove it, and all checks must be done **with the product unplugged**."
+      value: "Thanks for helping. Please read the [evidence standard](../blob/main/CONTRIBUTING.md#evidence-standard) first: every finding needs your own photos that back it up, and all checks must be done **with the product unplugged**."
   - type: markdown
     attributes:
       value: |-

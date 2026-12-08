@@ -204,7 +204,7 @@ export const findingSchema = z.strictObject({
   hazard: slug,
   /** Facts only: what was observed and how. */
   description: text,
-  /** File names from this report's photos list that prove the finding. */
+  /** File names from this report's photos list that back up the finding. */
   photos: z.array(photoFile).default([]),
 });
 
