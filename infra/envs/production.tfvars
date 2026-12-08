@@ -68,6 +68,7 @@ code_scanning = {
   tool                      = "CodeQL"
   alerts_threshold          = "errors"
   security_alerts_threshold = "high_or_higher"
+  query_suite               = "extended"
 }
 
 # Only GitHub's own actions and the ones listed; CI never gets a write token by default; and nobody
@@ -76,7 +77,7 @@ code_scanning = {
 branch_prefixes = ["feature", "fix", "docs", "data", "infra", "ci", "chore"]
 
 actions_policy = {
-  allowed_actions              = ["opentofu/setup-opentofu@*"]
+  allowed_actions              = ["opentofu/setup-opentofu@*", "ossf/scorecard-action@*"]
   workflow_token               = "read"
   outside_contributor_approval = "all_external_contributors"
 }
