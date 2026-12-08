@@ -71,10 +71,10 @@ import {
 
 # --- Cloudflare ---------------------------------------------------------------------------------
 
-data "cloudflare_dns_records" "zone" {
-  zone_id   = local.zone_id
-  max_items = 1000
-}
+# DNS records: every record in var.dns_records, and the DMARC record, was adopted when OpenTofu took
+# over the zone (imported by matching the zone's records). Those imports are done, and reading the
+# whole zone now crashes OpenTofu (it can't decode a list mixing CAA records, which carry a `data`
+# block, with the rest), so they're gone. A record added to the tfvars is simply created.
 
 data "cloudflare_rulesets" "zone" {
   zone_id = local.zone_id
@@ -82,24 +82,6 @@ data "cloudflare_rulesets" "zone" {
 
 locals {
   zone_rulesets = { for r in data.cloudflare_rulesets.zone.rulesets : r.phase => r.id if r.kind == "zone" }
-}
-
-import {
-  for_each = var.adopt.enabled ? {
-    for r in data.cloudflare_dns_records.zone.result : "${r.type} ${r.name == var.zone_name ? "@" : trimsuffix(r.name, ".${var.zone_name}")} ${r.content}" => r.id
-    if contains(keys(local.dns_records), "${r.type} ${r.name == var.zone_name ? "@" : trimsuffix(r.name, ".${var.zone_name}")} ${r.content}")
-  } : {}
-  to = cloudflare_dns_record.site[each.key]
-  id = "${local.zone_id}/${each.value}"
-}
-
-# The DMARC record Cloudflare made, found by name: its content is what changes.
-import {
-  for_each = var.adopt.enabled && var.dmarc != null ? {
-    for r in data.cloudflare_dns_records.zone.result : r.id => r.id if r.type == "TXT" && r.name == "_dmarc.${var.zone_name}"
-  } : {}
-  to = cloudflare_dns_record.dmarc[0]
-  id = "${local.zone_id}/${each.value}"
 }
 
 import {
