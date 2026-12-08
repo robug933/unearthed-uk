@@ -19,7 +19,8 @@ import { paths } from '../../lib/links';
     <li>
       <strong>“Is it already on Unearthed?”</strong> checks the link you paste in your browser. To learn which shops people buy from, it sends us the result, the
       website’s name (such as www.example.co.uk) and, for marketplaces we cover, the listing number, which is public. Never the link itself, which can contain order
-      or tracking numbers, and nothing that identifies you. We keep these counts for three months.
+      or tracking numbers, and nothing that identifies you. We keep these counts for three months. Its button to send evidence hands the online form a clean link,
+      just the marketplace and listing number, in the part of the address your browser never sends to a server. The form keeps it in this tab (session storage) through sign-in, until it’s looked up.
     </li>
     <li>If you switch between light and dark mode, your choice is saved in your own browser (local storage). It is never sent anywhere.</li>
   </ul>
@@ -52,7 +53,7 @@ import { paths } from '../../lib/links';
       be opened, we keep it until a maintainer sorts it out.
     </li>
     <li>
-      <strong>Suggestions:</strong> after a lookup, the listing title (and nothing else about you) is sent to <strong>Cloudflare Workers AI</strong> to
+      <strong>Suggestions:</strong> when you look up a listing, its title as shown on the marketplace (and nothing else about you) is sent to <strong>Cloudflare Workers AI</strong> to
       suggest a plain product name, a category and similar products already on Unearthed. We ask Cloudflare not to log it; its AI Gateway keeps the answer for
       a day so the same title isn’t sent twice. The suggestions are only a starting point you can change, and the form works the same without them.
     </li>

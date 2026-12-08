@@ -9,8 +9,9 @@
  *   1. Nothing depends on it. Every call has a short timeout and any failure (rate limit, budget,
  *      timeout, an answer that doesn't check out) means "no suggestion": callers carry on exactly
  *      as without AI.
- *   2. It can't be used for anything else. The model only ever sees a listing title (300
- *      characters at most) inside a fixed instruction, and nothing it says is passed on as text:
+ *   2. It can't be used for anything else. The model only ever sees a listing title, read by
+ *      the Worker from the marketplace page (300 characters at most), inside a fixed instruction,
+ *      and nothing it says is passed on as text:
  *      the name must be a few words taken from the title, the category one of ours, and the
  *      similar products are slugs from our own index. Callers are signed in with an account old
  *      enough to submit and rate-limited (index.ts); AI calls are also capped per day here
@@ -246,7 +247,7 @@ export async function refreshProductEmbeddings(env: Env, candidates: ProductCand
   return { embedded, removed: gone.length };
 }
 
-// --- The /api/suggest endpoint -------------------------------------------------------------------
+// --- Suggestions for a lookup (index.ts) ---------------------------------------------------------
 
 export interface Suggestion extends Tidy {
   /** Slugs of products on Unearthed described like this title. */

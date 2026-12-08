@@ -36,6 +36,8 @@ interface Identified {
   /** e.g. "ASIN", "item number" */
   label: string;
   listingId: string;
+  /** The listing's clean link: just the listing ID, none of the tracking in what was pasted. */
+  canonicalUrl: string;
 }
 
 export type CheckResult =
@@ -71,10 +73,14 @@ export function checkListingLink(input: string, index: ListingIndex): CheckResul
     marketplace: rules.data.name,
     label: rules.data.listing_id.label,
     listingId: parsed.id,
+    canonicalUrl: parsed.canonicalUrl,
   };
   const entry = index.listings[id.key];
   return entry ? { kind: 'recorded', entry, ...id } : { kind: 'new', ...id };
 }
 
 /** The anchor of a listing's card on its product page. */
+/** The online form, with the listing's clean link handed over in the fragment (never sent to a server). */
+export const submitLinkFor = (submitPage: string, canonicalUrl: string) => `${submitPage}#${new URLSearchParams({ url: canonicalUrl })}`;
+
 export const listingAnchor = (marketplaceId: string, listingId: string) => `listing-${marketplaceId}-${listingId}`;

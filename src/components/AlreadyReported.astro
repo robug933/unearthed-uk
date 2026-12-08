@@ -24,6 +24,7 @@ const submit = SITE.submitApi ? paths.guide('submit/online') : paths.guide('subm
   data-api={SITE.submitApi ?? ''}
   data-search={paths.search()}
   data-submit={submit}
+  data-online={SITE.submitApi ? '1' : ''}
   data-submissions={paths.submissions()}
   data-checks={paths.guide('check-your-product')}
   data-next={next}

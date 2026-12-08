@@ -5,7 +5,8 @@
  *   GET  /auth/callback            → back from GitHub; redirects to the site with a session token in the URL fragment
  *   GET  /api/me                   → who is signed in
  *   GET  /api/me/submissions       → the signed-in person's web submissions and pull requests
- *   POST /api/lookup               → { url } → marketplace, listing ID, whether it's recorded, details from the page
+ *   POST /api/lookup               → { url } → marketplace, listing ID, whether it's recorded, details from the page,
+ *                                    and optional AI suggestions from the page's title (ai.ts)
  *   GET  /api/status               → { open, reason?, message?, fallbackUrl }: can we take submissions right now?
  *   POST /api/submit               → multipart: `data` (JSON), `photos` and `previews` (JPEGs, in order) → 202, queued
  *   GET  /api/submissions          → every submission still in progress (queued, waiting, failed, open pull request)
@@ -13,7 +14,6 @@
  *   GET  /photos/<sha256>.jpg      → a full-size evidence photo (older links; new ones point at PHOTOS_URL, see photos.ts)
  *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
  *   POST /api/events/listing-check → a beacon from "Is it already on Unearthed?": outcome and website, never the link (events.ts)
- *   POST /api/suggest              → { title } → { name?, category?, similar }: optional AI help for the form (ai.ts)
  *
  * Queue consumer: opens the pull request for each submission, paced to GitHub's limits (see jobs.ts
  * and pacing.ts).
@@ -38,7 +38,7 @@ import { removeUnpublishedPhotos } from './cleanup.ts';
 import { acceptSubmission, handleMessage } from './jobs.ts';
 import { movePhotosToPublicBucket, servePhoto } from './photos.ts';
 import { listingCheck } from './events.ts';
-import { aiEnabled, refreshProductEmbeddings, suggest as aiSuggest } from './ai.ts';
+import { aiEnabled, refreshProductEmbeddings, suggest as aiSuggest, type Suggestion } from './ai.ts';
 import { productCandidates } from './product-index.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
@@ -211,10 +211,13 @@ const lookup: Handler = async (req, env) => {
   const reader: RepoReader = await repoReader(env).catch(() => ({ read: async () => null }));
   const found = await lookupListing(body.url, DATA, reader, repoOf(env).dataPath);
   const mine = await inProgressFor(env, appToken(env), user.id, `${found.marketplace}/${found.listingId}`).catch(() => null);
-  const fromPage = found.existing ? {} : await listingPage(env, found.canonicalUrl, found.marketplace);
+  const fromPage = found.existing ? null : await listingPage(env, found.canonicalUrl, found.marketplace);
+  const title = fromPage?.details?.title;
+  const suggestion = title ? await suggestFor(env, user, title) : null;
   return json({
     ...found,
     ...fromPage,
+    ...(suggestion && { suggestion }),
     ...(mine && { yourSubmission: toPublic(mine) }),
   });
 };
@@ -238,27 +241,19 @@ const listingPage = (env: Env, canonicalUrl: string, marketplace: string) =>
     };
   });
 
-/** Longest listing title /api/suggest takes (ai.ts reads the first 300 characters). */
-const MAX_SUGGEST_TITLE = 1000;
-
 /**
- * Optional AI help for the form: a plain name and category for a listing title, and products with
- * a similar description. Only for people who could submit (signed in, account old enough), rate
- * limited per account, and it only ever answers with words from the title, one of our categories
- * and slugs of our own products (ai.ts). Any problem on our side is an empty answer, never an error.
+ * Optional AI help for the form, from the title on the marketplace's own page (never text sent
+ * by the browser): a plain name and category, and products with a similar description. Only for
+ * people who could submit (account old enough), rate limited per account, and it only ever
+ * answers with words from the title, one of our categories and slugs of our own products (ai.ts).
+ * Any problem is no suggestion, never an error.
  */
-const suggest: Handler = async (req, env) => {
-  const user = await session(req, env);
-  if (!user) return SIGNED_OUT();
-  const empty = () => json({ similar: [] }, 200, NO_STORE);
-  if (!accountOldEnough(env, user) || !aiEnabled(env)) return empty();
-  const body = (await req.json().catch(() => ({}))) as { title?: unknown };
-  if (typeof body.title !== 'string' || body.title.trim().length < 3 || body.title.length > MAX_SUGGEST_TITLE) {
-    return fail(400, 'invalid', `Send { "title": "…" }, 3 to ${MAX_SUGGEST_TITLE} characters.`);
-  }
-  if (env.SUGGEST_LIMIT && !(await env.SUGGEST_LIMIT.limit({ key: `suggest:${user.id}` }).catch(() => ({ success: false }))).success) return empty();
-  return json(await aiSuggest(env, body.title, () => productCandidates(env)).catch(() => ({ similar: [] })), 200, NO_STORE);
-};
+async function suggestFor(env: Env, user: Session, title: string): Promise<Suggestion | null> {
+  if (!accountOldEnough(env, user) || !aiEnabled(env)) return null;
+  if (env.SUGGEST_LIMIT && !(await env.SUGGEST_LIMIT.limit({ key: `suggest:${user.id}` }).catch(() => ({ success: false }))).success) return null;
+  const s = await aiSuggest(env, title, () => productCandidates(env)).catch(() => null);
+  return s && (s.name || s.category || s.similar.length) ? s : null;
+}
 
 const status: Handler = async (_req, env) => json(await capacity(env), 200, { 'Cache-Control': 'no-store' });
 
@@ -403,7 +398,6 @@ const routes: Record<string, Handler> = {
   'POST /api/lookup': lookup,
   'POST /api/submit': submit,
   'POST /api/events/listing-check': listingCheck,
-  'POST /api/suggest': suggest,
 };
 
 /** Must match the daily entry in wrangler.jsonc's triggers. */
