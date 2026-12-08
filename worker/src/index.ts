@@ -492,10 +492,14 @@ export default {
     if (event.cron === LISTING_CHECKS_CRON) {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });
+      if (run.waitingFor) {
+        console.log(`listing checks ${today}: not run, the last pull request is still open (${run.waitingFor})`);
+        return;
+      }
       const count = (o: string) => run.results.filter((r) => r.outcome === o).length;
       console.log(
         `listing checks ${today}: ${count('recorded')} recorded, ${count('unchanged')} unchanged, ${count('skipped')} skipped` +
-          (run.commit ? `, commit ${run.commit}` : '') +
+          (run.pr ? `, pull request ${run.pr.url}` : '') +
           (run.skipped.length ? `; left out (edited meanwhile): ${run.skipped.join(', ')}` : ''),
       );
     }

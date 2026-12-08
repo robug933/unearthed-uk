@@ -229,9 +229,14 @@ and deleting `main` are blocked.
 - **`submission/*` branches are the website's.** Only the submission App can create them, and
   they may only change evidence data.
 - **Site and API work:** use any other branch name, for example `site/…`, `api/…` or `docs/…`.
-- **Automatic commits to `main`:** the submission App pushes the daily listing checks and the
-  photo moves (`.github/workflows/photos.yml`) straight to `main`, so it bypasses these rules.
-  Repository admins can bypass them only when merging a pull request, not by pushing directly.
+- **Automatic changes:** the daily listing checks (`checks/*` branches) and the photo moves
+  (`photos/*`) arrive as pull requests from the submission App, which merge themselves through the
+  merge queue once CI passes. The *Pull request scope* check keeps every pull request the App opens
+  to evidence data, whatever its branch, and runs the checker from `main`, so a pull request can't
+  change it to let itself through.
+- **Who reviews:** `.github/CODEOWNERS` asks the `maintainers` team (defined in `infra/`) to
+  review everything. Repository admins can bypass the rules only when merging a pull request, not
+  by pushing directly.
 
 ## Development
 

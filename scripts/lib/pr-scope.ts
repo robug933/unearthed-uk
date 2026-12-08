@@ -2,7 +2,9 @@
  * What a pull request changes: evidence data (reports, listings, products, sellers, corrections)
  * or everything else (the site, the API Worker, tooling, and the hazard, marketplace and
  * regulation lists that the code depends on). A pull request may do one or the other, not both,
- * so data can be reviewed and merged on its own. Website submission branches may only change data.
+ * so data can be reviewed and merged on its own. Website submission branches, and every pull request
+ * the submission App opens (submissions, listing checks, photo moves), may only change data: that
+ * App merges its own listing checks and photo moves, so this check is what keeps it to data.
  *
  * Plain TypeScript with no imports, so CI runs it with Node's built-in type stripping.
  */
@@ -18,7 +20,8 @@ export interface Scope {
   problems: string[];
 }
 
-export function prScope(files: string[], headRef: string): Scope {
+/** `author`: who opened the pull request; `botLogin`: the submission App's user ("<slug>[bot]"). */
+export function prScope(files: string[], headRef: string, author = '', botLogin = ''): Scope {
   const data = files.filter(isDataRecord);
   const code = files.filter((f) => !isDataRecord(f));
   const kind = !files.length ? 'empty' : data.length && code.length ? 'mixed' : data.length ? 'data' : 'code';
@@ -26,6 +29,8 @@ export function prScope(files: string[], headRef: string): Scope {
   const problems: string[] = [];
   if (headRef.startsWith('submission/') && code.length) {
     problems.push(`Website submission branches may only change evidence data, but this one also changes ${list(code)}.`);
+  } else if (botLogin && author === botLogin && code.length) {
+    problems.push(`Pull requests from the submission App may only change evidence data, but this one also changes ${list(code)}.`);
   } else if (kind === 'mixed') {
     problems.push(
       `This pull request changes both evidence data (${list(data)}) and the site, API or tooling (${list(code)}). ` +

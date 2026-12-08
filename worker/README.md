@@ -120,8 +120,10 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   changed, or monthly while live, it asks the Wayback Machine for a snapshot (5 a day at most) and
   records `archive_url`. Captchas and pages it can't read are skipped, never recorded as removed.
   It only fetches `https` addresses on the listing's own marketplace, whatever the YAML says.
-  All the changes go in one commit to the default branch, which redeploys the site; listings edited
-  while it ran are left for the next day. `npm run check:listings` does the same from your own
+  All the changes go in one pull request (`checks/<date>-…`), which merges itself through the merge
+  queue once CI passes and so redeploys the site; the App never commits to the default branch.
+  Listings edited while it ran are left for the next day, and while the last pull request is still
+  open a run does nothing (those listings are still due the next day). `npm run check:listings` does the same from your own
   computer, which marketplaces block less often. Logs: Cloudflare dashboard → the Worker → Logs.
 - **Alerts:** the Worker opens GitHub issues for maintainers: `submission-failed` when a queued
   submission can't become a pull request (the saved job stays in R2 for recovery), and
