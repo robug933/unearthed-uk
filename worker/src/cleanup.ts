@@ -1,21 +1,28 @@
 /**
- * Deleting the photos of web submissions that weren't published.
+ * Taking down the photos of web submissions that weren't published.
  *
  * Full photos go into the public R2 bucket as soon as someone submits (public by link, so a
- * maintainer can check them in the pull request). When the pull request is closed without merging, tracking.ts schedules its
- * photos for removal PHOTO_GRACE_DAYS later, in case it's reopened or redone. Each hour this deletes
- * the due ones from R2 (full photo and preview), unless something still uses the same photo:
+ * maintainer can check them in the pull request). When the pull request is closed without merging,
+ * tracking.ts schedules its photos for removal PHOTO_GRACE_DAYS later, in case it's reopened or
+ * redone. Each hour this:
+ *
+ *  - hides newly closed submissions' photos: each moves from the public bucket to closed/<sha256>.jpg
+ *    in the private one, so it stops being served straight away (Cloudflare's cached copies expire
+ *    within PHOTO_CACHE). If the pull request is reopened or merged, they're put back;
+ *  - deletes the due ones from R2 (full photo, hidden copy and preview).
+ *
+ * Neither happens to a photo that something still uses:
  *
  *  - a report in the data on main, from the site's /photo-hashes.json (built from the data on every
- *    deploy). If that can't be read, nothing is deleted;
- *  - another submission still in progress (queued, waiting, failed or open), or closed and still
- *    within its own grace period.
+ *    deploy). If that can't be read, nothing is hidden or deleted;
+ *  - another submission still in progress (queued, waiting, failed or open). A photo is only
+ *    deleted once every closed submission that uses it is due too.
  *
- * Before deleting, the pull request is read again: if it's been reopened or merged, the photos stay.
+ * Before either, the pull request is read again: if it's been reopened or merged, the photos stay.
  */
 import { apiOrigin, type Env } from './env.ts';
 import { gh } from './github.ts';
-import { photoCacheKey, photoKey, previewKey, publicPhotoKey } from './jobs.ts';
+import { PHOTO_CACHE, photoCacheKey, photoKey, previewKey, publicPhotoKey } from './jobs.ts';
 import { activeRecords, cleanupKey, getRecord, photosKey, photosOf, saveRecord, updateRecord, type State } from './tracking.ts';
 
 const SHA = /^[a-f0-9]{64}$/;
@@ -43,30 +50,44 @@ export interface CleanupRun {
   removed: string[];
   /** Photo hashes kept because something else uses them. */
   kept: string[];
-  /** Submissions whose pull request was reopened or merged, so nothing was deleted. */
+  /** Submissions whose pull request was reopened or merged, so nothing was deleted (hidden photos are put back). */
   cancelled: string[];
+  /** Photo hashes taken out of the public bucket until they're due. */
+  hidden: string[];
   /** Why nothing ran, if so. */
   skipped?: string;
 }
 
+/** Where a closed submission's photo waits, in the private bucket, until it's due for deletion. */
+export const hiddenPhotoKey = (sha: string) => `closed/${sha}.jpg`;
+
 export async function removeUnpublishedPhotos(env: Env, token: () => Promise<string>, opts: { now?: Date; limit?: number } = {}): Promise<CleanupRun> {
   const now = opts.now ?? new Date();
-  const run: CleanupRun = { done: [], removed: [], kept: [], cancelled: [] };
+  const run: CleanupRun = { done: [], removed: [], kept: [], cancelled: [], hidden: [] };
   const kv = env.TRACKING;
   if (!kv.list) return { ...run, skipped: 'no KV list' };
-  const pending = (await kv.list<{ due?: string }>({ prefix: 'cleanup:' })).keys.map((k) => ({ id: k.name.slice('cleanup:'.length), due: k.metadata?.due ?? '' }));
-  const due = pending.filter((p) => p.due && Date.parse(p.due) <= now.getTime()).slice(0, opts.limit ?? 20);
-  if (!due.length) return run;
+  const pending = (await kv.list<{ due?: string; hidden?: boolean }>({ prefix: 'cleanup:' })).keys.map((k) => ({
+    id: k.name.slice('cleanup:'.length),
+    due: k.metadata?.due ?? '',
+    hidden: k.metadata?.hidden === true,
+  }));
+  const isDue = (p: { due: string }) => Boolean(p.due) && Date.parse(p.due) <= now.getTime();
+  // Due ones first, then ones still to hide, then hidden ones (only to notice a reopened pull request).
+  const rank = (p: (typeof pending)[number]) => (isDue(p) ? 0 : p.hidden ? 2 : 1);
+  const todo = [...pending].sort((a, b) => rank(a) - rank(b)).slice(0, opts.limit ?? 20);
+  if (!todo.length) return run;
 
   const published = await publishedPhotoHashes(env);
   if (!published) return { ...run, skipped: `couldn't read ${photoHashesUrl(env)}` };
 
-  const dueIds = new Set(due.map((d) => d.id));
-  const stillNeeded = new Set<string>();
-  const others = [...(await activeRecords(kv)).map((r) => r.id), ...pending.filter((p) => !dueIds.has(p.id)).map((p) => p.id)];
-  for (const id of others) for (const h of await photosOf(kv, id)) stillNeeded.add(h);
+  const inProgress = new Set<string>();
+  for (const r of await activeRecords(kv)) for (const h of await photosOf(kv, r.id)) inProgress.add(h);
+  const dueIds = new Set(pending.filter(isDue).map((p) => p.id));
+  const notDueYet = new Set<string>();
+  for (const p of pending) if (!dueIds.has(p.id)) for (const h of await photosOf(kv, p.id)) notDueYet.add(h);
 
-  for (const { id } of due) {
+  for (const p of todo) {
+    const { id } = p;
     const rec = await getRecord(kv, id);
     if (rec?.pr) {
       let state: State;
@@ -77,29 +98,63 @@ export async function removeUnpublishedPhotos(env: Env, token: () => Promise<str
         continue; // GitHub unavailable: try again next hour
       }
       if (state !== 'closed') {
-        // Reopened (tracked again) or merged (published): keep the photos.
+        // Reopened (tracked again) or merged (published): keep the photos, and serve them again.
+        for (const sha of await photosOf(kv, id)) await unhide(env, sha);
         await saveRecord(kv, { ...rec, state, checkedAt: now.toISOString(), updatedAt: now.toISOString() });
         await kv.delete?.(cleanupKey(id));
         run.cancelled.push(id);
         continue;
       }
     }
-    for (const sha of await photosOf(kv, id)) {
-      if (published.has(sha) || stillNeeded.has(sha)) {
-        run.kept.push(sha);
-        continue;
+    if (isDue(p)) {
+      for (const sha of await photosOf(kv, id)) {
+        if (published.has(sha) || inProgress.has(sha)) {
+          await unhide(env, sha);
+          run.kept.push(sha);
+          continue;
+        }
+        if (notDueYet.has(sha)) {
+          run.kept.push(sha); // another closed submission's, not due yet: that one deletes it
+          continue;
+        }
+        await env.PUBLIC_PHOTOS.delete(publicPhotoKey(sha));
+        await env.PHOTOS.delete([photoKey(sha), previewKey(sha), hiddenPhotoKey(sha)]);
+        await forgetCached(env, sha);
+        run.removed.push(sha);
       }
-      await env.PUBLIC_PHOTOS.delete(publicPhotoKey(sha));
-      await env.PHOTOS.delete([photoKey(sha), previewKey(sha)]);
-      await forgetCached(env, sha);
-      run.removed.push(sha);
+      await kv.delete?.(photosKey(id));
+      await kv.delete?.(cleanupKey(id));
+      if (rec) await updateRecord(kv, id, { photosRemovedAt: now.toISOString() }, now);
+      run.done.push(id);
+    } else if (!p.hidden) {
+      for (const sha of await photosOf(kv, id)) {
+        if (published.has(sha) || inProgress.has(sha)) continue;
+        if (await hide(env, sha)) run.hidden.push(sha);
+      }
+      await kv.put(cleanupKey(id), '', { metadata: { due: p.due, hidden: true } });
     }
-    await kv.delete?.(photosKey(id));
-    await kv.delete?.(cleanupKey(id));
-    if (rec) await updateRecord(kv, id, { photosRemovedAt: now.toISOString() }, now);
-    run.done.push(id);
   }
   return run;
+}
+
+/** Move a photo out of the public bucket into the private one. */
+async function hide(env: Env, sha: string): Promise<boolean> {
+  const obj = await env.PUBLIC_PHOTOS.get(publicPhotoKey(sha));
+  if (!obj) return false;
+  await env.PHOTOS.put(hiddenPhotoKey(sha), new Uint8Array(await obj.arrayBuffer()), { httpMetadata: { contentType: 'image/jpeg' } });
+  await env.PUBLIC_PHOTOS.delete(publicPhotoKey(sha));
+  await forgetCached(env, sha);
+  return true;
+}
+
+/** Put a hidden photo back in the public bucket (if it was hidden). */
+async function unhide(env: Env, sha: string): Promise<void> {
+  const obj = await env.PHOTOS.get(hiddenPhotoKey(sha));
+  if (!obj) return;
+  if (!(await env.PUBLIC_PHOTOS.head(publicPhotoKey(sha)))) {
+    await env.PUBLIC_PHOTOS.put(publicPhotoKey(sha), new Uint8Array(await obj.arrayBuffer()), { httpMetadata: { contentType: 'image/jpeg', cacheControl: PHOTO_CACHE } });
+  }
+  await env.PHOTOS.delete(hiddenPhotoKey(sha));
 }
 
 /**

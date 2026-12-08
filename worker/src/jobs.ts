@@ -185,7 +185,7 @@ export async function processSubmission(env: Env, ctx: { id: string; failures: n
       branch: `submission/${plan.reportId}`,
       files: [...plan.files, ...plan.photoPaths.map((path, i) => ({ path, content: previews[i]! }))],
       message: `Add report ${plan.reportId}: ${plan.title}\n\nSubmitted through the website.`,
-      coAuthor: { name: user.name, email: `${user.id}+${user.login}@users.noreply.github.com` },
+      coAuthor: { name: user.login, email: `${user.id}+${user.login}@users.noreply.github.com` },
       title: `Report: ${plan.title}`,
       // SUBMIT_PAGE is …/guides/submit/online/
       body: pullRequestBody(

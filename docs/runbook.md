@@ -56,7 +56,7 @@ The merge queue waits for every required check: Validate data, Test and build, P
 ## A flood of submissions or spam
 
 - **The Worker throttles on its own.** It refuses accounts younger than `MIN_ACCOUNT_DAYS`, caps each person per day (`DAILY_LIMIT`), and stops taking submissions while the hour's count is over `HOURLY_LIMIT`.
-- **Close pull requests from obvious spam without merging.** Their photos are deleted a week later.
+- **Close pull requests from obvious spam without merging.** Their photos stop being public within the hour and are deleted a week later.
 - **Last resort:** suspend the submission App. Submissions then fail to the issue form, and listing checks and photo moves stop.
 
 ## A key or token has leaked
