@@ -46,7 +46,7 @@ variable "public_photos_bucket" {
 # --- The submission App -------------------------------------------------------------------------
 
 variable "submission_app" {
-  description = "The GitHub App that opens submission pull requests and commits checks and photo moves to main."
+  description = "The GitHub App that opens pull requests for submissions, listing checks and photo moves."
   type = object({
     id        = number
     client_id = string
