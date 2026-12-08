@@ -203,6 +203,8 @@ doesn't count as removed. Add an `archive_url` whenever you can.
 
 ### Review checklist
 
+The full guide, for the reviewer teams too, is [docs/reviewing.md](docs/reviewing.md).
+
 - [ ] Each finding is plainly shown by its photos. If unsure, ask for another photo.
 - [ ] Checks were unplugged; nothing dismantled beyond the plug and user covers.
 - [ ] Language follows the style guide. Edit or ask the contributor to.

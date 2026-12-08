@@ -11,6 +11,9 @@ the site itself, under [src/pages/](../src/pages/).
 | [worker/README.md](../worker/README.md) | the API Worker: every endpoint, and its one-time setup |
 | [infra/README.md](../infra/README.md) | Cloudflare and GitHub settings as code, and the bootstrap |
 | [apps/](apps/README.md) | the two GitHub Apps: what each does, its permissions and its keys |
+| [reviewing.md](reviewing.md) | for the reviewer teams: whose approval counts, and how to review a submission or a response |
+| [runbook.md](runbook.md) | when things go wrong: kill switches, a private photo, nothing merging, leaks |
+| [credentials.md](credentials.md) | every secret, token and variable: where it lives and how to rotate it |
 | [scripts/lib/marketplaces/README.md](../scripts/lib/marketplaces/README.md) | adding a marketplace |
 | [brand/README.md](../brand/README.md) | the name, logo and colours |
 | [SECURITY.md](../SECURITY.md) | reporting a security problem |

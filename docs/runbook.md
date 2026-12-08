@@ -1,0 +1,72 @@
+# When things go wrong
+
+What to do, fastest first. Every switch here is either a repository variable, or a line in `infra/`
+or `worker/wrangler.jsonc` changed by pull request. Nothing needs a dashboard unless it says so.
+
+**Switches that take effect on a Worker deploy:** after changing a repository variable (Settings → Secrets and variables → Actions → Variables), run **Actions → Deploy → Run workflow**. A manual run always redeploys the Worker.
+
+| Switch | Where | Effect |
+|---|---|---|
+| `AI_ENABLED` = `0` | repository variable, then Deploy | no AI suggestions; everything else works ([worker/src/ai.ts](../worker/src/ai.ts)) |
+| `EMAIL_ENABLED` = `0` | repository variable, then Deploy | no emails of any kind; everything else works |
+| `review_rules_required` = `false` | [infra/envs/production.tfvars](../infra/envs/production.tfvars), by pull request | "Review rules" no longer required to merge |
+| `DAILY_LIMIT`, `HOURLY_LIMIT`, `EMAIL_DAILY_LIMIT`, `GITHUB_WRITES_PER_HOUR` | [worker/wrangler.jsonc](../worker/wrangler.jsonc), by pull request | per-person and overall submission limits, emails per day, GitHub write pace |
+| Suspend an App | organisation settings → GitHub Apps → the App → Suspend | stops everything that App does ([docs/apps/](apps/README.md)) |
+
+## A private photo is published
+
+1. **Delete it from R2 now:** Actions → **Remove a photo** → Run workflow, with the photo's SHA-256. That's the 64 characters in its `<sha256>.jpg` link, or `sha256:` in the report. The run clears Cloudflare's cache too, and lists the reports that use the photo.
+2. **Remove it from those reports** in a pull request. The preview stays in git until you do.
+3. **Old commits keep the preview.** If it must be gone completely, ask GitHub Support to purge it.
+
+## A report must come down now
+
+For a legal complaint, or a report found to be wrong: open a pull request that sets `draft: true` in the report's front matter. That unpublishes it on the next deploy. Then handle the complaint through the correction form ([reviewing.md](reviewing.md#reviewing-a-sellers-response-or-a-correction)), and log any correction in `data/corrections.yaml`.
+
+## Nothing will merge
+
+The merge queue waits for every required check: Validate data, Test and build, Pull request scope, and **Review rules**.
+
+- **"Review rules" is missing or stuck.** The App posts it ([worker/src/review-rules.ts](../worker/src/review-rules.ts)).
+  - Ask for it by hand:
+
+    ```sh
+    curl -A unearthed-ops -X POST https://api.unearthed.org.uk/api/review-rules \
+      -H 'Content-Type: application/json' --data '{"pr": 123}'
+    ```
+
+    A reply like `{"ok":true,...}` means it was posted. A 503 means the Worker can't reach GitHub as the App: check the App isn't suspended and still has Checks and Members permissions.
+  - **Calls from GitHub's runners get 403:** Cloudflare refuses `curl`'s default user agent from data centres. Every workflow call to the API must send its own (`-A`).
+  - **Still stuck:** set `review_rules_required = false` in a pull request, and merge it as an admin with "Merge without waiting for requirements". The infra apply then removes the requirement.
+- **A queued group never gets a check:** the queue drops it after `check_response_timeout_minutes` (60). Re-queue the pull request.
+- **CodeQL blocks a pull request** that was retargeted from another branch: push a new commit to start a scan.
+
+## Website submissions are failing
+
+- **People see "send it through GitHub's form":**
+  - the Worker is closed for a reason (`GET https://api.unearthed.org.uk/api/status` says which); or
+  - it's over its hourly limit; or
+  - GitHub is down.
+
+  The issue form always works, so nothing is lost.
+- **A "Web submission … failed" issue opened** (label `submission-failed`): the queue gave up on it after its retries. The issue says why.
+- **Worker logs:** `npx wrangler tail --config worker/wrangler.jsonc`.
+- **A bad Worker deploy:** revert the pull request (the merge queue redeploys), or `npx wrangler rollback --config worker/wrangler.jsonc` for the previous version straight away.
+
+## A flood of submissions or spam
+
+- **The Worker throttles on its own.** It refuses accounts younger than `MIN_ACCOUNT_DAYS`, caps each person per day (`DAILY_LIMIT`), and stops taking submissions while the hour's count is over `HOURLY_LIMIT`.
+- **Close pull requests from obvious spam without merging.** Their photos are deleted a week later.
+- **Last resort:** suspend the submission App. Submissions then fail to the issue form, and listing checks and photo moves stop.
+
+## A key or token has leaked
+
+Rotate it straight away. [credentials.md](credentials.md) says where each one lives and how. If it's an App's private key, suspend the App first, then rotate, then unsuspend. GitHub's secret scanning is on and may already have alerted you.
+
+## Scheduled jobs
+
+| Job | When it fails |
+|---|---|
+| **Daily listing checks** (the Worker, 05:40 UTC) | Open an issue labelled `listing-check` when they can't read listing pages. While yesterday's pull request is still open, a run does nothing. |
+| **Monday infra drift check** | Fails if a setting was changed by hand. Change `infra/` to match, or re-run the workflow to put it back. |
+| **Daily site deploy** (05:17 UTC) | Keeps published counters current. A failure leaves yesterday's site up. |
