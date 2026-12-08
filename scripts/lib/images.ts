@@ -78,9 +78,12 @@ export async function ensurePlaceholders(photosDir: string, files: string[]): Pr
   for (const f of files) {
     if (!f.startsWith('placeholder-')) continue;
     const target = path.join(photosDir, f);
-    if (!fs.existsSync(target)) {
-      fs.writeFileSync(target, await placeholderImage(i));
+    // "wx": only if it isn't there, in one step, so a file that appears meanwhile is never replaced.
+    try {
+      fs.writeFileSync(target, await placeholderImage(i), { flag: 'wx' });
       made.push(target);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
     }
     i++;
   }
