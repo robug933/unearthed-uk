@@ -23,6 +23,7 @@
     "photos:sync": "tsx scripts/sync-photos.ts",
     "check:listings": "tsx scripts/check-listings.ts",
     "stats:listing-checks": "tsx scripts/listing-check-stats.ts",
+    "stats:lookups": "tsx scripts/lookup-stats.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

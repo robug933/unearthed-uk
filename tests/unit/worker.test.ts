@@ -798,12 +798,16 @@ describe('worker HTTP handler', () => {
       const h = await harness();
       const look = (url: string) => h.call('POST', '/api/lookup', JSON.stringify({ url }) as never);
       const pageFetches = () => h.calls.filter((c) => c.path === '/dp/B0WEBLAMP1').length;
+      const points: { blobs?: string[] }[] = [];
+      (h.env as Record<string, unknown>).LOOKUPS = { writeDataPoint: (pt: { blobs?: string[] }) => void points.push(pt) };
       const first = await look('https://www.amazon.co.uk/Some-Lamp/dp/B0WEBLAMP1/ref=sr_1_1');
       expect(first.body.detailsError).toBeTruthy(); // the fake marketplace blocks us
+      expect(points.map((pt) => pt.blobs!.slice(0, 4))).toEqual([['lookup', 'amazon-uk', 'listing', 'page']]);
       // The same listing by another link: from the cache.
       const again = await look('https://www.amazon.co.uk/dp/B0WEBLAMP1?th=1');
       expect(again.body.detailsError).toBe(first.body.detailsError);
       expect(pageFetches()).toBe(1);
+      expect(points).toHaveLength(1); // from the cache: no request, nothing recorded
       const [, res] = [...stored].find(([k]) => k.includes('/_cache/listing'))!;
       expect(res.headers.get('Cache-Control')).toBe('public, max-age=900');
 
@@ -1205,7 +1209,8 @@ describe('daily listing checks', () => {
       if (u.pathname === '/graphql') return ok({ data: {} });
       return ok({ message: `unexpected ${method} ${u.pathname}` }, 500);
     });
-    const env = { GITHUB_REPO: 'unearthed-uk/unearthed' } as never;
+    const points: { blobs?: string[]; doubles?: number[]; indexes?: string[] }[] = [];
+    const env = { GITHUB_REPO: 'unearthed-uk/unearthed', LOOKUPS: { writeDataPoint: (pt: (typeof points)[number]) => void points.push(pt) } } as never;
     const run = await runListingChecks(env, 'tok', {
       today: '2026-12-10',
       deps: {
@@ -1213,6 +1218,15 @@ describe('daily listing checks', () => {
         archive: async () => 'https://web.archive.org/web/20261210000000/x',
       },
     });
+    // Every request timed and counted: caller, marketplace, what, via, outcome; milliseconds and HTTP status.
+    expect(points.map((pt) => [...pt.blobs!, pt.doubles![1]])).toEqual([
+      ['check', 'amazon-uk', 'listing', 'page', 'not-found', 404],
+      ['check', 'amazon-uk', 'listing', 'page', 'blocked', 503],
+      ['check', 'amazon-uk', 'listing', 'page', 'ok', 200],
+      ['check', 'amazon-uk', 'archive', 'wayback', 'ok', 0],
+      ['check', 'amazon-uk', 'listing', 'page', 'ok', 200],
+    ]);
+    expect(points.every((pt) => pt.indexes![0] === 'amazon-uk' && pt.doubles![0]! >= 0)).toBe(true);
     expect(Object.fromEntries(run.results.map((r) => [r.id, r.outcome]))).toEqual({
       'amazon-uk/B0AAAAAAA1': 'recorded',
       'amazon-uk/B0AAAAAAA2': 'unchanged',

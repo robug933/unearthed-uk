@@ -214,6 +214,9 @@ jobs:
           GITHUB_CLIENT_SECRET: ${{ secrets.SUBMIT_APP_CLIENT_SECRET }}
           GITHUB_APP_PRIVATE_KEY: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
           SESSION_SECRET: ${{ secrets.SUBMIT_SESSION_SECRET }}
+          # Optional: eBay Browse API keys. Without them eBay listings are read from the page.
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           BASE_BRANCH: ${{ github.event.repository.default_branch }}
           # Repository variable AI_ENABLED=0 turns the optional AI suggestions off (worker/src/ai.ts).
           AI_ENABLED: ${{ vars.AI_ENABLED == '0' && '0' || '1' }}
@@ -223,7 +226,7 @@ jobs:
           done
           secrets="$RUNNER_TEMP/worker-secrets.json"
           trap 'rm -f "$secrets"' EXIT
-          node -e 'const e = process.env; process.stdout.write(JSON.stringify({ GITHUB_CLIENT_SECRET: e.GITHUB_CLIENT_SECRET, GITHUB_APP_PRIVATE_KEY: e.GITHUB_APP_PRIVATE_KEY, SESSION_SECRET: e.SESSION_SECRET }))' > "$secrets"
+          node -e 'const e = process.env; process.stdout.write(JSON.stringify({ GITHUB_CLIENT_SECRET: e.GITHUB_CLIENT_SECRET, GITHUB_APP_PRIVATE_KEY: e.GITHUB_APP_PRIVATE_KEY, SESSION_SECRET: e.SESSION_SECRET, EBAY_CLIENT_ID: e.EBAY_CLIENT_ID || undefined, EBAY_CLIENT_SECRET: e.EBAY_CLIENT_SECRET || undefined }))' > "$secrets"
           npm run worker:data
           npx wrangler deploy --config worker/wrangler.jsonc --secrets-file "$secrets" \
             --var "SUBMIT_PAGE:$SITE_URL/guides/submit/online/" \

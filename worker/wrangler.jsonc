@@ -81,9 +81,13 @@
     { "name": "EVENT_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
     { "name": "SUGGEST_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
   ],
-  // What people check with "Is it already on Unearthed?": outcome, website, listing; never the
-  // link (src/events.ts). Created on the first write; kept 3 months.
-  "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "unearthed_listing_checks" }],
+  // EVENTS: what people check with "Is it already on Unearthed?": outcome, website, listing;
+  // never the link (src/events.ts). LOOKUPS: every request to a marketplace or the Wayback
+  // Machine, with its outcome and time (src/lookups.ts). Created on the first write; kept 3 months.
+  "analytics_engine_datasets": [
+    { "binding": "EVENTS", "dataset": "unearthed_listing_checks" },
+    { "binding": "LOOKUPS", "dataset": "unearthed_lookups" }
+  ],
   // Hourly: notice merged or closed submission pull requests. Daily at 05:40 UTC: check every
   // recorded listing (LISTING_CHECKS_CRON in src/index.ts must match).
   "triggers": { "crons": ["17 * * * *", "40 5 * * *"] }

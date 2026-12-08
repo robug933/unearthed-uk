@@ -48,7 +48,7 @@ interface Lookup {
     modelNumber?: string;
     ean?: string;
   };
-  seller?: { businessName?: string; businessAddress?: string; businessType?: string; vatNumber?: string; tradeRegisterNumber?: string };
+  seller?: { businessName?: string; businessAddress?: string; businessType?: string; vatNumber?: string; tradeRegisterNumber?: string; weeeNumber?: string };
   detailsError?: string;
   /** Optional AI help from the page's title (worker/src/ai.ts): only ever replaces our own guesses. */
   suggestion?: { name?: unknown; category?: unknown; similar?: unknown };
@@ -247,7 +247,7 @@ export function startSubmitForm() {
       const s = data.seller;
       setIfEmpty('sellerBusinessName', s?.businessName);
       setIfEmpty('sellerBusinessAddress', s?.businessAddress);
-      const notes = [s?.businessType, s?.vatNumber && `VAT number ${s.vatNumber}`, s?.tradeRegisterNumber && `trade register number ${s.tradeRegisterNumber}`].filter(Boolean).join('; ');
+      const notes = [s?.businessType, s?.vatNumber && `VAT number ${s.vatNumber}`, s?.tradeRegisterNumber && `trade register number ${s.tradeRegisterNumber}`, s?.weeeNumber && `WEEE producer registration ${s.weeeNumber}`].filter(Boolean).join('; ');
       field<HTMLInputElement>('sellerNotes')!.value = notes ? `From the seller profile on ${new Date().toISOString().slice(0, 10)}: ${notes}.` : '';
       eans = d.ean ? [d.ean] : [];
       toggleSeller();

@@ -8,7 +8,10 @@
 import { isMap, isSeq, parse as parseYaml, parseDocument, YAMLSeq } from 'yaml';
 import { isMarketplaceUrl, type MarketplaceRules } from '../../src/lib/marketplaces.ts';
 import type { CheckStatus } from '../../src/lib/schema.ts';
-import { extractListingDetails, fetchPage, looksBlocked } from './listing-page.ts';
+import type { fetchPage } from './listing-page.ts';
+import { archiveTimed, checkListingStatus, type LookupContext, type PageCheck } from './marketplaces/index.ts';
+
+export { classifyListingPage, type PageCheck } from './marketplaces/index.ts';
 
 export const CHECKER = 'unearthed-checker';
 /** Record an unchanged listing again after this many days, so the site can say "still on sale on …". */
@@ -18,8 +21,6 @@ export const REMOVED_RECHECK_DAYS = 30;
 /** Take a fresh Wayback snapshot at least this often while a listing is live. */
 export const ARCHIVE_DAYS = 30;
 
-export type PageCheck = { status: CheckStatus; priceGbp?: number } | { skip: string };
-
 interface CheckEntry {
   date: string;
   status: CheckStatus;
@@ -27,26 +28,6 @@ interface CheckEntry {
   archive_url?: string;
   by?: string;
   note?: string;
-}
-
-const UNAVAILABLE = [
-  // Amazon's buy box
-  /id=["']availability["'][\s\S]{0,800}?(?:Currently unavailable|We don(?:'|&#39;|&#x27;|’)t know when or if this item will be back)/i,
-  // schema.org offers
-  /"availability"\s*:\s*"(?:https?:\/\/schema\.org\/)?(?:OutOfStock|Discontinued|SoldOut)"/i,
-];
-const REMOVED = [/This listing (?:was|has) ended/i, /This item is no longer available/i, /The item you(?:'|’)re looking for is no longer available/i];
-
-/** Pure: what a fetched listing page says. */
-export function classifyListingPage(httpStatus: number, html: string, marketplace: string): PageCheck {
-  if (httpStatus === 404 || httpStatus === 410) return { status: 'removed' };
-  if (looksBlocked(html)) return { skip: 'the marketplace asked for a captcha' };
-  if (httpStatus >= 400) return { skip: `the page returned HTTP ${httpStatus}` };
-  if (REMOVED.some((r) => r.test(html))) return { status: 'removed' };
-  if (UNAVAILABLE.some((r) => r.test(html))) return { status: 'unavailable' };
-  const d = extractListingDetails(html, marketplace);
-  if (d.title) return { status: 'live', ...(d.priceGbp !== undefined && { priceGbp: d.priceGbp }) };
-  return { skip: 'couldn’t read the page' };
 }
 
 const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
@@ -140,6 +121,8 @@ export interface CheckDeps {
   /** Only https addresses on the listing's own marketplace are fetched, whatever the YAML says. */
   marketplaces: MarketplaceRules[];
   fetchPage?: typeof fetchPage;
+  /** Who's checking, where requests are recorded, API keys (scripts/lib/marketplaces/). */
+  lookup?: Partial<LookupContext>;
   /** Undefined or returning undefined: no snapshot. */
   archive?: (url: string) => Promise<string | undefined>;
 }
@@ -159,16 +142,15 @@ export async function checkListing(id: string, yamlText: string, today: string, 
 
   const marketplace = id.split('/')[0]!;
   if (!isMarketplaceUrl(listing.url, marketplace, deps.marketplaces)) return { id, outcome: 'skipped', summary: `not fetched: the url isn't an https address on ${marketplace}` };
-  const page = await (deps.fetchPage ?? fetchPage)(listing.url, 15_000);
-  if (!page.ok) return { id, outcome: 'skipped', summary: page.message };
-  const found = classifyListingPage(page.status, page.html, marketplace);
+  const ctx: LookupContext = { caller: 'cli', timeoutMs: 15_000, ...deps.lookup, ...(deps.fetchPage && { fetchPage: deps.fetchPage }) };
+  const found: PageCheck = await checkListingStatus(listing.url, marketplace, id.slice(marketplace.length + 1), ctx);
   if ('skip' in found) return { id, outcome: 'skipped', summary: found.skip };
   const next = nextCheck(checks, found, today);
   const describe = `${found.status}${found.priceGbp !== undefined ? ` £${found.priceGbp.toFixed(2)}` : ''}`;
   const statuses = { status: found.status, ...(latest(checks) && { previousStatus: latest(checks)!.status }) };
   if (!next) return { id, outcome: 'unchanged', summary: `${describe} (no change)`, ...statuses };
   if (deps.archive && wantArchive(checks, next, today)) {
-    const archived = await deps.archive(listing.url).catch(() => undefined);
+    const archived = await archiveTimed(listing.url, marketplace, ctx, deps.archive);
     if (archived) next.check.archive_url = archived;
   }
   return {

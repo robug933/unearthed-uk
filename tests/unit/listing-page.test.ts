@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decodeHtml, extractListingDetails, extractSellerDetails, guessCategory, guessModelCodes, looksBlocked, shortTitle } from '../../scripts/lib/listing-page.ts';
+import { decodeHtml, guessCategory, guessModelCodes, shortTitle } from '../../scripts/lib/listing-page.ts';
+import { readSellerPage as extractSellerDetails } from '../../scripts/lib/marketplaces/amazon.ts';
+import { extractListingDetails, looksBlocked } from '../../scripts/lib/marketplaces/index.ts';
 
 const amazon = `<html><head><title>Lamp : Amazon.co.uk: Lighting</title></head><body>
 <span id="productTitle" class="a-size-large">  Vintage Industrial Lamp &amp; Shade, E27, 40W, T1004  </span>
