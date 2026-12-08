@@ -29,6 +29,7 @@
     "linkcheck": "tsx scripts/linkcheck.ts",
     "images:placeholders": "tsx scripts/placeholders.ts",
     "og:image": "tsx scripts/make-og.ts",
+    "brand": "tsx scripts/make-brand.ts",
     "serve": "tsx scripts/serve.ts",
     "forms": "tsx scripts/make-issue-forms.ts",
     "worker:data": "tsx scripts/worker-data.ts",
