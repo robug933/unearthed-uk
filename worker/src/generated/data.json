@@ -263,71 +263,88 @@
   "hazards": [
     {
       "id": "no-earth-connection",
-      "title": "No earth connection"
+      "title": "No earth connection",
+      "check": true
     },
     {
       "id": "earth-continuity-fail",
-      "title": "Poor earth continuity"
+      "title": "Poor earth continuity",
+      "check": true
     },
     {
       "id": "insulated-earth-pin-on-class-i",
-      "title": "Plastic earth pin on a product that needs an earth"
+      "title": "Plastic earth pin on a product that needs an earth",
+      "check": true
     },
     {
       "id": "class-ii-not-double-insulated",
-      "title": "Marked double insulated but not built that way"
+      "title": "Marked double insulated but not built that way",
+      "check": true
     },
     {
       "id": "parts-turn-and-twist-wiring",
-      "title": "Parts turn or unscrew by hand, twisting the wiring"
+      "title": "Parts turn or unscrew by hand, twisting the wiring",
+      "check": true
     },
     {
       "id": "plug-not-bs1363",
-      "title": "Plug does not meet BS 1363"
+      "title": "Plug does not meet BS 1363",
+      "check": true
     },
     {
       "id": "fuse-missing-or-wrong",
-      "title": "Fuse missing, fake or wrongly rated"
+      "title": "Fuse missing, fake or wrongly rated",
+      "check": true
     },
     {
       "id": "pin-sleeves-missing",
-      "title": "Live and neutral pins not sleeved"
+      "title": "Live and neutral pins not sleeved",
+      "check": true
     },
     {
       "id": "live-parts-accessible",
-      "title": "Live parts can be touched"
+      "title": "Live parts can be touched",
+      "check": true
     },
     {
       "id": "no-cord-anchorage",
-      "title": "No cord anchorage"
+      "title": "No cord anchorage",
+      "check": true
     },
     {
       "id": "cable-abrasion-risk",
-      "title": "Flex runs over sharp metal"
+      "title": "Flex runs over sharp metal",
+      "check": true
     },
     {
       "id": "undersized-or-cca-conductors",
-      "title": "Undersized or copper-clad aluminium wire"
+      "title": "Undersized or copper-clad aluminium wire",
+      "check": true
     },
     {
       "id": "overheating",
-      "title": "Overheating"
+      "title": "Overheating",
+      "check": false
     },
     {
       "id": "missing-trader-markings",
-      "title": "No UK importer or manufacturer details"
+      "title": "No UK importer or manufacturer details",
+      "check": true
     },
     {
       "id": "suspect-conformity-marking",
-      "title": "Suspect CE or UKCA marking"
+      "title": "Suspect CE or UKCA marking",
+      "check": false
     },
     {
       "id": "no-safety-instructions",
-      "title": "No safety instructions in English"
+      "title": "No safety instructions in English",
+      "check": true
     },
     {
       "id": "listing-misleading",
-      "title": "Listing makes misleading safety claims"
+      "title": "Listing makes misleading safety claims",
+      "check": false
     }
   ]
 }

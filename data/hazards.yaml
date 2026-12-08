@@ -32,6 +32,9 @@
       plug's earth pin and the other to bare metal on the product, such as a screw head. A working
       earth reads well under 1 ohm. "OL", "1" or no beep means there is no connection.
     - Photograph the meter reading with both probes visibly in place.
+  check:
+    title: Earth wire connected to the earth pin
+    how: The plug opened, with the green-and-yellow wire fixed in the earth terminal; or a meter reading under 1 ohm from the earth pin to bare metal on the product.
   regulations: [eesr-2016, bs-en-60598, gpsr-2005]
 
 - id: earth-continuity-fail
@@ -49,6 +52,9 @@
       earth pin and touch the other to each separate metal part in turn: base, stem, arm, shade,
       switch housing.
     - Note which parts read well under 1 ohm and which do not. Photograph each failing reading.
+  check:
+    title: Every metal part connected to earth
+    how: 'A meter reading under 1 ohm from the earth pin to each separate metal part: base, stem, arm, shade.'
   regulations: [eesr-2016, bs-en-60598, gpsr-2005]
 
 - id: insulated-earth-pin-on-class-i
@@ -65,6 +71,9 @@
     - Look at the top (earth) pin. A plastic pin is usually the same colour as the plug body.
     - Photograph the plug face and the product's metal parts, and the rating label (note whether
       the "square inside a square" Class II symbol is present).
+  check:
+    title: Metal earth pin
+    how: The plug face, with a metal top (earth) pin.
   regulations: [plugs-sockets-1994, bs-1363, eesr-2016]
 
 - id: class-ii-not-double-insulated
@@ -90,6 +99,9 @@
     - Note whether the lampholder or other parts next to the flex are metal.
     - If someone with a PAT tester can help, the Class II insulation test (live and neutral joined,
       to the metal body) gives a reading you can photograph. Do not improvise this test.
+  check:
+    title: Double insulated as marked
+    how: The Class II symbol on the label, and a smooth plastic or rubber bush wherever the flex passes through metal.
   regulations: [eesr-2016, bs-en-60598, gpsr-2005]
 
 - id: parts-turn-and-twist-wiring
@@ -109,6 +121,9 @@
     - Note how much force it took (for example "turned easily by hand, no tools").
     - Photograph or video it turning, and photograph the flex where it twists.
     - Don't force anything, and don't take apart parts that aren't meant to be opened.
+  check:
+    title: Lampholder and joints held firm
+    how: The lampholder and head staying put when a bulb is fitted by hand.
   regulations: [eesr-2016, bs-en-60598]
 
 - id: plug-not-bs1363
@@ -126,6 +141,9 @@
     - Note if there is no fuse, if the pins are unsleeved, or if a non-UK plug came with a clip-on
       or loose adaptor.
     - Photograph the plug face, the pins and any markings.
+  check:
+    title: Plug marked BS 1363
+    how: '"BS 1363" and an approval mark on the plug, with no travel adaptor.'
   regulations: [plugs-sockets-1994, bs-1363]
 
 - id: fuse-missing-or-wrong
@@ -143,6 +161,9 @@
     - A dummy fuse is often a solid metal tube or bar with no markings. With a multimeter, a real
       fuse reads near 0 ohms end to end; that alone does not prove it is real, so photograph its
       markings.
+  check:
+    title: Marked fuse fitted
+    how: The fuse, with its rating printed on it (3 A for most lamps).
   regulations: [plugs-sockets-1994, bs-1362]
 
 - id: pin-sleeves-missing
@@ -158,6 +179,9 @@
     - Look at the two lower pins. Each should be half covered by a black insulating sleeve nearest
       the plug body.
     - Photograph the pins from the side.
+  check:
+    title: Live and neutral pins sleeved
+    how: The pins from the side, each half covered by insulation nearest the plug body.
   regulations: [plugs-sockets-1994, bs-1363]
 
 - id: live-parts-accessible
@@ -173,6 +197,9 @@
     - Without using tools, look for bare wire, exposed terminals or gaps in the casing where a
       finger could reach metal that carries mains when switched on.
     - Photograph what you can see. Do not take the product apart to look.
+  check:
+    title: No live parts within reach
+    how: No bare wire, exposed terminals or gaps a finger could reach, without using tools.
   regulations: [eesr-2016, gpsr-2005]
 
 - id: no-cord-anchorage
@@ -189,6 +216,9 @@
       knot guard or grip that holds the outer sheath.
     - Gently pull the flex. If it slides in or out of the product, there is no anchorage.
     - Photograph the cable entry.
+  check:
+    title: Flex clamped where it enters
+    how: 'A clamp or grip holding the outer sheath, so a gentle pull doesn''t move the flex.'
   regulations: [eesr-2016, bs-en-60598]
 
 - id: cable-abrasion-risk
@@ -204,6 +234,9 @@
     - Look at each point where the flex enters or leaves a metal part. There should be a smooth
       plastic or rubber bush.
     - Photograph any bare metal edge the flex rubs against.
+  check:
+    title: Flex protected where it passes through metal
+    how: A smooth plastic or rubber bush at each hole or tube the flex passes through.
   regulations: [eesr-2016, bs-en-60598]
 
 - id: undersized-or-cca-conductors
@@ -219,6 +252,9 @@
     - Read the printing on the flex sheath (for example "H05VV-F 3G0.75mm²").
     - If the plug top opens, look at the cut ends of the conductors: silvery metal under a thin
       copper colour suggests copper-clad aluminium. Photograph it close up.
+  check:
+    title: Flex marked with its size
+    how: 'The printing on the flex sheath (for example "H05VV-F 3G0.75mm²"), and, if the plug opens, conductors that are copper all through.'
   regulations: [eesr-2016]
 
 - id: overheating
@@ -245,6 +281,9 @@
     - Look on the product, its rating label, the box and the instructions for a business name and
       full postal address.
     - Photograph every label and the packaging, including what is there.
+  check:
+    title: UK importer or manufacturer named
+    how: A business name and full postal address on the product, its label or the box.
   regulations: [eesr-2016, gpsr-2005]
 
 - id: suspect-conformity-marking
@@ -269,6 +308,9 @@
     wattage limits on lamps.
   how_to_check: |
     - Photograph everything that came in the box, and the absence of any English instructions.
+  check:
+    title: Safety instructions in English
+    how: The English instructions or warnings that came in the box.
   regulations: [eesr-2016]
 
 - id: listing-misleading

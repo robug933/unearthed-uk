@@ -14,7 +14,7 @@ const api = SITE.submitApi;
 const label = (s: string) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/-/g, ' ');
 const options = {
   kinds: PHOTO_KINDS.map((k) => ({ value: k, label: label(k) })),
-  hazards: hazards.map((h) => ({ value: h.id, label: h.data.title })),
+  hazards: hazards.map((h) => ({ value: h.id, label: h.data.title, check: h.data.check?.title })),
   minPassed: MIN_PASSED_CHECKS,
 };
 ---
@@ -215,12 +215,20 @@ const options = {
             </p>
             {
               hazards.map((h) => (
-                <div class="mt-3" data-hazard={h.id}>
+                <div class="mt-3" data-hazard={h.id} data-checkable={h.data.check ? '' : undefined}>
                   <label class="choice">
                     <input type="checkbox" name="hazard" value={h.id} />
                     <span>
-                      <strong>{h.data.title}</strong>
-                      <span class="block text-muted text-sm">{h.data.summary}</span>
+                      <span data-when-outcome="problems">
+                        <strong>{h.data.title}</strong>
+                        <span class="block text-muted text-sm">{h.data.summary}</span>
+                      </span>
+                      {h.data.check && (
+                        <span data-when-outcome="none" hidden>
+                          <strong>{h.data.check.title}</strong>
+                          <span class="block text-muted text-sm">{h.data.check.how}</span>
+                        </span>
+                      )}
                     </span>
                   </label>
                   <div class="field ml-7" hidden>

@@ -218,6 +218,10 @@ test('a product only ever checked is listed as "no problems found", never as saf
   await expect(page).toHaveURL(/products\/example-usb-charger\/$/);
   await expect(page.getByText('Checked: no problems found', { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText(/not a safety certificate/i).filter({ visible: true }).first()).toBeVisible();
+  // Each check is worded as what passed, not as the problem.
+  const checked = page.getByRole('region', { name: 'What was checked' });
+  await expect(checked.getByText(/Plug marked BS 1363$/)).toBeVisible();
+  await expect(checked).not.toContainText('Plug does not meet BS 1363');
   // The seller isn't named.
   await expect(page.getByText('Example Lamps UK')).toHaveCount(0);
   await expect(page.getByText('A third-party seller').filter({ visible: true }).first()).toBeVisible();

@@ -8,7 +8,8 @@ import type { MarketplaceRules } from '../../src/lib/marketplaces.ts';
 
 export interface WorkerData {
   marketplaces: MarketplaceRules[];
-  hazards: { id: string; title: string }[];
+  /** `check`: whether it can be a passed check in a "no problems found" report. */
+  hazards: { id: string; title: string; check: boolean }[];
 }
 
 export function workerData(dataDir: string): WorkerData {
@@ -20,7 +21,7 @@ export function workerData(dataDir: string): WorkerData {
     }),
     hazards: data.hazards.map((h) => {
       const d = hazardSchema.parse(h.data);
-      return { id: d.id, title: d.title };
+      return { id: d.id, title: d.title, check: Boolean(d.check) };
     }),
   };
 }

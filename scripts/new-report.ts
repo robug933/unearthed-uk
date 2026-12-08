@@ -240,12 +240,17 @@ const noProblems = await select({
 });
 const found = await checkbox({
   message: noProblems ? `Which checks did you make? (at least ${MIN_PASSED_CHECKS})` : "What's wrong? (space to select, enter when done)",
-  choices: hazards.map((h) => ({ name: `${h.data.title} — ${h.data.summary}`, value: h.id })),
+  choices: noProblems
+    ? hazards.filter((h) => h.data.check).map((h) => ({ name: `${h.data.check!.title} — ${h.data.check!.how}`, value: h.id }))
+    : hazards.map((h) => ({ name: `${h.data.title} — ${h.data.summary}`, value: h.id })),
   required: true,
   validate: (c) => !noProblems || c.length >= MIN_PASSED_CHECKS || `Choose at least ${MIN_PASSED_CHECKS}.`,
   pageSize: 15,
 });
-const hazardTitle = (id: string) => hazards.find((h) => h.id === id)?.data.title ?? id;
+const hazardTitle = (id: string) => {
+  const h = hazards.find((x) => x.id === id);
+  return (noProblems ? h?.data.check?.title : h?.data.title) ?? h?.data.title ?? id;
+};
 
 console.log(
   noProblems

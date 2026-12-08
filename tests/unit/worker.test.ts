@@ -223,6 +223,8 @@ describe('web submission', () => {
     expect(submissionSchema.safeParse({ ...checked, passed: [] }).success).toBe(false);
     const ctx = { data, repo: fixtureRepo(FIXTURE), dataPath: 'data', today: '2026-12-07', suffix: 'chk1' };
     await expect(planSubmission(submissionSchema.parse({ ...base, passed: [{ ...passed[2]! }] }), user, ctx)).rejects.toThrow(/only be listed once/);
+    // A photo can't show that something never overheats.
+    await expect(planSubmission(submissionSchema.parse({ ...checked, passed: [...passed, { hazard: 'overheating', description: 'Stayed cool.', photos: [0] }] }), user, ctx)).rejects.toThrow(/can't be a passed check/);
 
     const plan = await planSubmission(submissionSchema.parse(checked), user, ctx);
     expect(plan.noProblems).toBe(true);

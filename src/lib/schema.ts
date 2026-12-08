@@ -285,6 +285,12 @@ export const hazardSchema = z.strictObject({
   /** Light Markdown: paragraphs, lists, **bold**, [links](url). */
   why_dangerous: text,
   how_to_check: text,
+  /**
+   * The same check, worded for when it passes ("Earth wire connected to the earth pin"), and what a
+   * photo of a pass shows. Left off hazards a photo can't rule out (overheating, a fake marking):
+   * those can't be passed checks in a "no problems found" report.
+   */
+  check: z.strictObject({ title: text, how: text }).optional(),
   regulations: z.array(slug).default([]),
 });
 

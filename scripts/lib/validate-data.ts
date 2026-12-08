@@ -186,6 +186,8 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
     report: new Set(raw.reports.map((e) => e.id)),
   };
   const productEntries = new Map(parsed.products.map((p) => [p.id, p]));
+  /** Hazards a photo can show passing (they have a check: block). */
+  const checkable = new Set(parsed.hazards.filter((h) => h.data.check).map((h) => h.id));
 
   for (const h of parsed.hazards) {
     for (const r of h.data.regulations) {
@@ -296,6 +298,7 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
     });
     r.data.passed.forEach((c, i) => {
       if (!ids.hazard.has(c.hazard)) add('error', f, `passed[${i}].hazard: unknown hazard "${c.hazard}". Use a code from data/hazards.yaml.`);
+      else if (!checkable.has(c.hazard)) add('error', f, `passed[${i}].hazard: "${c.hazard}" can't be a passed check: a photo can't show it's absent (it has no check: in data/hazards.yaml).`);
       for (const ph of c.photos) if (!listed.has(ph)) add('error', f, `passed[${i}].photos: "${ph}" is not in this report's photos list`);
     });
     r.data.actions.forEach((a, i) => {

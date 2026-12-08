@@ -25,7 +25,8 @@ const PREVIEW_QUALITY = 0.72;
 
 interface Options {
   kinds: { value: string; label: string }[];
-  hazards: { value: string; label: string }[];
+  /** `check`: the wording when it passes; hazards without one can't be passed checks. */
+  hazards: { value: string; label: string; check?: string }[];
   /** Ticks needed for a "no problems found" report. */
   minPassed: number;
 }
@@ -376,6 +377,11 @@ export function startSubmitForm() {
   /** Which route: 'none' (no problems found: the ticked hazards are checks that passed) or 'problems'. */
   const route = () => form.querySelector<HTMLInputElement>('input[name="outcome"]:checked')?.value as 'none' | 'problems' | undefined;
   const noProblems = () => route() === 'none';
+  /** A hazard as the current route words it: the problem, or the check that passed. */
+  const hazardLabel = (h: string) => {
+    const o = options.hazards.find((x) => x.value === h);
+    return (noProblems() ? o?.check : o?.label) ?? o?.label ?? h;
+  };
   const showOutcome = () => {
     const mode = noProblems() ? 'none' : 'problems';
     slot(form, 'after-route').hidden = !route();
@@ -395,7 +401,19 @@ export function startSubmitForm() {
       const text = [...l.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue!.trim());
       if (text) text.nodeValue = noProblems() ? 'What you checked, and what you saw' : 'What you saw or measured';
     });
+    // Only checks a photo can show passing are offered on the "no problems" route.
+    form.querySelectorAll<HTMLElement>('[data-hazard]').forEach((wrap) => {
+      const off = noProblems() && !('checkable' in wrap.dataset);
+      wrap.hidden = off;
+      if (off) {
+        $<HTMLInputElement>(wrap, 'input[type="checkbox"]')!.checked = false;
+        ($(wrap, '.field') as HTMLElement).hidden = true;
+      }
+      const sr = wrap.querySelector('[data-desc-label] .sr-only');
+      if (sr) sr.textContent = `: ${hazardLabel(wrap.dataset.hazard!)}`;
+    });
     for (const p of photos) $(p.el, '[data-slot="photo-hazards-label"]')!.textContent = noProblems() ? 'Which checks does it show?' : 'Which problems does it show?';
+    refreshPhotoHazards();
   };
   form.querySelectorAll<HTMLInputElement>('input[name="outcome"]').forEach((r) => r.addEventListener('change', showOutcome));
   const routeFromCheck = sessionStorage.getItem(ROUTE_KEY);
@@ -428,7 +446,7 @@ export function startSubmitForm() {
           const label = document.createElement('label');
           label.className = 'choice';
           const input = Object.assign(document.createElement('input'), { type: 'checkbox', value: h, checked: was.has(h) || chosen.length === 1 });
-          label.append(input, ` ${options.hazards.find((o) => o.value === h)?.label ?? h}`);
+          label.append(input, ` ${hazardLabel(h)}`);
           return label;
         }),
       );
@@ -526,7 +544,7 @@ export function startSubmitForm() {
     add('Markings', [...form.querySelectorAll<HTMLInputElement>('input[name="markings"]:checked')].map((i) => i.value).join(', '));
     if (noProblems()) out.push('\nI checked it and found no problems.');
     for (const h of chosenHazards()) {
-      out.push(`\n${noProblems() ? 'Checked' : 'Problem'}: ${options.hazards.find((o) => o.value === h)?.label ?? h}`);
+      out.push(`\n${noProblems() ? 'Checked' : 'Problem'}: ${hazardLabel(h)}`);
       add('What I saw', (field<HTMLTextAreaElement>(`desc-${h}`)?.value ?? '').trim());
     }
     photos.forEach((p, i) => add(`Photo ${i + 1}`, $<HTMLInputElement>(p.el, 'input[name="ph-caption"]')!.value.trim()));
@@ -565,19 +583,17 @@ export function startSubmitForm() {
       return status(submitStatus, 'Every photo needs a description.', 'error');
     }
     // The same rules a maintainer's /verify checks, so nothing comes back for fixing.
-    const hazardName = (h: string) =>
-      form.querySelector(`[data-hazard="${h}"] strong`)?.textContent?.trim() ?? h;
     const undescribed = hazards.find((h) => !(field<HTMLTextAreaElement>(`desc-${h}`)?.value ?? '').trim());
     if (undescribed) {
       field(`desc-${undescribed}`)?.focus();
-      return status(submitStatus, `Say what you ${none ? 'checked and saw' : 'saw or measured'} for “${hazardName(undescribed)}”.`, 'error');
+      return status(submitStatus, `Say what you ${none ? 'checked and saw' : 'saw or measured'} for “${hazardLabel(undescribed)}”.`, 'error');
     }
     const unphotographed = hazards.find((h) => !photos.some((p) => $<HTMLInputElement>(p.el, `[data-slot="photo-hazards"] input[value="${h}"]:checked`)));
     if (unphotographed) {
       (photos[0] ? $<HTMLInputElement>(photos[0].el, '[data-slot="photo-hazards"] input') : photoInput)?.focus();
       return status(
         submitStatus,
-        `Every ${none ? 'check' : 'problem'} needs at least one photo that shows it. Tick “${hazardName(unphotographed)}” under a photo, or add one.`,
+        `Every ${none ? 'check' : 'problem'} needs at least one photo that shows it. Tick “${hazardLabel(unphotographed)}” under a photo, or add one.`,
         'error',
       );
     }

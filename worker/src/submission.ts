@@ -157,6 +157,8 @@ export function checkSubmission(input: Submission, data: WorkerData): void {
     if (!hazardIds.has(f.hazard)) throw new SubmissionError('invalid', `unknown problem "${f.hazard}"`);
     for (const i of f.photos) if (i >= input.photos.length) throw new SubmissionError('invalid', `a check refers to photo ${i + 1}, which wasn't sent`);
   }
+  const checkable = new Set(data.hazards.filter((h) => h.check).map((h) => h.id));
+  for (const c of input.passed) if (!checkable.has(c.hazard)) throw new SubmissionError('invalid', `"${c.hazard}" can't be a passed check`);
   if (new Set(all.map((f) => f.hazard)).size !== all.length) throw new SubmissionError('invalid', 'each problem can only be listed once, as found or as checked');
   if (!parseListingUrl(input.listingUrl, data.marketplaces).ok) throw new SubmissionError('unknown-listing', 'That isn’t a listing link we recognise.');
 }
