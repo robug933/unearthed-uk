@@ -86,7 +86,8 @@ actions_policy = {
 # its paid Secret Protection (the setting stays disabled and every plan would try again), so off.
 secret_scanning_non_provider_patterns = false
 
-secret_environments = ["submission-worker", "infra"]
+# github-pages holds no secrets, but deploys the site: main only, with no admin bypass, too.
+secret_environments = ["submission-worker", "infra", "github-pages"]
 
 dns_records = [
   # GitHub Pages
@@ -134,6 +135,7 @@ adopt = {
   deployment_policy_ids = {
     "submission-worker" = 69956188
     "infra"             = 70018056
+    "github-pages"      = 69928432
   }
   actions_variables = ["CLOUDFLARE_ACCOUNT_ID", "SUBMIT_APP_ID", "SUBMIT_APP_CLIENT_ID", "PHOTOS_URL"]
 }

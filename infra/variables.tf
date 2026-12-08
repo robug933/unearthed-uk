@@ -169,7 +169,7 @@ variable "secret_scanning_non_provider_patterns" {
 }
 
 variable "secret_environments" {
-  description = "GitHub environments holding secrets: only jobs on main may use them, with no admin bypass."
+  description = "GitHub environments that only jobs on main may use, with no admin bypass: the ones holding secrets, and github-pages (the site's deploys)."
   type        = set(string)
 }
 
