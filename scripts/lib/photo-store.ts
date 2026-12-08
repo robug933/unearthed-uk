@@ -46,10 +46,12 @@ export async function fetchPhotos(hashes: Iterable<string>, opts: { log?: (s: st
   const dir = photoCacheDir();
   fs.mkdirSync(dir, { recursive: true });
   const result: FetchResult = { fetched: 0, cached: 0, failed: [] };
+  // What's cached, read once; the "wx" write below covers a photo that arrives after this.
+  const inCache = new Set(fs.readdirSync(dir));
   for (const sha of new Set(hashes)) {
     if (!SHA256_RE.test(sha)) continue;
     const target = cachedPhoto(sha);
-    if (fs.existsSync(target)) {
+    if (inCache.has(path.basename(target))) {
       result.cached++;
       continue;
     }
