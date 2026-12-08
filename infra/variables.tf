@@ -73,6 +73,19 @@ variable "merge_queue" {
   })
 }
 
+variable "code_scanning" {
+  description = <<-EOT
+    Block merges into main that add code scanning alerts: which tool, and from what level. Alerts:
+    none, errors, errors_and_warnings, all. Security alerts: none, critical, high_or_higher,
+    medium_or_higher, all.
+  EOT
+  type = object({
+    tool                      = string
+    alerts_threshold          = string
+    security_alerts_threshold = string
+  })
+}
+
 variable "secret_environments" {
   description = "GitHub environments holding secrets: only jobs on main may use them, with no admin bypass."
   type        = set(string)
