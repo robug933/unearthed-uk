@@ -98,5 +98,7 @@ It walks you through these steps, and is safe to run again:
    the Worker reads it.
 
 4. **A first plan:** it should only import what already exists, ending "N to import, 0 to add, 0 to destroy". Merging `infra/` then applies it.
+5. **The `infra-plan` environment** (made by the first apply): read-only copies of the credentials, for the workflow's plan and the weekly drift check. The bootstrap doesn't set these; [docs/credentials.md](../docs/credentials.md#infra-plan-environment) lists each one and the `gh` commands.
+6. **For local plans,** add `CONTACT_FORWARD_TO=<the address>` to `infra/.env` (the same as the `infra` environment's secret).
 
 **Rotating a credential:** make a new one, run the bootstrap again and answer "replace", then delete the old one.

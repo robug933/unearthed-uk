@@ -54,6 +54,9 @@ Used only by the *Infrastructure* workflow. `npm run infra:bootstrap` sets these
 | `INFRA_APP_CLIENT_ID` | variable | the [infra App](apps/infra-app.md)'s client ID |
 | `INFRA_APP_PRIVATE_KEY` | secret | the infra App's private key |
 | `CONTACT_FORWARD_TO` | secret | as above; the infra needs it to verify the forwarding address |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | the Cloudflare account ID. Not secret as such (it's also a repository variable), but set here the public logs show it masked |
+
+Jobs here wait for a maintainer's approval (`approvers` in `infra/envs/production.tfvars`): the Infrastructure workflow's `apply` job only runs once someone has read the plan and approved it.
 
 **Rotate:** make the new credential, run `npm run infra:bootstrap` and answer "replace", then delete the old one.
 
@@ -67,7 +70,10 @@ Used by the *Infrastructure* workflow's `plan` job: every plan, and the weekly c
 | `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | secret | R2 token "Unearthed infra state (read)": **Object Read only**, the state bucket only. Plans don't lock the state, so they don't need to write |
 | `INFRA_APP_CLIENT_ID` | variable | the same as in `infra` |
 | `INFRA_APP_PRIVATE_KEY` | secret | the same key as in `infra`. The workflow asks GitHub for a token with read permissions only |
-| `CONTACT_FORWARD_TO` | secret | the same as in `infra` (plans compare it, and never show it) |
+| `CONTACT_FORWARD_TO` | secret | the same as in `infra`, exactly (plans compare it, and never show it; a different address shows as a change on every plan) |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | the same as in `infra` |
+
+No approval here: this environment can't change anything. `npm run infra:bootstrap` doesn't set it up; set each value with `gh secret set` / `gh variable set` as below.
 
 **Rotate:** make the new credential, set it with `gh secret set <name> --env infra-plan --repo unearthed-report/uk`, then delete the old one.
 
@@ -91,7 +97,7 @@ Set by hand:
 | The Worker's own bindings (KV, R2, queues, AI, email) | [worker/wrangler.jsonc](../worker/wrangler.jsonc) | no secrets: bindings, not tokens |
 | The AI Gateway | Cloudflare | reached through the `AI` binding. No token; budget in the dashboard ([infra/README.md](../infra/README.md)) |
 | Your `wrangler login` | `~/.config/.wrangler` in the dev container | your own Cloudflare session, for local commands only |
-| `infra/.env` | your machine, git-ignored | copies of the `infra` secrets, for local plans |
+| `infra/.env` | your machine, git-ignored | copies of the `infra` secrets (`CLOUDFLARE_API_TOKEN`, `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY`, `CONTACT_FORWARD_TO`), for local plans (`npm run infra -- plan`) |
 
 ## Rotation schedule
 
@@ -99,10 +105,10 @@ Rotate even when nothing has leaked, so a copy nobody knows about stops working.
 
 | Credential | How often | Notes |
 |---|---|---|
-| Cloudflare tokens (deploy, infra) | yearly | create each with an **end date** a year ahead (Cloudflare → API Tokens → TTL), so a forgotten one expires by itself |
-| R2 state token | yearly | also takes an end date |
+| Cloudflare tokens (deploy, photos, cache, infra, infra read) | yearly | create each with an **end date** a year ahead (Cloudflare → API Tokens → TTL), so a forgotten one expires by itself |
+| R2 state tokens (read and write, read only) | yearly | also take an end date |
 | Submission App private key and client secret | yearly | GitHub App keys never expire: only rotating ends them |
-| Infra App private key | yearly | |
+| Infra App private key | yearly | set the new key in both `infra` and `infra-plan` |
 | `SUBMIT_SESSION_SECRET` | yearly, or after anyone who could read it leaves | signs everyone out once |
 | eBay keys | when eBay asks, or if leaked | read-only, public data |
 
