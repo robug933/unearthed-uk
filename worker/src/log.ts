@@ -1,5 +1,5 @@
 /**
- * Structured logs for Workers Logs (Cloudflare dashboard → Workers & Pages → unearthed → Logs, or
+ * Structured logs for Workers Logs (Cloudflare dashboard → Workers & Pages → unearthed → Observability, or
  * `npx wrangler tail --config worker/wrangler.jsonc`). Each line is one JSON object with an
  * `event` name, which Workers Logs indexes, so any field can be filtered on: `event`, `app`
  * (which GitHub App was used), `id` (a submission), `pr`, `delivery` (a webhook delivery, as shown
