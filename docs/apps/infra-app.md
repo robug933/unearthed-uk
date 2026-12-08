@@ -17,7 +17,7 @@ When a change to `infra/` is merged, the *Infrastructure* workflow plans and app
 
 - the repository's settings and GitHub Pages;
 - the rulesets: `main` (merge queue, required checks), `App branches`, `branch names` and `who pushes`;
-- the environments (`submission-worker`, `photo-storage`, `cache-purge`, `infra`, `github-pages`), and their deployment rules;
+- the environments (`submission-worker`, `photo-storage`, `cache-purge`, `infra`, `infra-plan`, `github-pages`), and their deployment rules;
 - repository variables (`SUBMIT_APP_*`, `CLOUDFLARE_ACCOUNT_ID`, `PHOTOS_URL`);
 - the `submission` label;
 - the teams (`maintainers`, `submission-reviewers`, `response-reviewers`), their members and their access;
@@ -49,8 +49,8 @@ Every Monday the same workflow plans only, and fails if something was changed by
 
 | Name | Kind | Where |
 |---|---|---|
-| `INFRA_APP_CLIENT_ID` | variable | the `infra` environment |
-| `INFRA_APP_PRIVATE_KEY` | secret | the `infra` environment |
+| `INFRA_APP_CLIENT_ID` | variable | the `infra` and `infra-plan` environments |
+| `INFRA_APP_PRIVATE_KEY` | secret | the `infra` and `infra-plan` environments (in `infra-plan`, the workflow only asks for read tokens) |
 
 `npm run infra:bootstrap` sets both.
 
