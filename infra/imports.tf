@@ -70,10 +70,9 @@ import {
 
 # --- Cloudflare ---------------------------------------------------------------------------------
 
-data "cloudflare_dns_records" "site" {
-  zone_id = local.zone_id
-  type    = "CNAME"
-  name    = { exact = var.zone_name }
+data "cloudflare_dns_records" "zone" {
+  zone_id   = local.zone_id
+  max_items = 1000
 }
 
 data "cloudflare_rulesets" "zone" {
@@ -85,9 +84,12 @@ locals {
 }
 
 import {
-  for_each = var.adopt.enabled ? { for r in data.cloudflare_dns_records.site.result : "site" => r.id } : {}
-  to       = cloudflare_dns_record.site
-  id       = "${local.zone_id}/${each.value}"
+  for_each = var.adopt.enabled ? {
+    for r in data.cloudflare_dns_records.zone.result : "${r.type} ${r.name == var.zone_name ? "@" : trimsuffix(r.name, ".${var.zone_name}")} ${r.content}" => r.id
+    if contains(keys(local.dns_records), "${r.type} ${r.name == var.zone_name ? "@" : trimsuffix(r.name, ".${var.zone_name}")} ${r.content}")
+  } : {}
+  to = cloudflare_dns_record.site[each.key]
+  id = "${local.zone_id}/${each.value}"
 }
 
 import {

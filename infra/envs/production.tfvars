@@ -30,6 +30,23 @@ merge_queue = {
 
 secret_environments = ["submission-worker", "infra"]
 
+dns_records = [
+  # GitHub Pages
+  { type = "A", name = "@", content = "185.199.108.153", proxied = true },
+  { type = "A", name = "@", content = "185.199.109.153", proxied = true },
+  { type = "A", name = "@", content = "185.199.110.153", proxied = true },
+  { type = "A", name = "@", content = "185.199.111.153", proxied = true },
+  { type = "AAAA", name = "@", content = "2606:50c0:8000::153", proxied = true },
+  { type = "AAAA", name = "@", content = "2606:50c0:8001::153", proxied = true },
+  { type = "AAAA", name = "@", content = "2606:50c0:8002::153", proxied = true },
+  { type = "AAAA", name = "@", content = "2606:50c0:8003::153", proxied = true },
+  # www only needs to exist and be proxied: a redirect rule sends it to the domain.
+  { type = "A", name = "www", content = "192.0.2.1", proxied = true, comment = "Created during Cloudflare Rules deployment process for Redirect from WWW to root [Template]" },
+  # Domain verification: GitHub (the organisation) and Google Search Console.
+  { type = "TXT", name = "_gh-unearthed-report-o", content = "\"e80b0e1077\"" },
+  { type = "TXT", name = "@", content = "\"google-site-verification=3XQ1k6y2Vz3ILfp3E9iHSy8MY7ZyInfEioDNUAZ6Zdk\"", ttl = 3600 },
+]
+
 security_headers = {
   "Strict-Transport-Security" = "max-age=31536000"
   "X-Content-Type-Options"    = "nosniff"
@@ -41,7 +58,8 @@ security_headers = {
   "Permissions-Policy"      = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 }
 
-site_edge_cache_seconds = 600
+# A month: every deploy purges the cache, so pages are never stale for long.
+site_edge_cache_seconds = 2678400
 
 ai_gateway = {
   id                   = "unearthed"
@@ -57,6 +75,6 @@ adopt = {
   submission_branches_ruleset_id = 28975684
   deployment_policy_ids = {
     "submission-worker" = 69956188
-    # "infra" is added after the bootstrap makes the environment
+    "infra"             = 70018056
   }
 }

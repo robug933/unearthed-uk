@@ -17,13 +17,22 @@ locals {
 
 # --- The site: GitHub Pages behind Cloudflare ---------------------------------------------------
 
+# The site's own records (envs/*.tfvars). Others in the zone are made by the services that own
+# them: Email Routing (MX, SPF, DKIM, DMARC), the Worker (api.) and R2 (photos.).
+locals {
+  dns_records = { for r in var.dns_records : "${r.type} ${r.name} ${r.content}" => r }
+}
+
 resource "cloudflare_dns_record" "site" {
+  for_each = local.dns_records
+
   zone_id = local.zone_id
-  name    = var.zone_name
-  type    = "CNAME"
-  content = "${var.github_owner}.github.io"
-  proxied = true
-  ttl     = 1
+  type    = each.value.type
+  name    = each.value.name == "@" ? var.zone_name : "${each.value.name}.${var.zone_name}"
+  content = each.value.content
+  proxied = each.value.proxied
+  ttl     = each.value.ttl
+  comment = each.value.comment
 }
 
 # "Full", not "Full (strict)": behind the proxy GitHub serves its *.github.io certificate, which
@@ -67,15 +76,19 @@ resource "cloudflare_ruleset" "cache" {
   phase   = "http_request_cache_settings"
 
   rules = [{
-    description = "Cache the site"
+    description = "Cache Site HTML"
     expression  = "(http.host eq \"${var.zone_name}\")"
     action      = "set_cache_settings"
     enabled     = true
     action_parameters = {
       cache = true
+      # Long, because each deploy purges the cache (deploy.yml, purge-cache).
       edge_ttl = {
         mode    = "override_origin"
         default = var.site_edge_cache_seconds
+      }
+      browser_ttl = {
+        mode = "respect_origin"
       }
     }
   }]
@@ -89,6 +102,7 @@ resource "cloudflare_r2_custom_domain" "photos" {
   domain      = local.photos_host
   zone_id     = local.zone_id
   enabled     = true
+  min_tls     = "1.2"
 }
 
 # --- AI Gateway: caching and a spending limit in front of Workers AI ----------------------------
@@ -99,22 +113,17 @@ resource "cloudflare_ai_gateway" "ai" {
 
   # Answers are kept, so the same listing title isn't sent twice; titles aren't logged.
   cache_ttl                  = var.ai_gateway.cache_seconds
-  cache_invalidate_on_update = false
+  cache_invalidate_on_update = true
   collect_logs               = false
 
-  rate_limiting_limit    = var.ai_gateway.requests_per_hour
-  rate_limiting_interval = 3600
+  rate_limiting_limit     = var.ai_gateway.requests_per_hour
+  rate_limiting_interval  = 3600
+  rate_limiting_technique = "sliding"
 
   # Only the Worker (through its binding, already authenticated) can use the gateway.
   authentication = true
 
-  # Past the budget, calls fail and the site carries on without suggestions.
-  spend_limits = {
-    enabled = true
-    rules = [{
-      limit_type = "cost"
-      limit      = var.ai_gateway.daily_budget_dollars
-      window     = 86400
-    }]
-  }
+  # The daily budget is a gateway policy, which the provider can't manage yet (its spend_limits are
+  # the older setting the dashboard calls deprecated). The Infrastructure workflow checks that the
+  # policy exists and matches var.ai_gateway.daily_budget_dollars.
 }

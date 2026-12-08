@@ -118,3 +118,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
         run: tofu apply -input=false -lock-timeout=5m infra.tfplan
+      # The AI Gateway's daily budget is a policy the provider can't manage yet: check it's there.
+      - name: AI Gateway budget
+        run: |
+          want=$(tofu console -var-file="envs/$INFRA_ENV.tfvars" <<<'jsonencode(var.ai_gateway)' | jq -r 'fromjson')
+          gateway=$(jq -r .id <<<"$want"); budget=$(jq -r .daily_budget_dollars <<<"$want")
+          live=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$TF_VAR_cloudflare_account_id/ai-gateway/gateways/$gateway/policies" \
+            | jq '[.result[] | select(.enabled and .action.type == "limit" and .action.period == "daily") | .action.amount] | min')
+          if [ "$live" = null ] || ! jq -en --argjson l "$live" --argjson w "$budget" '$l <= $w' >/dev/null; then
+            echo "::error::The AI Gateway '$gateway' needs a daily budget policy of \$$budget at most (found: $live). Dashboard → AI Gateway → $gateway → Policies."
+            exit 1
+          fi
+          echo "Daily budget: \$$live (limit \$$budget)"

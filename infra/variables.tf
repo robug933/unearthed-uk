@@ -80,6 +80,18 @@ variable "secret_environments" {
 
 # --- The site at Cloudflare ---------------------------------------------------------------------
 
+variable "dns_records" {
+  description = "The site's DNS records. name is \"@\" for the domain itself, else a subdomain."
+  type = list(object({
+    type    = string
+    name    = string
+    content = string
+    proxied = optional(bool, false)
+    ttl     = optional(number, 1)
+    comment = optional(string)
+  }))
+}
+
 variable "security_headers" {
   description = "Response headers set on the site and the photos domain."
   type        = map(string)
