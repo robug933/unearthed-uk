@@ -90,14 +90,17 @@ jobs:
       TF_VAR_contact_forward_to: ${{ secrets.CONTACT_FORWARD_TO }}
       TF_IN_AUTOMATION: '1'
     steps:
-      # A token that can only read what infra/ manages. permission-actions-variables isn't in the
-      # action's list of inputs, so GitHub warns about it, but the action passes it on all the same.
+      # A token that reads what infra/ manages. Administration is write only because GitHub shows a
+      # ruleset's bypass list just to tokens that can edit it: with read, every ruleset looks changed.
+      # Nothing in this job applies (and the key here could mint a write token anyway; the Cloudflare
+      # and state credentials are the ones that truly can't write). permission-actions-variables isn't
+      # in the action's list of inputs, so GitHub warns about it, but the action passes it on.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
         with:
           client-id: ${{ vars.INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
-          permission-administration: read
+          permission-administration: write
           permission-pages: read
           permission-actions-variables: read
           permission-issues: read

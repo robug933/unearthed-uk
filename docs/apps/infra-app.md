@@ -50,7 +50,7 @@ Every Monday the same workflow plans only, and fails if something was changed by
 | Name | Kind | Where |
 |---|---|---|
 | `INFRA_APP_CLIENT_ID` | variable | the `infra` and `infra-plan` environments |
-| `INFRA_APP_PRIVATE_KEY` | secret | the `infra` and `infra-plan` environments (in `infra-plan`, the workflow only asks for read tokens) |
+| `INFRA_APP_PRIVATE_KEY` | secret | the `infra` and `infra-plan` environments (in `infra-plan`, the workflow asks for read permissions, except Administration: GitHub only shows rulesets' bypass lists to tokens that can edit them) |
 
 `npm run infra:bootstrap` sets both.
 
