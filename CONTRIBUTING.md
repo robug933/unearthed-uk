@@ -163,7 +163,9 @@ Your account, in your own words.
 the same business on other marketplaces.
 
 **Marketplace** `data/marketplaces/<id>.yaml`: includes the rules for reading listing IDs from
-URLs (`domains`, `listing_id.url_patterns`). Adding a marketplace needs no code change.
+URLs (`domains`, `listing_id.url_patterns`). Adding a marketplace needs no code change. If its
+listing pages need reading in a particular way (or it has an official API), add an adapter: see
+[scripts/lib/marketplaces/README.md](scripts/lib/marketplaces/README.md).
 
 **Maintainers only:** `data/hazards.yaml`, `data/regulations.yaml`, `data/responses/*.md`
 (right of reply) and `data/corrections.yaml`.

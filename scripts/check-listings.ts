@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDataDir } from '../src/lib/fs-data.ts';
 import { archivePage, byLastCheck, checkListing } from './lib/listing-check.ts';
+import { credentialsFromEnv } from './lib/marketplaces/index.ts';
 import { workerData } from './lib/worker-data.ts';
 
 const args = process.argv.slice(2);
@@ -45,7 +46,7 @@ if (only.size && files.length < only.size) {
 const icon = { recorded: '✔', unchanged: '·', skipped: '!', 'not-due': ' ' } as const;
 let recorded = 0;
 for (const f of byLastCheck(files)) {
-  const r = await checkListing(f.id, f.text, today, { marketplaces, ...(!noArchive && { archive: archivePage }) }, { force: only.size > 0 });
+  const r = await checkListing(f.id, f.text, today, { marketplaces, lookup: { caller: 'cli', credentials: credentialsFromEnv(process.env) }, ...(!noArchive && { archive: archivePage }) }, { force: only.size > 0 });
   if (r.outcome === 'not-due') continue;
   console.log(`${icon[r.outcome]} ${r.id}: ${r.summary}`);
   if (r.outcome === 'recorded' && r.newText) {

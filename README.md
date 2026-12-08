@@ -46,6 +46,7 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 | `npm run og:image` | Regenerate the social preview image `public/og.png` |
 | `npm run worker:dev` / `worker:deploy` | Run or deploy the API Worker for sign-in and online submissions (see [worker/README.md](worker/README.md)) |
 | `npm run stats:listing-checks [-- --days 30]` | What people checked with “Is it already on Unearthed?”: outcomes, websites we don’t cover yet, unrecorded listings checked most (needs `CLOUDFLARE_ACCOUNT_ID` and a token with Account Analytics: Read) |
+| `npm run stats:lookups [-- --days 7] [--caller lookup\|check]` | How the Worker’s requests to marketplaces went, per marketplace and kind (page or official API): how many worked, what went wrong (blocked, not found, timeouts…), and how long they took, with a histogram (same token) |
 | `npm run worker:data` | Regenerate the Worker's bundled marketplace and hazard list from `data/` |
 | `npm run infra -- plan` | See what an infrastructure change would do (Cloudflare and GitHub settings in `infra/`; needs `infra/.env`) |
 | `npm run infra:bootstrap` | One-time setup for `infra/`: state bucket, `infra` environment, credentials (see [infra/README.md](infra/README.md)) |

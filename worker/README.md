@@ -17,7 +17,7 @@ Queue consumer ──▶ books a slot in GitHub's hourly budget (re-sent to wait
 Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes the branch
                ──▶ R2: deletes photos of submissions closed unmerged a week ago (unless still used)
                ──▶ R2: moves photos stored before the public bucket into it
-Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it changed ──▶ one commit to main
+Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback snapshot if it changed ──▶ one pull request
 ```
 
 - **Sign-in:** GitHub's OAuth flow through a GitHub App. The user's token is used once to read
@@ -74,8 +74,11 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   Uncredited submissions show as
   "anonymous". One person can't send the same listing again while their first is queued or its
   pull request is open; the lookup warns them before they fill in the form.
-- **Listing lookup:** like `new:report`, it reads the listing page for the title, seller and
-  price. Marketplaces often block it; the form then asks for the details. What it read is kept
+- **Listing lookup:** like `new:report`, it reads the listing for the title, seller and price,
+  through the marketplace's adapter in [scripts/lib/marketplaces/](../scripts/lib/marketplaces/):
+  eBay's official Browse API when its keys are set (with a business seller's legal details,
+  WEEE number included), otherwise the page and, on Amazon, the seller's profile page.
+  Marketplaces often block page reads; the form then asks for the details. What it read is kept
   per listing for a day (15 minutes if the page couldn't be read), in each Cloudflare data
   centre, so when a product is in the news its listing is fetched once, not once a person.
 - **"Is it already on Unearthed?"** (on the check and submit guides) runs in the browser against
@@ -86,6 +89,13 @@ Cron (daily)   ──▶ each listing page ──▶ Wayback snapshot if it chan
   site's origin, 30 a minute per IP address, and the IP isn't stored). `npm run
   stats:listing-checks` lists the websites people buy from that we don't cover yet, and the
   unrecorded listings people check most.
+- **Requests to marketplaces, measured:** every page or API request the lookup and the daily
+  check make (and each Wayback snapshot) is a data point in Workers Analytics Engine (dataset
+  `unearthed_lookups`, kept 3 months; [src/lookups.ts](src/lookups.ts)): who asked (the form or
+  the daily check), marketplace, what (listing, seller page, API token, snapshot), page or API,
+  the outcome (`ok`, `blocked`, `not-found`, `timeout`…), the time it took and the HTTP status.
+  No URLs and nothing about the person. `npm run stats:lookups` shows success rates, what went
+  wrong, and timings (median, 90th and 99th percentile, histogram) per marketplace.
 - **Same product, another listing:** the same design is often sold under many listings and brand
   names. For a new listing, the form suggests products already on Unearthed (from the site's
   `/product-index.json`, matched by EAN, model code, brand and title words in
@@ -149,7 +159,8 @@ Code: [src/index.ts](src/index.ts) (routes, queue consumer, cron), [src/submissi
 (submission states in KV), [src/photos.ts](src/photos.ts) (serving and moving full-size photos),
 [src/cleanup.ts](src/cleanup.ts) (deleting unpublished photos), [src/github.ts](src/github.ts) (App
 auth, git data API). It reuses `src/lib/schema.ts`,
-`src/lib/marketplaces.ts`, `scripts/lib/scaffold.ts` and `scripts/lib/listing-page.ts`. Marketplace
+`src/lib/marketplaces.ts`, `scripts/lib/scaffold.ts`, `scripts/lib/listing-page.ts` and the
+marketplace adapters in `scripts/lib/marketplaces/`. Marketplace
 rules and hazards are bundled from `data/` as `src/generated/data.json` (`npm run worker:data`;
 a unit test fails if it's out of date). Tests: `tests/unit/worker.test.ts` and
 `tests/e2e/submit-online.spec.ts`.
@@ -211,6 +222,15 @@ The steps stay here as a record of what each setting is for. Change those settin
    | `SUBMIT_APP_CLIENT_SECRET` | the client secret |
    | `SUBMIT_APP_PRIVATE_KEY` | the whole `.pem` file |
    | `SUBMIT_SESSION_SECRET` | random; set it without seeing it: `openssl rand -base64 48 \| gh secret set SUBMIT_SESSION_SECRET -e submission-worker` |
+   | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` | optional: eBay Browse API keys (below). Without them eBay listings are read from the page |
+
+   **eBay API keys** (optional): sign in at [developer.ebay.com](https://developer.ebay.com/) with
+   an eBay account, create an application keyset under Application Keys, and use its
+   **Production** App ID (Client ID) and Cert ID (Client Secret). Only an application token
+   (client credentials) is used, with the public `api_scope`: no eBay user signs in, and the
+   keys can only read public listings (5,000 Browse API calls a day by default). To use them
+   from your own computer too (`npm run new:report`, `npm run check:listings`), set the same
+   two names as environment variables.
 
    Jobs that use them (deploy `worker` and `purge-cache`, photos `sync`, verify) declare
    `environment: submission-worker`. To rotate a secret, set the new value and run the Deploy

@@ -7,10 +7,10 @@
  * would have checked are still due tomorrow. See scripts/lib/listing-check.ts for the rules.
  */
 import { byLastCheck, checkListing, archivePage, type CheckDeps, type ListingCheckResult } from '../../scripts/lib/listing-check.ts';
-import { fetchPage } from '../../scripts/lib/listing-page.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import data from './generated/data.json' with { type: 'json' };
 import type { Env } from './env.ts';
+import { lookupContext, recordLookup } from './lookups.ts';
 import { gh, listFiles, openIssueOnce, openPullRequestsFrom, proposeChanges, readFile } from './github.ts';
 
 /** Branches of the daily check's pull requests. */
@@ -60,10 +60,15 @@ export async function runListingChecks(env: Env, token: string, opts: CheckRunOp
     if (pages >= maxPages) break;
     const r = await checkListing(f.id, f.text, opts.today, {
       marketplaces: opts.deps?.marketplaces ?? (data as WorkerData).marketplaces,
-      fetchPage: async (url, timeout) => {
-        pages++;
-        return (opts.deps?.fetchPage ?? fetchPage)(url, timeout);
-      },
+      ...(opts.deps?.fetchPage && { fetchPage: opts.deps.fetchPage }),
+      // Each listing read (page or API) counts towards the run's limit.
+      lookup: lookupContext(env, 'check', {
+        timeoutMs: 15_000,
+        record: (e) => {
+          if (e.what === 'listing') pages++;
+          recordLookup(env, e);
+        },
+      }),
       archive: async (url) => (archives < maxArchives ? (archives++, archive(url)) : undefined),
     });
     results.push(r);

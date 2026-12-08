@@ -114,6 +114,11 @@ export interface Env {
   AI_INDEX?: KVLike;
   /** AI suggestions per account (in /api/lookup). */
   SUGGEST_LIMIT?: RateLimiterLike;
+  /** Analytics Engine: every request to a marketplace or the Wayback Machine, timed (lookups.ts). */
+  LOOKUPS?: AnalyticsEngineLike;
+  /** eBay Browse API keys (secrets), optional: without them eBay listings are read from the page. */
+  EBAY_CLIENT_ID?: string;
+  EBAY_CLIENT_SECRET?: string;
 }
 
 export const siteOrigin = (env: Env) => new URL(env.SUBMIT_PAGE).origin;

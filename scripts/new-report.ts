@@ -14,7 +14,8 @@ import { ACTION_OUTCOMES, ACTION_TARGETS, CATEGORIES, MARKINGS, hazardSchema, li
 import { isValidListingId, normaliseListingId, parseListingUrl, type MarketplaceRules } from '../src/lib/marketplaces.ts';
 import { todayIso } from '../src/lib/metrics.ts';
 import { productSlug, randomSuffix, scaffold, slugify, type ScaffoldAction, type ScaffoldInput, type ScaffoldPhoto } from './lib/scaffold.ts';
-import { fetchListingDetails, fetchSellerDetails, guessCategory, guessModelCodes, shortTitle, type ListingDetails, type SellerDetails } from './lib/listing-page.ts';
+import { guessCategory, guessModelCodes, shortTitle, type ListingDetails, type SellerDetails } from './lib/listing-page.ts';
+import { credentialsFromEnv, lookUpListing } from './lib/marketplaces/index.ts';
 import { askForPhotos, importPhotos } from './lib/photo-prompts.ts';
 import { validateData } from './lib/validate-data.ts';
 
@@ -83,10 +84,10 @@ if (existing) {
   let seller: SellerDetails | undefined;
   if (await confirm({ message: `Look up the listing on ${mp.data.name} to fill in the details?`, default: true })) {
     process.stdout.write('  Fetching… ');
-    const r = await fetchListingDetails(listingUrl, marketplace);
+    const r = await lookUpListing(listingUrl, marketplace, listingId, { caller: 'cli', credentials: credentialsFromEnv(process.env) });
     if (r.ok) {
       details = r.details;
-      if (details.sellerId) seller = await fetchSellerDetails(marketplace, details.sellerId);
+      seller = r.seller;
       console.log('found:\n');
       const show = (label: string, v: string | number | undefined) => v !== undefined && v !== '' && console.log(`    ${label.padEnd(14)}${v}`);
       show('Title', details.title);
@@ -100,6 +101,7 @@ if (existing) {
       show('Business', seller?.businessName);
       show('Address', seller?.businessAddress);
       show('VAT number', seller?.vatNumber);
+      show('WEEE number', seller?.weeeNumber);
       console.log('');
     } else {
       console.log(`no luck: ${r.message}.\n  You'll need to copy the details from the page yourself.\n`);
@@ -143,7 +145,7 @@ if (existing) {
         (details.sellerId && s.data.marketplace_seller_id?.toUpperCase() === details.sellerId) ||
         (details.sellerName && s.data.name.toLowerCase() === details.sellerName.toLowerCase()),
     );
-    const sellerNotes = seller && [seller.businessType, seller.vatNumber && `VAT number ${seller.vatNumber}`, seller.tradeRegisterNumber && `trade register number ${seller.tradeRegisterNumber}`]
+    const sellerNotes = seller && [seller.businessType, seller.vatNumber && `VAT number ${seller.vatNumber}`, seller.tradeRegisterNumber && `trade register number ${seller.tradeRegisterNumber}`, seller.weeeNumber && `WEEE producer registration ${seller.weeeNumber}`]
       .filter(Boolean)
       .join('; ');
     const create = (name: string, sellerId: string, businessName: string, businessAddress: string) => {

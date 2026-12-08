@@ -25,7 +25,7 @@
  * The GitHub user token is only used to read who signed in, then thrown away. Pull requests are
  * opened by the GitHub App, with the commit authored as the user so they're credited.
  */
-import { fetchListingDetails, fetchSellerDetails } from '../../scripts/lib/listing-page.ts';
+import { lookUpListing } from '../../scripts/lib/marketplaces/index.ts';
 import { randomSuffix } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
 import { parseListingUrl } from '../../src/lib/marketplaces.ts';
@@ -40,6 +40,7 @@ import { movePhotosToPublicBucket, servePhoto } from './photos.ts';
 import { listingCheck } from './events.ts';
 import { aiEnabled, refreshProductEmbeddings, suggest as aiSuggest, type Suggestion } from './ai.ts';
 import { productCandidates } from './product-index.ts';
+import { lookupContext } from './lookups.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
@@ -211,7 +212,7 @@ const lookup: Handler = async (req, env) => {
   const reader: RepoReader = await repoReader(env).catch(() => ({ read: async () => null }));
   const found = await lookupListing(body.url, DATA, reader, repoOf(env).dataPath);
   const mine = await inProgressFor(env, appToken(env), user.id, `${found.marketplace}/${found.listingId}`).catch(() => null);
-  const fromPage = found.existing ? null : await listingPage(env, found.canonicalUrl, found.marketplace);
+  const fromPage = found.existing ? null : await listingPage(env, found.canonicalUrl, found.marketplace, found.listingId);
   const title = fromPage?.details?.title;
   const suggestion = title ? await suggestFor(env, user, title) : null;
   return json({
@@ -226,18 +227,16 @@ const lookup: Handler = async (req, env) => {
 export const LISTING_DETAILS_CACHE = { found: 24 * 60 * 60, notFound: 15 * 60 };
 
 /**
- * The listing's details from its marketplace page, and its seller's, kept per listing (when a
- * product is in the news, many people look up the same listing). A page we couldn't read is kept
- * for a few minutes only.
+ * The listing's details and its seller's, from the marketplace's API or page
+ * (scripts/lib/marketplaces/), kept per listing (when a product is in the news, many people look up
+ * the same listing). A listing we couldn't read is kept for a few minutes only.
  */
-const listingPage = (env: Env, canonicalUrl: string, marketplace: string) =>
-  edgeCached(env, `listing?v=1&url=${encodeURIComponent(canonicalUrl)}`, async () => {
-    const page = await fetchListingDetails(canonicalUrl, marketplace, 8000);
-    const details = page.ok ? page.details : undefined;
-    const seller = details?.sellerId ? await fetchSellerDetails(marketplace, details.sellerId, 8000) : undefined;
+const listingPage = (env: Env, canonicalUrl: string, marketplace: string, listingId: string) =>
+  edgeCached(env, `listing?v=2&url=${encodeURIComponent(canonicalUrl)}`, async () => {
+    const r = await lookUpListing(canonicalUrl, marketplace, listingId, lookupContext(env, 'lookup', { timeoutMs: 8000 }));
     return {
-      value: { details, seller, detailsError: page.ok ? undefined : page.message },
-      seconds: page.ok ? LISTING_DETAILS_CACHE.found : LISTING_DETAILS_CACHE.notFound,
+      value: { details: r.ok ? r.details : undefined, seller: r.ok ? r.seller : undefined, detailsError: r.ok ? undefined : r.message },
+      seconds: r.ok ? LISTING_DETAILS_CACHE.found : LISTING_DETAILS_CACHE.notFound,
     };
   });
 
