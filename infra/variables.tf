@@ -84,6 +84,13 @@ variable "submission_app" {
   })
 }
 
+variable "signin_app" {
+  description = "The OAuth App behind \"Sign in with GitHub\" (docs/apps/signin-app.md): no permissions, it only reads who signed in. Separate, so the submission App can stay private."
+  type = object({
+    client_id = string
+  })
+}
+
 # --- People -------------------------------------------------------------------------------------
 
 variable "teams" {

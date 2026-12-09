@@ -1,6 +1,7 @@
 # The submission App (`unearthed-report`)
 
-A GitHub App that does everything Unearthed does on GitHub on someone's behalf: website submissions,
+A GitHub App that does everything Unearthed does on GitHub on someone's behalf (signing in is the
+[sign-in app](signin-app.md)'s): website submissions,
 the daily listing checks, photo moves and the `/verify` command. The "Review rules" check is the
 [review App](review-app.md)'s, so this App can't pass its own pull requests.
 
@@ -10,13 +11,13 @@ the daily listing checks, photo moves and the `/verify` command. The "Review rul
 | App ID / Client ID | `6104531` / `Iv23lizaWuzCMdjFLrID` (in [infra/envs/production.tfvars](../../infra/envs/production.tfvars), `submission_app`) |
 | Settings | organisation settings → Developer settings → GitHub Apps → `unearthed-report` |
 | Installed on | `unearthed-report/uk` only |
+| Visibility | **private** (only installable by its owner). Website sign-in is the separate [sign-in app](signin-app.md), so this needn't be public |
 | Homepage URL | this page |
 
 ## What it does
 
 | What | Where | How it uses the App |
 |---|---|---|
-| **Sign in with GitHub** on the website | [worker/src/index.ts](../../worker/src/index.ts) (`/auth/*`) | OAuth as the App. The user's token is used once, to read who they are, then thrown away. |
 | **Website submissions** | [worker/src/jobs.ts](../../worker/src/jobs.ts), [submission.ts](../../worker/src/submission.ts) | Creates a `submission/<id>` branch, commits the report with the person as co-author, opens the pull request. Opens a "Web submission … failed" issue if it gives up. |
 | **Submission progress** | [worker/src/tracking.ts](../../worker/src/tracking.ts) | Reads the pull requests' state hourly, and lists a person's own pull requests. |
 | **Daily listing checks** | [worker/src/checks.ts](../../worker/src/checks.ts) | Opens a `checks/<date>` pull request and switches on auto-merge, so it merges itself once CI passes, as long as it only updates existing listings. Opens an issue if it can't read listing pages. |
@@ -33,7 +34,7 @@ the daily listing checks, photo moves and the `/verify` command. The "Review rul
 | Metadata | read | always included |
 
 Other settings:
-- **Callback URL:** `https://api.unearthed.org.uk/auth/callback`.
+- **Callback URL:** none needed since sign-in moved to the [sign-in app](signin-app.md); it can be removed.
 - **Request user authorization during installation:** off.
 - **Webhook:** inactive.
 - **Never grant it Workflows.** Without it, its token can't change `.github/workflows/`, which is
@@ -61,13 +62,13 @@ Enforced by rulesets in [infra/github.tf](../../infra/github.tf) and by checks i
 |---|---|---|---|
 | `SUBMIT_APP_ID`, `SUBMIT_APP_CLIENT_ID`, `SUBMIT_APP_SLUG` | variables | repository (set by infra/) | deploy, photos, verify, CI's scope check |
 | `SUBMIT_APP_PRIVATE_KEY` | secret | `submission-worker` and `photo-storage` environments | the Worker (deployed as `GITHUB_APP_PRIVATE_KEY`) and verify; photos |
-| `SUBMIT_APP_CLIENT_SECRET` | secret | `submission-worker` environment | the Worker's sign-in (`GITHUB_CLIENT_SECRET`) |
+| `SIGNIN_CLIENT_ID`, `SIGNIN_CLIENT_SECRET` | variable (set by infra/), secret (`submission-worker`) | the Worker's sign-in, through the separate [sign-in app](signin-app.md); not this App's |
 
 Environment secrets only reach jobs on `main`. See [worker/README.md](../../worker/README.md), "One-time setup".
 
 ## Looking after it
 
-- **Rotating the private key or client secret:**
+- **Rotating the private key:**
   1. Generate a new one in the App's settings.
   2. Set it with `gh secret set SUBMIT_APP_PRIVATE_KEY --env submission-worker < key.pem`, and the
      same in `photo-storage`.

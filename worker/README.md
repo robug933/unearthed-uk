@@ -266,7 +266,8 @@ The steps stay here as a record of what each setting is for. Change those settin
    |---|---|
    | `CLOUDFLARE_ACCOUNT_ID` | the account ID (this switches deploys on) |
    | `SUBMIT_APP_ID` | the App ID |
-   | `SUBMIT_APP_CLIENT_ID` | the Client ID |
+   | `SUBMIT_APP_CLIENT_ID` | the App's Client ID |
+   | `SIGNIN_CLIENT_ID` | the [sign-in app](../docs/apps/signin-app.md)'s Client ID (an OAuth App; set by infra/) |
    | `SITE_URL`, `API_URL` | optional; default `https://unearthed.org.uk` and `https://api.unearthed.org.uk` |
    | `AI_ENABLED` | optional; `0` turns the AI suggestions off |
    | `EMAIL_ENABLED` | optional; `0` turns every email off |
@@ -280,7 +281,7 @@ The steps stay here as a record of what each setting is for. Change those settin
    | Secret | Value |
    |---|---|
    | `CLOUDFLARE_API_TOKEN` | the Cloudflare API token |
-   | `SUBMIT_APP_CLIENT_SECRET` | the client secret |
+   | `SIGNIN_CLIENT_SECRET` | the sign-in app's client secret |
    | `SUBMIT_APP_PRIVATE_KEY` | the whole `.pem` file |
    | `SUBMIT_SESSION_SECRET` | random; set it without seeing it: `openssl rand -base64 48 \| gh secret set SUBMIT_SESSION_SECRET -e submission-worker` |
    | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` | optional: eBay Browse API keys (below). Without them eBay listings are read from the page |
@@ -358,10 +359,10 @@ The steps stay here as a record of what each setting is for. Change those settin
 
 ## Running it locally
 
-1. Create a second GitHub App for development with the callback
-   `http://localhost:8787/auth/callback`, installed on a test repository.
+1. Create a second GitHub App for development, installed on a test repository, and an OAuth App
+   for sign-in with the callback `http://localhost:8787/auth/callback`.
 2. Copy `worker/.dev.vars.example` to `worker/.dev.vars` and fill it in. Set `GITHUB_REPO`,
-   `GITHUB_APP_ID` and `GITHUB_CLIENT_ID` in `wrangler.jsonc`'s `vars` (or pass `--var`).
+   `GITHUB_APP_ID`, and the OAuth App's ID as `GITHUB_CLIENT_ID`, in `wrangler.jsonc`'s `vars` (or pass `--var`).
 3. `npm run worker:dev` (serves on http://localhost:8787).
 4. In another terminal: `SUBMIT_API=http://localhost:8787 npm run dev`, and open
    http://localhost:4321/guides/submit/online/

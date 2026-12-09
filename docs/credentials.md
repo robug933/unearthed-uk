@@ -17,7 +17,7 @@ Used by the deploy workflow's `worker` job, and by verify (the App key only). Th
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | Cloudflare token "Unearthed deploy". The **Edit Cloudflare Workers** template, plus Account: Workers R2 Storage Edit, Queues Edit, Workers AI Read; Zone `unearthed.org.uk` only (not All zones): DNS Edit ([worker/README.md](../worker/README.md), steps 1 and 9). No Cache Purge: that's the `cache-purge` token | make a new token, set it, run Deploy, delete the old one |
 | `SUBMIT_APP_PRIVATE_KEY` | the submission App's private key (the whole `.pem`) | [submission App](apps/submission-app.md#looking-after-it) |
-| `SUBMIT_APP_CLIENT_SECRET` | the submission App's client secret, for sign-in | [submission App](apps/submission-app.md#looking-after-it) |
+| `SIGNIN_CLIENT_SECRET` | the [sign-in app](apps/signin-app.md)'s client secret ("Sign in with GitHub") | [sign-in app](apps/signin-app.md#looking-after-it) |
 | `SUBMIT_SESSION_SECRET` | signs sign-in sessions, and keys the email links (HMAC) | `openssl rand -base64 48 \| gh secret set SUBMIT_SESSION_SECRET -e submission-worker`, then Deploy. Everyone is signed out, and older unsubscribe links stop working |
 | `CONTACT_FORWARD_TO` | the inbox that mail to contact@ is forwarded to | set the new address here **and** in `infra`, then Deploy and merge any `infra/` change |
 | `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` | optional eBay Browse API keys (read-only, public listings) | new keyset at developer.ebay.com, set both, Deploy |
