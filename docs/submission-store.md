@@ -1,6 +1,6 @@
 # Design: web submissions, limits and photos
 
-Status: being built (from 2026-12-09). Phases 1 and 2 done (#74–#77); phase 3 under way: PRs 5 and 6 done (#78, #79). CLAUDE.md's "Next" list points here.
+Status: being built (from 2026-12-09). Phases 1 and 2 done (#74–#77); phase 3 under way: PRs 5 and 6 done (#78, #79); `/verify` has run on a web submission, but PR 6's slimming of a hand-made pull request is still to be tried. Submissions can be tried end to end with the test shop (#82, #85; worker/README.md). CLAUDE.md's "Next" list points here.
 The account is on Workers Paid ($5 a month), which includes Durable Objects.
 
 ## Target architecture
@@ -142,7 +142,7 @@ Independent of each other and of everything later; either order.
 | PR | What | Where | Done |
 |---|---|---|---|
 | 3 | **The site's sizes made in R2.** After each merge, the *Move photos to R2* workflow makes any missing `<sha256>-<width>.webp`; run it once by hand for the photos already published. *Remove a photo* deletes them too. The site doesn't use them yet | .github/workflows/photos.yml, .github/workflows/remove-photo.yml, scripts/ | #76; first run made 13 photos' sizes |
-| 4 | **The site uses them.** Image URLs point to R2; width and height come from the preview in git; the build no longer downloads photos (scripts/fetch-photos.ts leaves `build`); a photo not in `sizes.json` falls back to the preview, and photos.yml starts a deploy after making new sizes | src/lib/images.ts, package.json, .github/workflows/photos.yml | #77 |
+| 4 | **The site uses them.** Image URLs point to R2; width and height come from the preview in git; the build no longer downloads photos (scripts/fetch-photos.ts leaves `build`); a photo not in `sizes.json` falls back to the preview, and photos.yml starts a deploy after making new sizes | src/lib/images.ts, package.json, .github/workflows/photos.yml | #77. Live builds only read `sizes.json` from #84: until then Cloudflare's Bot Fight Mode challenged GitHub's runners, and every photo quietly fell back to its preview. The build now warns when it can't read the list |
 
 Done when a build downloads no photos.
 
