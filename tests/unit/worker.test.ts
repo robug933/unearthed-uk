@@ -1325,6 +1325,43 @@ describe('worker HTTP handler', () => {
     expect(again.res.headers.get('Access-Control-Allow-Origin')).toBe('https://example.org');
   });
 
+  it('answers public reads from storage and the edge cache, never from GitHub', async () => {
+    const stored = new Map<string, Response>();
+    const keyOf = (k: string | Request) => (typeof k === 'string' ? k : k.url);
+    vi.stubGlobal('caches', {
+      default: {
+        match: async (k: string | Request) => stored.get(keyOf(k))?.clone(),
+        put: async (k: string | Request, r: Response) => void stored.set(keyOf(k), r),
+        delete: async (k: string | Request) => stored.delete(keyOf(k)),
+      },
+    });
+    const h = await harness();
+    const missing = await h.call('GET', '/api/submissions/2026-01-01-zzzz', undefined, {});
+    expect(missing.status).toBe(404);
+    expect([...stored.keys()].some((k) => k.includes('2026-01-01-zzzz'))).toBe(false); // "not listed yet" isn't kept
+
+    const sent = await h.call('POST', '/api/submit', h.form());
+    const id = sent.body.reportId as string;
+    await h.drain();
+    // Its pull request has since merged on GitHub, but nothing has told us yet.
+    h.gh.merged = true;
+    h.gh.prState = 'closed';
+    const before = h.calls.length;
+    const one = await h.call('GET', `/api/submissions/${id}`, undefined, {});
+    const list = await h.call('GET', '/api/submissions', undefined, {});
+    const status = await h.call('GET', '/api/status', undefined, {});
+    expect(h.calls.length).toBe(before);
+    expect(one.body.submission.state).toBe('open');
+    expect(list.body.submissions.map((s: { id: string }) => s.id)).toEqual([id]);
+    for (const r of [one, list, status]) expect(r.res.headers.get('Cache-Control')).toBe('public, max-age=30');
+
+    // The hourly check settles it; readers see that once the 30 seconds are up.
+    await h.worker.scheduled({ cron: '17 * * * *' }, h.env as never);
+    expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('open');
+    stored.clear();
+    expect((await h.call('GET', `/api/submissions/${id}`, undefined, {})).body.submission.state).toBe('merged');
+  });
+
   it('sends security headers on every response', async () => {
     const h = await harness();
     for (const [method, path] of [['GET', '/api/version'], ['GET', '/nope'], ['OPTIONS', '/api/submit'], ['GET', '/auth/login']] as const) {

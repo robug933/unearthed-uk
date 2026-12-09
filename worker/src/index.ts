@@ -269,7 +269,8 @@ async function suggestFor(env: Env, user: Session, title: string): Promise<Sugge
   return s && (s.name || s.category || s.similar.length) ? s : null;
 }
 
-const status: Handler = async (_req, env) => json(await capacity(env), 200, { 'Cache-Control': 'no-store' });
+/** A hint for the form, the same for everyone; `/api/submit` checks the limits exactly. */
+const status: Handler = async (_req, env) => publicCached(env, 'status', async () => json(await capacity(env), 200, { 'Cache-Control': PUBLIC_CACHE }));
 
 /** Read and check a list of JPEG files, stripping their metadata. */
 async function readJpegs(files: File[], label: string, maxBytes: number): Promise<Uint8Array[] | Response> {
@@ -363,29 +364,36 @@ const submit: Handler = async (req, env) => {
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 /**
- * Public and unauthenticated, and each fresh answer lists KV and may ask GitHub about up to 10 pull
- * requests, so it's cached for 30 seconds (per Cloudflare data centre). KV lists lag by up to a
- * minute anyway, and the /submissions/ page looks up a linked submission on its own if it's missing.
+ * Public answers, the same for everyone (no session, no cookie): `/api/status` and the
+ * submission lists and pages. Cached for 30 seconds per Cloudflare data centre, so heavy reading
+ * reaches KV about twice a minute per data centre, whatever the traffic. They never call GitHub:
+ * the review App's webhook settles merged and closed pull requests at once, and the hourly check
+ * is the backstop. Only successful answers are kept; a 404 can mean "not listed yet".
  */
-const LIST_CACHE = 'public, max-age=30';
+const PUBLIC_CACHE = 'public, max-age=30';
 
-const submissionsList: Handler = async (_req, env) => {
+async function publicCached(env: Env, name: string, make: () => Promise<Response>): Promise<Response> {
   const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
-  const key = `${apiOrigin(env)}/api/submissions?cache=30s`;
-  const hit = await cache?.match(key);
+  const key = `${apiOrigin(env)}/_cache/public/${name}`;
+  const hit = await cache?.match(key).catch(() => undefined);
   if (hit) return hit;
-  const recs = await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 10);
-  const res = json({ submissions: recs.filter((r) => r.state !== 'merged' && r.state !== 'closed').map(toPublic) }, 200, { 'Cache-Control': LIST_CACHE });
-  await cache?.put(key, res.clone());
+  const res = await make();
+  if (res.ok) await cache?.put(key, res.clone()).catch(() => undefined);
   return res;
-};
+}
 
-const oneSubmission = async (env: Env, id: string) => {
-  const rec = await getRecord(env.TRACKING, id);
-  if (!rec) return fail(404, 'not-found', 'No submission with that reference. It can take a minute to appear.');
-  const [fresh] = await refreshSome(env, appToken(env), [rec], 1, 60_000);
-  return json({ submission: toPublic(fresh!) }, 200, NO_STORE);
-};
+const submissionsList: Handler = async (_req, env) =>
+  publicCached(env, 'submissions', async () => {
+    const recs = await activeRecords(env.TRACKING);
+    return json({ submissions: recs.filter((r) => r.state !== 'merged' && r.state !== 'closed').map(toPublic) }, 200, { 'Cache-Control': PUBLIC_CACHE });
+  });
+
+const oneSubmission = async (env: Env, id: string) =>
+  publicCached(env, `submissions/${id}`, async () => {
+    const rec = await getRecord(env.TRACKING, id);
+    if (!rec) return fail(404, 'not-found', 'No submission with that reference. It can take a minute to appear.');
+    return json({ submission: toPublic(rec) }, 200, { 'Cache-Control': PUBLIC_CACHE });
+  });
 
 const mySubmissions: Handler = async (req, env) => {
   const user = await session(req, env);
