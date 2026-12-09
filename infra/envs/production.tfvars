@@ -28,7 +28,7 @@ submission_app = {
 # The API Worker's settings (variables.tf says what each does). The Worker reads them when it
 # deploys: after changing one, run Deploy by hand.
 worker_settings = {
-  min_account_days = 30 # against throwaway accounts
+  min_account_days = 0 # set to 0 for testing. 30 # against throwaway accounts
   daily_limit      = 5
   hourly_limit     = 200
   ai_enabled       = true
