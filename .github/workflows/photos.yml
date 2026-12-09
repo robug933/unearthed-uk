@@ -1,4 +1,8 @@
-# After a merge, move any full-size photos in git to Cloudflare R2 and leave 640px previews.
+# After a merge, move any full-size photos in git to Cloudflare R2 and leave previews, then make
+# the site's sizes of every photo that doesn't have them yet (<sha256>-640.webp and -1600.webp in
+# the public bucket, listed in sizes.json; scripts/photo-sizes.ts). Run it by hand to make them for
+# every photo already published. The *photos* concurrency group, shared with remove-photo.yml,
+# keeps sizes.json to one writer at a time: keep it.
 #
 # Web submissions already arrive this way. Photos added with `npm run new:report` or a hand-made
 # pull request arrive full size; this replaces each with a preview, records its sha256 in the
@@ -70,3 +74,11 @@ jobs:
           echo "Opened $url"
           # Into the merge queue once approved and CI passes; if auto-merge can't be switched on, a maintainer merges it.
           gh pr merge --auto "$url" || gh pr merge --auto --merge "$url" || echo "::warning::Couldn't switch on auto-merge for $url; merge it by hand."
+      - name: Make the site's sizes
+        # After the previews are proposed, so a failure here doesn't hold them up.
+        id: sizes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PHOTOS_URL: ${{ vars.PHOTOS_URL || format('{0}/photos', vars.API_URL || 'https://api.unearthed.org.uk') }}
+        run: npm run photos:sizes
