@@ -84,6 +84,32 @@ for (const p of periods) {
 }
 console.log('\n(queue wait and review are medians; review is PR opened → merged or closed)');
 
+// --- In progress: measured hourly (a gauge), so the most and the average per period ---
+type Gauge = { period: string; state: string; most: number; average: number; oldest: number };
+const gauges = await sql<Gauge>(
+  `SELECT ${period} AS period, blob4 AS state, max(double2) AS most, avg(double2) AS average, max(double1) AS oldest
+   FROM ${DATASET} WHERE ${where} AND blob2 = 'gauge' AND blob1 = 'submissions.in-progress'
+   GROUP BY period, state ORDER BY period`,
+);
+const latest = await sql<{ state: string; count: number; oldest: number; at: string }>(
+  `SELECT blob4 AS state, double2 AS count, double1 AS oldest, timestamp AS at
+   FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '2' HOUR AND blob2 = 'gauge' AND blob1 = 'submissions.in-progress'
+   ORDER BY timestamp DESC LIMIT 4`,
+);
+console.log(`\nIn progress (measured hourly)\n`);
+if (latest.length) {
+  console.log(`  now: ${latest.map((g) => `${n(g.count)} ${g.state === 'open' ? 'in review' : g.state}${Number(g.oldest) > 0 ? ` (oldest ${duration(g.oldest)})` : ''}`).join(', ')}\n`);
+}
+const gw = [12, 18, 12, 12, 12];
+console.log(row(['', 'in review (most)', 'average', 'oldest', 'queued (most)'], gw));
+if (!gauges.length) console.log('  (none yet)');
+for (const p of [...new Set(gauges.map((g) => String(g.period)))]) {
+  const g = (state: string) => gauges.find((x) => String(x.period) === p && x.state === state);
+  const open = g('open');
+  console.log(row([p.slice(0, 10), n(open?.most), (Number(open?.average) || 0).toFixed(1), median(open?.oldest), n(g('queued')?.most)], gw));
+}
+console.log('\n(oldest: the longest any submission had been waiting for review in that period)');
+
 // --- Every event, by outcome ---
 type EventRow = { event: string; outcome: string; n: number; warn: number; error: number };
 const events = await sql<EventRow>(
@@ -91,13 +117,13 @@ const events = await sql<EventRow>(
      SUM(_sample_interval) AS n,
      sumIf(_sample_interval, blob2 = 'warn') AS warn,
      sumIf(_sample_interval, blob2 = 'error') AS error
-   FROM ${DATASET} WHERE ${where} GROUP BY event, outcome ORDER BY event, n DESC`,
+   FROM ${DATASET} WHERE ${where} AND blob2 != 'gauge' GROUP BY event, outcome ORDER BY event, n DESC`,
 );
 const timed = new Map(
   (
     await sql<{ event: string; outcome: string; p50: number }>(
       `SELECT blob1 AS event, blob4 AS outcome, quantileExactWeighted(0.5)(double1, _sample_interval) AS p50
-       FROM ${DATASET} WHERE ${where} AND double1 > 0 GROUP BY event, outcome`,
+       FROM ${DATASET} WHERE ${where} AND blob2 != 'gauge' AND double1 > 0 GROUP BY event, outcome`,
     )
   ).map((r) => [`${r.event} ${r.outcome}`, Number(r.p50)]),
 );

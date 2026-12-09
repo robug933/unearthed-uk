@@ -74,6 +74,20 @@ function count(event: string, level: Level, line: Record<string, unknown>) {
   }
 }
 
+/**
+ * A gauge: how many of something there are right now, measured (not counted up and down, which
+ * drifts if an event is missed). Same dataset as the events, told apart by blob2 = 'gauge':
+ *   blob1 the gauge's name, blob4 which part (such as a state); double1 the age of the oldest (ms),
+ *   double2 how many.
+ */
+export function gauge(name: string, part: string, value: number, oldestMs = 0): void {
+  try {
+    metrics?.writeDataPoint({ blobs: [name, 'gauge', '', part], doubles: [Math.max(0, Math.round(oldestMs)), value], indexes: [name] });
+  } catch {
+    // Never in the way of anything.
+  }
+}
+
 /** Once per request, queue batch or cron run: name the Apps and say where counts go. */
 export function setupLogging(env: { GITHUB_APP_ID?: string; REVIEW_APP_ID?: string; METRICS?: AnalyticsEngineLike }): void {
   nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
@@ -141,6 +155,8 @@ const MESSAGES: Record<string, (l: Line) => string> = {
   'review.backstop': (l) => `Review rules backstop: checked ${n(l.checked, 'open PR')}, posted ${l.posted}`,
   'review.backstop-failed': (l) => `Review rules backstop failed${err(l)}`,
 
+  'submissions.in-progress': (l) =>
+    `Submissions in progress: ${l.open} in review${l.openOldestMs ? ` (oldest ${duration(l.openOldestMs)})` : ''}, ${l.queued} queued, ${l.waiting} waiting, ${l.failed} failed`,
   'cron.start': (l) => `Cron ${l.cron}: started`,
   'cron.done': (l) => `Cron ${l.cron}: done in ${l.ms} ms`,
   'photos.cleanup': (l) =>

@@ -106,6 +106,11 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   only in the logs, kept a week. `npm run stats:worker -- --days 28 --by week` shows web
   submissions per week (accepted, PRs opened, merged, closed, failed, median queue wait and
   review time) and every event by outcome.
+- **Submissions in progress, measured hourly:** the hourly cron counts the submissions in each
+  state (queued, waiting, open in review, failed) and how long the oldest has been there, as a
+  gauge in the same dataset (`blob2 = 'gauge'`). It's read from the records each time, so a missed
+  event can't make it drift. `npm run stats:worker` shows it now, and the most and the oldest per
+  day or week.
 - **Same product, another listing:** the same design is often sold under many listings and brand
   names. For a new listing, the form suggests products already on Unearthed (from the site's
   `/product-index.json`, matched by EAN, model code, brand and title words in

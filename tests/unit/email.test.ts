@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isEmail, sendEmail } from '../../worker/src/email.ts';
-import { duration, log, logSink, setupLogging } from '../../worker/src/log.ts';
+import { duration, gauge, log, logSink, setupLogging } from '../../worker/src/log.ts';
+import { measureInProgress, type SubmissionRecord } from '../../worker/src/tracking.ts';
 import type { Env } from '../../worker/src/env.ts';
 import {
   addressHash,
@@ -142,11 +143,29 @@ describe('counting events', () => {
         { blobs: ['email.not-sent', 'warn', '', 'watch-confirm'], doubles: [0], indexes: ['email.not-sent'] },
         { blobs: ['review.checked', 'info', 'review', 'failed'], doubles: [0], indexes: ['review.checked'] },
       ]);
+      points.length = 0;
+      gauge('submissions.in-progress', 'open', 3, 5000.4);
+      expect(points).toEqual([{ blobs: ['submissions.in-progress', 'gauge', '', 'open'], doubles: [5000, 3], indexes: ['submissions.in-progress'] }]);
       setupLogging({ METRICS: { writeDataPoint: () => { throw new Error('down'); } } });
       expect(() => log('test')).not.toThrow();
     } finally {
       setupLogging({});
     }
+  });
+});
+
+describe('measuring submissions in progress', () => {
+  it('counts each state, and how long the oldest has waited (in review: since its PR opened)', () => {
+    const r = (state: SubmissionRecord['state'], createdAt: string, prOpenedAt?: string) => ({ state, createdAt, prOpenedAt }) as SubmissionRecord;
+    const now = new Date('2026-12-09T12:00:00Z');
+    expect(
+      measureInProgress([r('open', '2026-12-01T00:00:00Z', '2026-12-08T12:00:00Z'), r('open', '2026-12-09T10:00:00Z'), r('queued', '2026-12-09T11:00:00Z')], now),
+    ).toEqual({
+      queued: { count: 1, oldestMs: 3600_000 },
+      waiting: { count: 0, oldestMs: 0 },
+      open: { count: 2, oldestMs: 86_400_000 },
+      failed: { count: 0, oldestMs: 0 },
+    });
   });
 });
 

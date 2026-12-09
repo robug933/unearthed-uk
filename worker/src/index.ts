@@ -28,7 +28,7 @@
  * opened by the GitHub App, with the user as co-author of its commit so they're credited.
  */
 import { checkOpenPullRequests, reviewOptions, reviewToken, webhookRequest } from './review-rules.ts';
-import { errorText, log, setupLogging } from './log.ts';
+import { errorText, gauge, log, setupLogging } from './log.ts';
 import { lookUpListing } from '../../scripts/lib/marketplaces/index.ts';
 import { randomSuffix } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
@@ -48,7 +48,7 @@ import { lookupContext } from './lookups.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
-import { activeRecords, getRecord, inProgressFor, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
+import { activeRecords, getRecord, inProgressFor, measureInProgress, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
 import { emailEnabled, isEmail, normaliseEmail } from './email.ts';
 import { handleContactEmail, type IncomingEmail } from './contact.ts';
 import { notifySubmitter, rememberAddress, stopSubmissionEmails } from './notify.ts';
@@ -532,7 +532,11 @@ export default {
     const started = Date.now();
     log('cron.start', { cron: event.cron });
     // Hourly: notice merged or closed submission pull requests, so they leave the in-progress lists.
-    await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 50, 0);
+    const active = await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 50, 0);
+    // How many are in progress, measured each hour (a gauge), from what we just read.
+    const progress = measureInProgress(active);
+    for (const [state, m] of Object.entries(progress)) gauge('submissions.in-progress', state, m.count, m.oldestMs);
+    log('submissions.in-progress', Object.fromEntries(Object.entries(progress).flatMap(([s, m]) => [[s, m.count], [`${s}OldestMs`, m.oldestMs || undefined]])));
     const cleanup = await removeUnpublishedPhotos(env, appToken(env)).catch((e: unknown) => ({ error: errorText(e) }));
     if ('error' in cleanup) log('photos.cleanup-failed', { error: cleanup.error }, 'error');
     else if (cleanup.skipped) log('photos.cleanup-skipped', { reason: cleanup.skipped }, 'warn');

@@ -245,6 +245,22 @@ async function settle(
   return next;
 }
 
+const GAUGED: readonly State[] = ['queued', 'waiting', 'open', 'failed'];
+
+/**
+ * The hourly measure of submissions in progress: how many in each state, and how long the oldest
+ * has been there (for `open`, since its pull request opened: how long it's been waiting for review).
+ */
+export function measureInProgress(recs: SubmissionRecord[], now = new Date()): Record<string, { count: number; oldestMs: number }> {
+  const out: Record<string, { count: number; oldestMs: number }> = {};
+  for (const state of GAUGED) {
+    const these = recs.filter((r) => r.state === state);
+    const ages = these.map((r) => now.getTime() - Date.parse((state === 'open' && r.prOpenedAt) || r.createdAt)).filter(Number.isFinite);
+    out[state] = { count: these.length, oldestMs: ages.length ? Math.max(0, ...ages) : 0 };
+  }
+  return out;
+}
+
 /** Refresh up to `limit` of these records, oldest-checked first. */
 export async function refreshSome(env: Env, token: () => Promise<string>, recs: SubmissionRecord[], limit: number, maxAgeMs?: number): Promise<SubmissionRecord[]> {
   const stale = recs
