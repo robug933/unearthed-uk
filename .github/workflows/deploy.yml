@@ -237,6 +237,9 @@ jobs:
           AI_ENABLED: ${{ vars.AI_ENABLED == '0' && '0' || '1' }}
           # Repository variable EMAIL_ENABLED=0 turns every email off (worker/src/email.ts).
           EMAIL_ENABLED: ${{ vars.EMAIL_ENABLED == '0' && '0' || '1' }}
+          # How old an account must be to submit online, set by infra/ (min_account_days in
+          # production.tfvars). wrangler.jsonc's 30 if it isn't set.
+          MIN_ACCOUNT_DAYS: ${{ vars.MIN_ACCOUNT_DAYS || '30' }}
         run: |
           for v in CLOUDFLARE_API_TOKEN APP_ID SIGNIN_CLIENT_ID GITHUB_CLIENT_SECRET GITHUB_APP_PRIVATE_KEY SESSION_SECRET; do
             if [ -z "${!v}" ]; then echo "::error::$v is not set. See worker/README.md."; exit 1; fi
@@ -256,4 +259,5 @@ jobs:
             --var "GITHUB_CLIENT_ID:$SIGNIN_CLIENT_ID" \
             --var "SUBMIT_APP_SLUG:$APP_SLUG" \
             --var "AI_ENABLED:$AI_ENABLED" \
-            --var "EMAIL_ENABLED:$EMAIL_ENABLED"
+            --var "EMAIL_ENABLED:$EMAIL_ENABLED" \
+            --var "MIN_ACCOUNT_DAYS:$MIN_ACCOUNT_DAYS"

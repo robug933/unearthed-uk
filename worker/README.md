@@ -195,7 +195,8 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   queue paces itself): listing lookups, 10 a minute per account (`LOOKUP_LIMIT`, a Workers
   rate-limit binding), because each one fetches marketplace pages; 12 photos per submission;
   GitHub accounts at least 30 days old (`MIN_ACCOUNT_DAYS`, against throwaway accounts; told as
-  soon as they sign in); 5 submissions per GitHub account per day (`DAILY_LIMIT`); 200 an hour
+  soon as they sign in; set by `min_account_days` in infra/envs/production.tfvars, then run
+  Deploy); 5 submissions per GitHub account per day (`DAILY_LIMIT`); 200 an hour
   overall (`HOURLY_LIMIT`, a ceiling against floods). The counters are plain KV, not atomic, so
   two submissions at the same moment can count as one; fine for ceilings. The page asks
   `GET /api/status` before people start, and points them to the GitHub issue form (with a "Copy
@@ -271,6 +272,7 @@ The steps stay here as a record of what each setting is for. Change those settin
    | `SITE_URL`, `API_URL` | optional; default `https://unearthed.org.uk` and `https://api.unearthed.org.uk` |
    | `AI_ENABLED` | optional; `0` turns the AI suggestions off |
    | `EMAIL_ENABLED` | optional; `0` turns every email off |
+   | `MIN_ACCOUNT_DAYS` | set by infra/ (`min_account_days`); how old an account must be to submit online |
 
    **Secrets go in the `submission-worker` environment, never the repository.** Repository secrets
    can be read by a workflow pushed to any branch; environment secrets only by jobs that name the

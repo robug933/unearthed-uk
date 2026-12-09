@@ -25,6 +25,10 @@ submission_app = {
   slug      = "unearthed-report"
 }
 
+# How old a GitHub account must be to submit through the website, against throwaway accounts.
+# The Worker reads it when it deploys: after changing it, run Deploy by hand.
+min_account_days = 30
+
 # "Sign in with GitHub": an OAuth App (organisation settings → Developer settings → OAuth Apps).
 signin_app = {
   client_id = "Ov23lic4Fb1ZuHXpnJ3k"

@@ -91,6 +91,15 @@ variable "signin_app" {
   })
 }
 
+variable "min_account_days" {
+  description = "How old a GitHub account must be, in days, to submit through the website (worker/src/capacity.ts). Against throwaway accounts; 0 turns it off. Set as the MIN_ACCOUNT_DAYS repository variable; the Worker reads it when it deploys, so run Deploy after changing it."
+  type        = number
+  validation {
+    condition     = var.min_account_days >= 0 && floor(var.min_account_days) == var.min_account_days
+    error_message = "A whole number of days, 0 or more."
+  }
+}
+
 # --- People -------------------------------------------------------------------------------------
 
 variable "teams" {
