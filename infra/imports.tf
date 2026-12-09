@@ -96,6 +96,26 @@ import {
   id       = "${local.zone_id}/always_use_https"
 }
 
+# Each of these exists on every zone, with its current value: adopted, so the first plan shows only
+# the ones that differ.
+import {
+  for_each = var.adopt.enabled ? local.zone_settings : {}
+  to       = cloudflare_zone_setting.zone[each.key]
+  id       = "${local.zone_id}/${each.key}"
+}
+
+import {
+  for_each = local.adopt
+  to       = cloudflare_bot_management.zone
+  id       = local.zone_id
+}
+
+import {
+  for_each = local.adopt
+  to       = cloudflare_zone_dnssec.zone
+  id       = local.zone_id
+}
+
 import {
   for_each = var.adopt.enabled ? { for p, id in local.zone_rulesets : p => id if p == "http_response_headers_transform" } : {}
   to       = cloudflare_ruleset.response_headers
