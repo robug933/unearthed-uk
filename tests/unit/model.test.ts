@@ -142,3 +142,23 @@ describe('product pages with several reports', () => {
     expect(m.byId.product.get('example-travel-adaptor')!.timeline.map((e) => e.title)).toContain('Listing removed from Amazon UK');
   });
 });
+
+describe('product photos', () => {
+  it('describe what each shows and what to look at, and the main photo isn’t counted twice', async () => {
+    const { evidencePhotos, photoAlt } = await import('../../src/lib/product-page.ts');
+    const m = await fixtureModel();
+    const lamp = m.byId.product.get('example-metal-desk-lamp')!;
+    const report = lamp.reports.find((r) => r.id === '2026-10-01-test1')!;
+    const photo = (file: string) => report.photos.find((ph) => ph.file === file)!;
+
+    // The main photo backs up no finding, so it's shown at the top and not again as evidence.
+    expect(lamp.heroPhoto?.file).toBe('01-as-delivered.jpg');
+    expect(evidencePhotos(lamp, report.photos).map((ph) => ph.file)).not.toContain('01-as-delivered.jpg');
+    expect(evidencePhotos(lamp, report.photos)).toHaveLength(report.photos.length - 1);
+    expect(photoAlt(lamp, photo('01-as-delivered.jpg'))).toBe(`${lamp.data.name}: The lamp as delivered.`);
+
+    // A photo backing a finding says so, as reported, with what to look at.
+    const alt = photoAlt(lamp, photo('04-continuity.jpg'));
+    expect(alt).toMatch(/^.+: Meter on continuity.+ Reported: no earth connection\./);
+  });
+});

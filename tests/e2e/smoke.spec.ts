@@ -37,10 +37,15 @@ test('product page shows the evidence and the on-sale counter', async ({ page })
   await expect(page.getByText(/As this item is sold by a third-party seller/).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Right of reply' })).toBeVisible();
 
+  // The main photo isn't repeated as evidence when it backs up no finding; evidence photos say
+  // what to look at.
+  await expect(page.locator('[data-gallery] img[alt*="The lamp as delivered"]')).toHaveCount(0);
+  await expect(page.locator('[data-gallery] img').first()).toHaveAttribute('alt', /Rating label.+Reported: /);
+
   // Zoomable gallery.
   await page.locator('[data-gallery] a').first().click();
   await expect(page.locator('.pswp')).toBeVisible();
-  await expect(page.locator('.pswp__custom-caption')).toContainText('The lamp as delivered');
+  await expect(page.locator('.pswp__custom-caption')).toContainText('Rating label');
   await expect(page.locator('.pswp.pswp--ui-visible')).toBeVisible();
   await page.waitForTimeout(400); // let the opening animation finish
   await page.keyboard.press('Escape');
@@ -50,7 +55,7 @@ test('product page shows the evidence and the on-sale counter', async ({ page })
 
 test('a product with several reports and listings groups them', async ({ page }) => {
   await page.goto('products/example-metal-desk-lamp/');
-  await expect(page.getByText('3 reports from 3 buyers, 8 photos')).toBeVisible();
+  await expect(page.getByText('3 reports from 3 buyers, 7 photos')).toBeVisible();
   await expect(page.locator('[data-buyer-count]')).toHaveText(/3\s*buyers have reported it/);
   await expect(page.getByRole('heading', { level: 2, name: 'Buyers’ reports (3)' })).toBeVisible();
   await expect(page.getByRole('link', { name: '3 listings on 2 marketplaces, 2 still on sale' })).toBeVisible();

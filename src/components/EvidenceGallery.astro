@@ -8,9 +8,11 @@ interface Props {
   photos: PhotoRef[];
   /** Captions prefixed with the finding(s) each photo backs up, by `<report id>/<file>`. */
   labels?: Map<string, string[]>;
+  /** Alt text that says what each photo shows and what to look at, by `<report id>/<file>` (photoAlts). */
+  alts?: Map<string, string>;
   id: string;
 }
-const { photos, labels = new Map(), id } = Astro.props;
+const { photos, labels = new Map(), alts = new Map(), id } = Astro.props;
 const served = await Promise.all(photos.map(async (p) => ({ ref: p, img: await servePhoto(p) })));
 ---
 
@@ -25,7 +27,7 @@ const served = await Promise.all(photos.map(async (p) => ({ ref: p, img: await s
           class="relative block aspect-[4/3] overflow-hidden rounded border border-line bg-sunken"
           aria-label={`Enlarge photo: ${ref.caption}`}
         >
-          <img src={img.thumb.src} width={img.thumb.width} height={img.thumb.height} alt={img.alt} loading="lazy" decoding="async" class="h-full w-full object-cover transition-transform hover:scale-[1.03]" />
+          <img src={img.thumb.src} width={img.thumb.width} height={img.thumb.height} alt={alts.get(`${ref.reportId}/${ref.file}`) ?? img.alt} loading="lazy" decoding="async" class="h-full w-full object-cover transition-transform hover:scale-[1.03]" />
           {img.placeholder && <span class="absolute right-1.5 bottom-1.5 rounded-sm bg-ink px-1.5 py-0.5 text-[0.7rem] font-semibold text-paper">Photo needed</span>}
         </a>
         <p class="mt-1.5 text-sm leading-snug">
