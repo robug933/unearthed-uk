@@ -1,7 +1,7 @@
 /**
  * npm run photos:fetch — download full-size evidence photos (stored by SHA-256 outside git) into
- * .photos/, for checks and builds. Runs automatically before `validate` and `build`.
- * Never fails the build: without the full photo, the site uses the preview from git.
+ * .photos/, for checks. Runs automatically before `validate`. The site build doesn't use them: it
+ * links to the sizes in R2 (src/lib/images.ts).
  */
 import { loadRawData, resolveDataDir } from '../src/lib/fs-data.ts';
 import { fetchPhotos, photosUrl } from './lib/photo-store.ts';

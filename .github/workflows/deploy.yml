@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: '17 5 * * *' # daily, so the published counters and JSON stay current
   workflow_dispatch:
+    inputs:
+      site_only:
+        description: Rebuild the site only, not the Worker (photos.yml uses this once it has made new photo sizes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +57,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           WORKER_ON: ${{ vars.CLOUDFLARE_ACCOUNT_ID != '' }}
+          SITE_ONLY: ${{ inputs.site_only || false }}
         run: |
           # Changes that never affect the site.
           not_site='^(worker/|tests/|[^/]+\.md$|\.github/(ISSUE_TEMPLATE/|workflows/(ci|ci-comment|verify|photos|remove-photo)\.yml$))'
@@ -78,10 +84,11 @@ jobs:
             echo "Site live at ${live:-unknown}."
           fi
 
-          # Worker: never on the daily run; always on manual runs; on pushes, if its inputs changed.
+          # Worker: never on the daily run; on manual runs unless "site only"; on pushes, if its inputs changed.
           worker=false
           if [ "$WORKER_ON" = true ] && [ "$EVENT" != schedule ]; then
-            if [ "$EVENT" = workflow_dispatch ]; then worker=true
+            if [ "$EVENT" = workflow_dispatch ]; then
+              if [ "$SITE_ONLY" != true ]; then worker=true; fi
             else
               # With its own user agent: Cloudflare turns away curl's default one from CI runners.
               live=$(curl -sf -A unearthed-deploy "$API_URL/api/version" | jq -r '.commit // empty' || true)
@@ -108,8 +115,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      # Full-size photos (downloaded before the build) and the images Astro made from them last time,
-      # so a build only fetches and resizes new photos. Restored after npm ci, which empties node_modules.
+      # Full-size photos (downloaded by validate, which checks them) and the images Astro made last
+      # time from previews whose sizes aren't in R2 yet. Restored after npm ci, which empties node_modules.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

@@ -1,6 +1,6 @@
 # Design: web submissions, limits and photos
 
-Status: being built (from 2026-12-09). Done: PRs 1–3. CLAUDE.md's "Next" list points here.
+Status: being built (from 2026-12-09). Phases 1 and 2 done (#74–#77); phase 3 next. CLAUDE.md's "Next" list points here.
 The account is on Workers Paid ($5 a month), which includes Durable Objects.
 
 ## Target architecture
@@ -119,7 +119,8 @@ sequenceDiagram
 Phase 0, then four phases of work, and a fifth that may never be needed. Each pull request is a code pull request to `main` on its own
 (data and code never share one), leaves the site working, and updates the docs it affects
 (worker/README.md, CONTRIBUTING.md, reviewing.md, the runbook) itself. Pull requests within a phase go in the order
-given unless it says otherwise.
+given unless it says otherwise. Each pull request fills in its own row's **Done** column with its number,
+and the status line at the top.
 
 ### Phase 0: ready
 
@@ -131,28 +132,28 @@ given unless it says otherwise.
 
 Independent of each other and of everything later; either order.
 
-| PR | What | Where |
-|---|---|---|
-| 1 | **Reads stop calling GitHub.** Remove the GitHub refresh from `/api/submissions` and `/api/submissions/<id>`; give the one-submission page and `GET /api/status` a 30-second edge cache (rule 3) | worker/src/index.ts, tracking.ts |
-| 2 | **Smaller previews for new photos:** 512px JPEG, quality 68 | scripts/lib/photo-store.ts, src/scripts/submit-online.ts |
+| PR | What | Where | Done |
+|---|---|---|---|
+| 1 | **Reads stop calling GitHub.** Remove the GitHub refresh from `/api/submissions` and `/api/submissions/<id>`; give the one-submission page and `GET /api/status` a 30-second edge cache (rule 3) | worker/src/index.ts, tracking.ts | #74 |
+| 2 | **Smaller previews for new photos:** 512px JPEG, quality 68 | scripts/lib/photo-store.ts, src/scripts/submit-online.ts | #75 |
 
 ### Phase 2: photos out of the site build
 
-| PR | What | Where |
-|---|---|---|
-| 3 | **The site's sizes made in R2.** After each merge, the *Move photos to R2* workflow makes any missing `<sha256>-<width>.webp`; run it once by hand for the photos already published. *Remove a photo* deletes them too. The site doesn't use them yet | .github/workflows/photos.yml, .github/workflows/remove-photo.yml, scripts/ |
-| 4 | **The site uses them.** Image URLs point to R2; width and height come from the preview in git; the build no longer downloads photos (scripts/fetch-photos.ts leaves `build`); a photo not in `sizes.json` falls back to the preview, and photos.yml starts a deploy after making new sizes | src/lib/images.ts, package.json, .github/workflows/photos.yml |
+| PR | What | Where | Done |
+|---|---|---|---|
+| 3 | **The site's sizes made in R2.** After each merge, the *Move photos to R2* workflow makes any missing `<sha256>-<width>.webp`; run it once by hand for the photos already published. *Remove a photo* deletes them too. The site doesn't use them yet | .github/workflows/photos.yml, .github/workflows/remove-photo.yml, scripts/ | #76; first run made 13 photos' sizes |
+| 4 | **The site uses them.** Image URLs point to R2; width and height come from the preview in git; the build no longer downloads photos (scripts/fetch-photos.ts leaves `build`); a photo not in `sizes.json` falls back to the preview, and photos.yml starts a deploy after making new sizes | src/lib/images.ts, package.json, .github/workflows/photos.yml | #77 |
 
 Done when a build downloads no photos.
 
 ### Phase 3: `/verify` as the one accept step
 
-| PR | What | Where |
-|---|---|---|
-| 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ |
-| 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts |
-| 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches. The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`), worker/src/cleanup.ts |
-| 8 | **Every photo needs a `sha256` and must be preview-sized.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` passes today (13 of 13 have a hash; the largest edge is 640px) | scripts/lib/validate-data.ts, .github/workflows/ci.yml |
+| PR | What | Where | Done |
+|---|---|---|---|
+| 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ | |
+| 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts | |
+| 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches. The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`), worker/src/cleanup.ts | |
+| 8 | **Every photo needs a `sha256` and must be preview-sized.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` passes today (13 of 13 have a hash; the largest edge is 640px) | scripts/lib/validate-data.ts, .github/workflows/ci.yml | |
 
 PRs 6 and 7 must follow "Security review of this plan" at the end of this document; it is why
 they pin a commit and refuse a stale fork. PR 8 goes last: before PRs 6 and 7, hand-made pull
@@ -163,14 +164,14 @@ photos merges with previews only, through `/verify`.
 
 May wait until after the account move (see "Open questions"); decide when phase 3 is done.
 
-| PR | What | Where |
-|---|---|---|
-| 9 | **The hourly job as a list of jobs,** each failing on its own | worker/src/index.ts |
-| 10 | **`transition` on KV.** Every state change behind it, on today's KV records. No data moves | worker/src/tracking.ts, jobs.ts, cleanup.ts, review-rules.ts |
-| 11 | **The object, empty.** `SubmissionStore`, its binding and migration. Nothing calls it | worker/src/, worker/wrangler.jsonc |
-| 12 | **Counters into it.** `reserve` and `release` for submit; `underCap` for email, AI and contact replies | worker/src/capacity.ts, email.ts, ai.ts, contact.ts |
-| 13 | **Records into it.** Write to both KV and the object, read from the object; a one-off script copies open and recent records from KV | worker/src/tracking.ts, scripts/ |
-| 14 | **KV's submission keys removed,** a week or two after PR 13: `active:`, `user:`, `open:`, `photos:`, `cleanup:`, `compact()`, `listRecords` | worker/src/tracking.ts |
+| PR | What | Where | Done |
+|---|---|---|---|
+| 9 | **The hourly job as a list of jobs,** each failing on its own | worker/src/index.ts | |
+| 10 | **`transition` on KV.** Every state change behind it, on today's KV records. No data moves | worker/src/tracking.ts, jobs.ts, cleanup.ts, review-rules.ts | |
+| 11 | **The object, empty.** `SubmissionStore`, its binding and migration. Nothing calls it | worker/src/, worker/wrangler.jsonc | |
+| 12 | **Counters into it.** `reserve` and `release` for submit; `underCap` for email, AI and contact replies | worker/src/capacity.ts, email.ts, ai.ts, contact.ts | |
+| 13 | **Records into it.** Write to both KV and the object, read from the object; a one-off script copies open and recent records from KV | worker/src/tracking.ts, scripts/ | |
+| 14 | **KV's submission keys removed,** a week or two after PR 13: `active:`, `user:`, `open:`, `photos:`, `cleanup:`, `compact()`, `listRecords` | worker/src/tracking.ts | |
 
 Done when no submission state or limit is in KV.
 
@@ -179,9 +180,9 @@ Done when no submission state or limit is in KV.
 Only if approving replacements becomes a real load for reviewers. Until then a replacement takes
 one approval, which costs a click and needs no new trust rule.
 
-| PR | What | Where |
-|---|---|---|
-| 15 | **"Review rules" accepts a replacement** without a second approval, under the five conditions in "Phase 5: the conditions" below, with a test for each failing alone | worker/src/review-rules.ts |
+| PR | What | Where | Done |
+|---|---|---|---|
+| 15 | **"Review rules" accepts a replacement** without a second approval, under the five conditions in "Phase 5: the conditions" below, with a test for each failing alone | worker/src/review-rules.ts | |
 
 ### Details decided for each pull request
 

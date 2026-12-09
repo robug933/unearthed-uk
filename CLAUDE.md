@@ -15,7 +15,7 @@
   - reviewer teams (`submission-reviewers`, `response-reviewers`) as code owners of data, and the required "Review rules" check posted by the review App from its webhooks (worker/src/review-rules.ts; its key is only on the Worker); only maintainers and the App may push to people's branches. Docs for each GitHub App are in docs/apps/.
 
   Next, in order (the plan, with its pull requests, is [docs/submission-store.md](docs/submission-store.md)):
-  1. Phases 1–3 of docs/submission-store.md: reads stop calling GitHub, smaller previews, photos out of the site build, and `/verify` as the one accept step (it slims hand-made PRs so full photos never reach `main`).
+  1. Phase 3 of docs/submission-store.md: `/verify` as the one accept step (it slims hand-made PRs so full photos never reach `main`). Phases 1 and 2 (reads stop calling GitHub, smaller previews, photos out of the site build) are done: #74–#77.
   2. Wrangler environments, so the Worker can be deployed to another environment.
   3. Move Unearthed to its own Cloudflare account. The current one is shared, and R2 and AI Gateway token scopes can't be narrowed below a whole account. The new account needs Workers Paid, as the current one has.
   4. Phase 4 of docs/submission-store.md: submission state and limits from KV into a Durable Object (key-value storage, no SQL). After the account move, so its data needn't be moved; decide when phase 3 is done.

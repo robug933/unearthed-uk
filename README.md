@@ -31,7 +31,7 @@ npm run dev        # http://localhost:4321 — shows drafts and unreviewed repor
 |---|---|
 | `npm run new:report` | Paste a listing URL; it reads the listing page, takes your photos from `inbox/` (cleaning them), and writes a report that passes validation |
 | `npm run add:photos [-- <report-id>]` | Add photos from `inbox/` to an existing report: caption them, link them to its problems, clean and copy them in |
-| `npm run photos:fetch` | Download full-size photos (kept in Cloudflare R2 by SHA-256; git has 512px previews, 640px before 2026-12-09) into `.photos/`. Runs before `build` and `validate` |
+| `npm run photos:fetch` | Download full-size photos (kept in Cloudflare R2 by SHA-256; git has 512px previews, 640px before 2026-12-09) into `.photos/`. Runs before `validate`; the build downloads no photos |
 | `npm run photos:sync [-- --dry-run]` | Move full-size photos in git to R2 and leave previews (CI does this after merge) |
 | `npm run check:listings [-- <marketplace/id>…] [--dry-run] [--no-archive]` | Check recorded listings are still on sale (status, price, Wayback snapshot) and record what changed. The API Worker does this daily and opens a pull request that merges itself; run it locally when the marketplace blocks the Worker |
 | `npm run images:normalise -- <folder>` | Rotate, resize to ≤2000px and strip all metadata (including GPS) from photos |
