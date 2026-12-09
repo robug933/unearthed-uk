@@ -110,7 +110,7 @@ sequenceDiagram
   RA->>W: webhook: pull request merged or closed
   W->>KV: record "merged" or "closed"
   W-->>C: optional email
-  Note over W,KV: Hourly backstop: refresh open PRs from GitHub.<br/>Reads of /api/submissions also refresh from GitHub.<br/>A week after a rejection, its photos are deleted.
+  Note over W,KV: Hourly backstop: refresh open PRs from GitHub.<br/>Public reads are cached 30 s and never call GitHub.<br/>A week after a rejection, its photos are deleted.
 ```
 
 ## Photos

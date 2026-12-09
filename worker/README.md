@@ -71,8 +71,10 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
 - **Tracking:** `GET /api/submissions` lists everything in progress (queued, waiting, failed, open
   pull request) for the site's [/submissions/](https://unearthed.org.uk/submissions/) page;
   `GET /api/submissions/<id>` follows one; `GET /api/me/submissions` lists the signed-in person's
-  submissions plus pull requests they opened on GitHub. The public list is cached for 30 seconds
-  (each fresh answer lists KV and may ask GitHub), and each person's own GitHub pull requests for
+  submissions plus pull requests they opened on GitHub. The public answers (the list, one submission,
+  `GET /api/status`) are the same for everyone and cached for 30 seconds; they read KV and never
+  call GitHub, since the review App's webhook settles merged and closed pull requests at once and
+  the hourly check is the backstop. Each person's own GitHub pull requests are cached for
   5 minutes (GitHub's search allows 30 requests a minute). `HEAD` answers like `GET` (not on `/auth/*`).
   Uncredited submissions show as
   "anonymous". One person can't send the same listing again while their first is queued or its

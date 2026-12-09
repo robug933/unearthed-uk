@@ -1,6 +1,6 @@
 # Design: web submissions, limits and photos
 
-Status: proposed (2026-12-09). Nothing here is built yet. CLAUDE.md's "Next" list points here.
+Status: being built (from 2026-12-09). Done: PR 1. CLAUDE.md's "Next" list points here.
 The account is on Workers Paid ($5 a month), which includes Durable Objects.
 
 ## Target architecture
