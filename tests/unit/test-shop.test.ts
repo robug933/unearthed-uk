@@ -5,6 +5,7 @@ import { checkListingStatus, lookUpListing, type LookupContext } from '../../scr
 import { validateData } from '../../scripts/lib/validate-data.ts';
 import { parseListingUrl, type MarketplaceRules } from '../../src/lib/marketplaces.ts';
 import { TEST_LISTINGS, TEST_SELLERS } from '../../src/lib/test-shop.ts';
+import { testShopIds, testShopPagePaths, withoutTestShop } from '../../src/lib/test-shop-data.ts';
 import data from '../../worker/src/generated/data.json' with { type: 'json' };
 import { fixtureWithOverlay } from './helpers.ts';
 
@@ -63,20 +64,49 @@ describe('the test shop', () => {
     expect(parseListingUrl('https://unearthed.org.uk/products/example/', RULES)).toMatchObject({ ok: false, reason: 'no-id' });
   });
 
-  it('can’t be merged: the validator refuses its listings and sellers', async () => {
+  it('can be merged, but never onto a real product', async () => {
     const dir = fixtureWithOverlay();
     try {
       fs.copyFileSync('data/marketplaces/unearthed-test.yaml', path.join(dir, 'marketplaces/unearthed-test.yaml'));
       fs.mkdirSync(path.join(dir, 'listings/unearthed-test'));
-      fs.writeFileSync(
-        path.join(dir, 'listings/unearthed-test/ok-001.yaml'),
-        'product: example-metal-desk-lamp\nurl: https://unearthed.org.uk/test-products/ok-001/\ntitle_as_listed: Test lamp\n',
-      );
-      const r = await validateData(dir, { checkPhotos: false });
-      const errors = r.issues.filter((i) => i.level === 'error');
-      expect(errors).toEqual([expect.objectContaining({ file: expect.stringContaining('unearthed-test/ok-001.yaml'), message: expect.stringContaining('test shop') })]);
+      const listing = (product: string) =>
+        fs.writeFileSync(path.join(dir, 'listings/unearthed-test/ok-001.yaml'), `product: ${product}\nurl: https://unearthed.org.uk/test-products/ok-001/\ntitle_as_listed: Test lamp\n`);
+      fs.writeFileSync(path.join(dir, 'products/test-lamp.yaml'), 'name: Test lamp\ncategory: lamp\nsummary: A made-up lamp.\n');
+      listing('test-lamp');
+      let r = await validateData(dir, { checkPhotos: false });
+      expect(r.issues.filter((i) => i.level === 'error')).toEqual([]);
+      expect(r.issues).toContainEqual(expect.objectContaining({ level: 'notice', message: expect.stringContaining('test shop data') }));
+
+      fs.rmSync(path.join(dir, 'products/test-lamp.yaml'));
+      listing('example-metal-desk-lamp');
+      r = await validateData(dir, { checkPhotos: false });
+      expect(r.issues.filter((i) => i.level === 'error')).toEqual([expect.objectContaining({ message: expect.stringContaining("can't be for a real product") })]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('test shop data on the site', () => {
+  const e = (id: string, data: Record<string, unknown> = {}) => ({ id, data });
+  const data = {
+    marketplaces: [e('amazon-uk'), e('unearthed-test', { test: true })],
+    listings: [e('amazon-uk/B0TEST0001', { product: 'real-lamp' }), e('unearthed-test/ok-001', { product: 'test-lamp' })],
+    reports: [e('2026-12-01-real', { listing: 'amazon-uk/B0TEST0001' }), e('2026-12-09-test', { listing: 'unearthed-test/ok-001' })],
+    products: [e('real-lamp'), e('test-lamp')],
+    sellers: [e('amazon-uk/A1'), e('unearthed-test/test-seller-1')],
+  };
+
+  it('is split off from everything the site lists', () => {
+    const ids = testShopIds(data);
+    expect(ids).toEqual({
+      listings: new Set(['unearthed-test/ok-001']),
+      reports: new Set(['2026-12-09-test']),
+      products: new Set(['test-lamp']),
+      sellers: new Set(['unearthed-test/test-seller-1']),
+    });
+    const real = withoutTestShop(data, ids);
+    expect([real.listings, real.reports, real.products, real.sellers].map((es) => es.map((x) => x.id))).toEqual([['amazon-uk/B0TEST0001'], ['2026-12-01-real'], ['real-lamp'], ['amazon-uk/A1']]);
+    expect(testShopPagePaths(ids)).toEqual(['/products/test-lamp/', '/sellers/unearthed-test/test-seller-1/']);
   });
 });

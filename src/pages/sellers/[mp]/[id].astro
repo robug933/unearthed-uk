@@ -5,28 +5,36 @@ import EvidenceNote from '../../../components/EvidenceNote.astro';
 import ProductCard from '../../../components/ProductCard.astro';
 import StatusPill from '../../../components/StatusPill.astro';
 import ResponseBox from '../../../components/ResponseBox.astro';
-import { getModel } from '../../../lib/site-data';
+import { getModel, getTestShop } from '../../../lib/site-data';
+import TestDataBanner from '../../../components/TestDataBanner.astro';
 import type { SellerView } from '../../../lib/model';
 import { paths } from '../../../lib/links';
 import { plural } from '../../../lib/format';
 
 export async function getStaticPaths() {
   const model = await getModel();
-  return model.sellers.filter((s) => s.public).map((s) => ({ params: { mp: s.marketplaceId, id: s.nativeId }, props: { s } }));
+  const testShop = await getTestShop();
+  return [
+    ...model.sellers.filter((s) => s.public).map((s) => ({ params: { mp: s.marketplaceId, id: s.nativeId }, props: { s, test: false } })),
+    ...testShop.sellers.map((s) => ({ params: { mp: s.marketplaceId, id: s.nativeId }, props: { s, test: true } })),
+  ];
 }
 interface Props {
   s: SellerView;
+  /** From the test shop: a banner and noindex. */
+  test: boolean;
 }
-const { s } = Astro.props;
+const { s, test } = Astro.props;
 ---
 
-<Base title={`${s.data.name} on ${s.marketplace.data.name}`} description={`${s.data.name}: ${plural(s.products.length, 'product')} reported by buyers on Unearthed.`}>
+<Base title={`${s.data.name} on ${s.marketplace.data.name}`} description={`${s.data.name}: ${plural(s.products.length, 'product')} reported by buyers on Unearthed.`} noindex={test}>
+  {test && <TestDataBanner />}
   <PageHeader eyebrow={`Seller on ${s.marketplace.data.name}`} title={s.data.name} lede={`Linked to ${plural(s.products.length, 'reported product')} across ${plural(s.listings.length, 'listing')}.`} />
   <EvidenceNote class="mb-6" />
 
   <dl class="card grid max-w-3xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 p-5 text-sm">
     <dt class="font-semibold">Marketplace</dt>
-    <dd><a href={paths.marketplace(s.marketplaceId)}>{s.marketplace.data.name}</a></dd>
+    <dd>{test ? s.marketplace.data.name : <a href={paths.marketplace(s.marketplaceId)}>{s.marketplace.data.name}</a>}</dd>
     {
       s.data.marketplace_seller_id && (
         <>

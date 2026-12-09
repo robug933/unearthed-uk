@@ -1,8 +1,8 @@
 /**
  * The test shop: made-up listings on Unearthed's own site (/test-products/<id>/), so the online
  * form, the listing lookup and the daily check can be tried without a real marketplace. The
- * marketplace is data/marketplaces/unearthed-test.yaml (`test: true`): hidden from the site, and
- * the validator refuses any listing or seller on it, so nothing about it can be merged.
+ * marketplace is data/marketplaces/unearthed-test.yaml (`test: true`): hidden from the site. Test
+ * submissions can be merged; the site keeps their data apart (src/lib/test-shop-data.ts).
  *
  * Each page shows one case the lookup has to handle. An ID not listed here is a 404, which the
  * daily check reads as a removed listing.
