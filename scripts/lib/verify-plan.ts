@@ -14,9 +14,16 @@ export interface PrFile {
 /** Written by the prepare job (scripts/verify-slim.ts) as plan.json, next to files/ and photos/. */
 export interface SlimPlan {
   pr: number;
-  /** The commit everything was read at. */
+  /** The commit everything was read at: on a fork, the one the commenter approved. */
   sha: string;
   headRef: string;
+  /**
+   * `branch`: a branch in this repository, moved to the new commit. `replace` (a fork, which the
+   * App can't push to): the new commit goes on verified/<pr>, opened as a replacement pull request.
+   */
+  mode: 'branch' | 'replace';
+  /** The repository the pull request's head is in (`owner/name`): this one, or the fork. */
+  headRepo: string;
   /** Files of the new commit; `file` is a name in files/. */
   additions: { path: string; file: string }[];
   deletions: string[];
@@ -55,6 +62,7 @@ export function planProblems(plan: SlimPlan, pr: number): string[] {
   const out: string[] = [];
   if (plan.pr !== pr) out.push('the plan is for another pull request');
   if (!/^[0-9a-f]{40}$/.test(plan.sha)) out.push('the plan has no commit SHA');
+  if (plan.mode !== 'branch' && plan.mode !== 'replace') out.push('the plan has no mode');
   for (const a of plan.additions) if (!/^\d+$/.test(a.file)) out.push(`bad file name in the plan: ${a.file}`);
   for (const p of plan.photos) if (!SHA256.test(p.sha256) || p.file !== `${p.sha256}.jpg`) out.push(`bad photo in the plan: ${p.file}`);
   return out;
@@ -94,8 +102,57 @@ export const verifiedMarker = (pr: number, sha: string, by: string) => `<!-- une
 /** The temporary branch the commit is built on: only the App can create verified/ branches. */
 export const workBranch = (pr: number) => `verified/slim-${pr}`;
 
-/** On a pull request /verify has slimmed (and, from PR 7, on a replacement). */
+/** A fork's replacement pull request's branch. Only maintainers and the App can push to it. */
+export const replacementBranch = (pr: number) => `verified/${pr}`;
+
+/** On a pull request /verify has slimmed, and on a fork's replacement. */
 export const VERIFIED_LABEL = 'verified';
+
+/** A pull request review, as GitHub's "list reviews" gives it. */
+export interface Review {
+  user: { login: string } | null;
+  state: string;
+  commit_id: string | null;
+}
+
+/**
+ * The commit a fork's pull request may be verified at: the one the commenter's latest review
+ * approved. Comments don't count, and a later "request changes" (or a dismissed approval, which
+ * GitHub lists as DISMISSED) means there's no approval to act on. Reviews come oldest first.
+ */
+export function approvedCommit(reviews: Review[], actor: string): string | null {
+  const mine = reviews.filter((r) => r.user?.login.toLowerCase() === actor.toLowerCase() && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state));
+  const last = mine.at(-1);
+  return last?.state === 'APPROVED' && last.commit_id ? last.commit_id : null;
+}
+
+export const NOT_APPROVED =
+  'This pull request is from a fork, so `/verify` makes a replacement pull request from the commit you approved. ' +
+  'Approve the latest commit (Review changes → Approve), then comment `/verify` again. Nothing was changed.';
+
+export const APPROVED_OLDER = (approved: string, head: string) =>
+  `You approved ${approved.slice(0, 7)}, but the branch is now at ${head.slice(0, 7)}. ` +
+  'Look at the new commits, approve the latest one, then comment `/verify` again. Nothing was changed.';
+
+export const FORK_PENDING = '`/verify pending` does nothing on a fork: a replacement pull request is only made for an accepted report. Nothing was changed.';
+
+export const FORK_NOT_DATA = '`/verify` only works on data pull requests (everything under `data/`). Nothing was changed.';
+
+/** The replacement pull request's description: who and what it replaces, and the verified commit (the marker). */
+export function replacementBody(o: { pr: number; contributor: string; sha: string; by: string; photos: number; level: string }): string {
+  const what = o.photos ? `with ${o.photos} full photo(s) replaced by previews (the full photos are in R2), and ` : 'with ';
+  return (
+    `Replaces #${o.pr} by @${o.contributor}, ${what}\`verification: ${o.level}\` set. Made by \`/verify\` for @${o.by} from ${o.sha.slice(0, 7)}, the commit they approved; ` +
+    `@${o.contributor} is credited as a co-author.
+
+` +
+    `Reviewers: check the diff is #${o.pr}'s, with previews in place of photos, and that it undoes nothing on \`main\`; then approve it and add it to the merge queue. ` +
+    `If it needs more than a small fix, close it, ask for #${o.pr} to be updated, reopen #${o.pr}, approve it and comment \`/verify\` there again.
+
+` +
+    verifiedMarker(o.pr, o.sha, o.by)
+  );
+}
 
 export const STALE_MESSAGE = (paths: string[]) =>
   `\`main\` has changed ${paths.map((p) => `\`${p}\``).join(', ')} since this branch was made, and a slimmed commit on top of \`main\` would undo that. ` +

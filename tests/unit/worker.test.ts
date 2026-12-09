@@ -12,7 +12,7 @@ import { stripJpegMetadata } from '../../worker/src/jpeg.ts';
 import { planSubmission, pullRequestBody, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
 import { sign, verify, verifySession } from '../../worker/src/tokens.ts';
 import { mdText } from '../../worker/src/markdown.ts';
-import { removeUnpublishedPhotos } from '../../worker/src/cleanup.ts';
+import { removeUnpublishedPhotos, scheduleVerifiedCleanup } from '../../worker/src/cleanup.ts';
 import { resetCapacityCache } from '../../worker/src/capacity.ts';
 import { resetPaceMemory } from '../../worker/src/pacing.ts';
 import type { SubmissionMessage } from '../../worker/src/env.ts';
@@ -677,6 +677,59 @@ describe('worker HTTP handler', () => {
       expect(await removeUnpublishedPhotos(h2.env as never, token, { now: later(8) })).toMatchObject({ kept: [second.sha], removed: [] });
       expect(h2.pubstore.has(`${second.sha}.jpg`)).toBe(true);
       expect(h2.r2store.has(`closed/${second.sha}.jpg`)).toBe(false);
+    });
+
+    describe('of a /verify’d pull request', () => {
+      const S = 'c'.repeat(64);
+      const REPORT = 'data/reports/2026/2026-12-01-abcd/report.md';
+      /** Pull requests 20 (closed unless said) and 21 (open, `verified`) both list photo S. */
+      function verifiedPrs(h: Awaited<ReturnType<typeof harness>>, o: { state20?: string; open21?: boolean } = {}) {
+        h.repoFiles.set(REPORT, `---\nphotos:\n  - file: 01-plug.jpg\n    caption: The plug.\n    sha256: ${S}\n---\n\nText.\n`);
+        h.pubstore.set(`${S}.jpg`, new Uint8Array([1, 2, 3]));
+        const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
+        vi.stubGlobal('fetch', (orig => async (input: string, init?: RequestInit) => {
+          const u = new URL(input);
+          const m = /\/pulls\/(20|21)(\/files)?$/.exec(u.pathname);
+          if (m?.[2]) return json([{ filename: REPORT, status: 'added' }]);
+          if (m) return json({ state: m[1] === '20' ? (o.state20 ?? 'closed') : 'open', merged_at: null, head: { sha: `head${m[1]}` } });
+          if (u.pathname.endsWith('/issues') && u.searchParams.get('labels') === 'verified') return json(o.open21 ? [{ number: 21, pull_request: {} }] : []);
+          return orig(input, init);
+        })(globalThis.fetch));
+      }
+
+      it('are scheduled from its report.md’s hashes, hidden, and deleted when due', async () => {
+        const h = await harness();
+        verifiedPrs(h);
+        expect(await scheduleVerifiedCleanup(h.env as never, 'inst', 20)).toEqual([S]);
+        expect(h.env.TRACKING.store.has('cleanup:pr-20')).toBe(true);
+        h.site.hashes = [OTHER];
+        expect(await removeUnpublishedPhotos(h.env as never, token)).toMatchObject({ hidden: [S] });
+        expect(h.pubstore.has(`${S}.jpg`)).toBe(false);
+        expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).toMatchObject({ done: ['pr-20'], removed: [S] });
+        expect(h.r2store.has(`closed/${S}.jpg`)).toBe(false);
+        expect(h.env.TRACKING.store.has('cleanup:pr-20')).toBe(false);
+        // No submission branch to delete for it.
+        expect(h.calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+      });
+
+      it('are kept while an open verified pull request lists them (a replacement made again)', async () => {
+        const h = await harness();
+        verifiedPrs(h, { open21: true });
+        await scheduleVerifiedCleanup(h.env as never, 'inst', 20);
+        h.site.hashes = [OTHER];
+        expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).toMatchObject({ done: ['pr-20'], removed: [], kept: [S] });
+        expect(h.pubstore.has(`${S}.jpg`)).toBe(true);
+      });
+
+      it('are kept if it’s reopened', async () => {
+        const h = await harness();
+        verifiedPrs(h, { state20: 'open' });
+        await scheduleVerifiedCleanup(h.env as never, 'inst', 20);
+        h.site.hashes = [OTHER];
+        expect(await removeUnpublishedPhotos(h.env as never, token, { now: later(8) })).toMatchObject({ cancelled: ['pr-20'], removed: [] });
+        expect(h.pubstore.has(`${S}.jpg`)).toBe(true);
+        expect(h.env.TRACKING.store.has('cleanup:pr-20')).toBe(false);
+      });
     });
 
     it('aren’t scheduled when the pull request is merged', async () => {

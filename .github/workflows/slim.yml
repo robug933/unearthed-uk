@@ -1,17 +1,23 @@
-# Slims a pull request from a branch in this repository before it merges: its full photos go to R2,
-# and the branch becomes one GitHub-signed commit on top of main with previews in their place, so
-# full photos never reach main's history (docs/submission-store.md, phase 3). Called by verify.yml
-# (`/verify`), after it has checked the commenter can write to the repository.
+# Slims a pull request before it merges: its full photos go to R2, and its changes become one
+# GitHub-signed commit on top of main with previews in their place, so full photos never reach
+# main's history (docs/submission-store.md, phase 3). Called by verify.yml (`/verify`), after it has
+# checked the commenter can write to the repository.
+#   - A branch in this repository: the branch is moved to the new commit.
+#   - A fork (the App can't push to it): only at the commit the commenter approved. The new commit
+#     goes on verified/<N> and is opened as a replacement pull request, which a reviewer approves
+#     (never auto-merged); the original is closed with a link. This happens even with no photos to
+#     slim, since it's also how a fork's verification level is set.
 #
 # Security: comments come from anyone, and the images are strangers'. So each
 # job has only what it needs, and none runs code from the pull request (scripts/verify-slim.ts runs
 # from the default branch):
-#   prepare  no secrets, read-only token: reads the pull request at one commit SHA, decodes and
-#            resizes the images, writes a plan (an artifact);
+#   prepare  no secrets, read-only token: reads the pull request at one commit SHA (a fork's: the
+#            approved one), decodes and resizes the images, writes a plan (an artifact);
 #   upload   photo-storage (R2 only): stores the full photos, each checked against its hash;
 #   commit   submission-worker (the App only, and nothing from npm: scripts/verify-commit.ts runs
 #            with plain node): checks the plan against the pull request again, commits on a
-#            verified/ branch, moves the pull request's branch to that commit.
+#            verified/ branch, moves the pull request's branch to that commit or opens the
+#            replacement.
 # Callers pass no secrets: each job gets its environment's own.
 name: Slim a pull request
 
@@ -31,7 +37,7 @@ on:
         required: true
     outputs:
       slim:
-        description: '"true" if it slimmed (or tried to)'
+        description: '"true" if it slimmed or replaced it (or tried to)'
         value: ${{ jobs.prepare.outputs.slim }}
       refuse:
         description: Why it wouldn't, if it wouldn't
@@ -50,6 +56,7 @@ jobs:
     outputs:
       slim: ${{ steps.plan.outputs.slim }}
       refuse: ${{ steps.plan.outputs.refuse }}
+      mode: ${{ steps.plan.outputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,7 +151,8 @@ jobs:
           client-id: ${{ vars.SUBMIT_APP_CLIENT_ID }}
           private-key: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
           permission-contents: write
-          permission-pull-requests: read
+          # Write only to open a fork's replacement (as the App, so CI runs on it).
+          permission-pull-requests: ${{ needs.prepare.outputs.mode == 'replace' && 'write' || 'read' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -157,7 +165,7 @@ jobs:
         with:
           name: slim-${{ inputs.pr }}
           path: slim
-      - name: Commit on top of main and move the branch
+      - name: Commit on top of main, then move the branch or open the replacement
         env:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ inputs.pr }}

@@ -77,7 +77,7 @@ environments) are in [infra/](../infra/README.md). The Worker's own bindings are
 | Reports, listings, products, sellers; a preview of every photo | git, `data/` |
 | Full photos, by SHA-256 | R2 public bucket |
 | Queued submission jobs, previews waiting to be committed, photos hidden after a rejection | R2 private bucket |
-| Each web submission's record and its lists (`sub:`, `active:`, `user:`, `open:`, `photos:`, `cleanup:`) | KV `TRACKING` |
+| Each web submission's record and its lists (`sub:`, `active:`, `user:`, `open:`, `photos:`, `cleanup:`); `photos:pr-<N>` and `cleanup:pr-<N>` for a `/verify`'d pull request closed unmerged | KV `TRACKING` |
 | Limits (`submit:<user>:<day>`, `global:<hour>`, email, AI and contact counters) and the GitHub write pace | KV `RATE_LIMIT` |
 | Product embeddings; health times | KV `AI_INDEX` |
 | Product watches and their confirmations | KV `WATCHES` |
@@ -110,7 +110,7 @@ sequenceDiagram
   RA->>W: webhook: pull request merged or closed
   W->>KV: record "merged" or "closed"
   W-->>C: optional email
-  Note over W,KV: Hourly backstop: refresh open PRs from GitHub.<br/>Public reads are cached 30 s and never call GitHub.<br/>A week after a rejection, its photos are deleted.
+  Note over W,KV: Hourly backstop: refresh open PRs from GitHub.<br/>Public reads are cached 30 s and never call GitHub.<br/>A week after a rejection, its photos are deleted<br/>(also a /verify'd pull request's, closed unmerged).
 ```
 
 ## Photos
@@ -124,12 +124,15 @@ flowchart LR
   subgraph Hand["Hand-made pull request"]
     h1["Full photo in photos/"] --> hv{"Branch in this<br/>repository?"}
     hv -- "yes" --> hs["/verify (slim.yml): full photo to R2,<br/>branch becomes one commit on main<br/>with previews; approve again"]
-    hv -- "fork" --> h2["Merged to main<br/>full photo in history for good"]
+    hv -- "fork" --> hr["approve, then /verify (slim.yml):<br/>full photo to R2, replacement PR<br/>on verified/N with previews,<br/>fork's PR closed; approve it"]
+    hv -.->|"merged without /verify<br/>(until the merge queue refuses it)"| h2["Merged to main<br/>full photo in history for good"]
     h2 --> h3["photos.yml: upload to R2,<br/>PR replacing it with a preview"]
   end
   w3 --> main[("main: previews")]
   hs --> main
+  hr --> main
   h3 --> main
+  hs & hr -.->|"closed unmerged:<br/>photos deleted a week later"| gone["R2: deleted<br/>(cleanup.ts)"]
   main --> sizes["photos.yml: site's sizes in R2 public<br/>-640.webp, -1600.webp, sizes.json<br/>then a site-only deploy"]
   main --> build["Site build: downloads no photos<br/>links to the sizes in sizes.json,<br/>else resizes the preview"]
   sizes -.-> build

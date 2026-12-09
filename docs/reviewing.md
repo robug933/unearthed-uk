@@ -43,6 +43,10 @@ Submissions arrive as pull requests from `unearthed-report[bot]`, on a `submissi
    The App commits the level to the pull request, and CI runs again.
 
    On a maintainer's pull request (a branch in this repository) that adds full-size photos, any level but `pending` also **slims** it: the full photos go to R2, and the branch becomes one new commit on top of `main` with previews in their place. The bot replies with links to the full photos and labels it `verified`. Approve that new commit: approvals of earlier ones don't count. If `main` has changed a file the pull request touches, it asks for the branch to be updated first. If anything is pushed after that, comment `/verify` again.
+
+   On a **fork's** pull request (most contributors'), **approve first, then comment `/verify`**. The bot works only from the commit you approved; if more was pushed since, it asks you to approve the latest commit. It opens a **replacement pull request** from that commit, on a `verified/<N>` branch, with any full photos slimmed and the level set, crediting the contributor; then it closes the original with a link. Approve the replacement as well (step 8): check its diff is the original's, with previews in place of photos, and that it takes nothing away that `main` has. If `main` has changed a file the pull request touches, the bot asks the contributor to update their branch first; approve and comment `/verify` again once they have. `/verify pending` does nothing on a fork.
+
+   If a replacement needs more than a small fix, close it, ask the contributor to update their pull request, reopen theirs, approve it and comment `/verify` again. A maintainer can push a small fix to the `verified/<N>` branch; it needs approving like any other push. If a `verified` pull request closes without merging, its full photos are deleted from R2 a week later.
 8. **Approve** (Review changes → Approve), and turn on auto-merge. The merge queue merges it once every check passes.
 
 **Not sure?** Leave a comment and don't approve. A maintainer can decide. Never merge something you have doubts about: it's published, under our name, about a real business.

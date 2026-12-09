@@ -1,10 +1,11 @@
 /**
- * `/verify` slimming a pull request from a branch in this repository: the first two of
+ * `/verify` slimming a pull request, or on a fork replacing it: the first two of
  * .github/workflows/slim.yml's jobs (the third is scripts/verify-commit.ts).
  *
- *   prepare  no secrets (GH_TOKEN read-only). Reads the pull request once, at its head SHA, and
- *            writes a plan to PLAN_DIR (scripts/lib/verify-slim.ts), or says why not.
- *            Outputs slim=true|false and refuse=<message>.
+ *   prepare  no secrets (GH_TOKEN read-only). Reads the pull request once, at its head SHA (on a
+ *            fork, only if that's the commit the commenter approved), and writes a plan to
+ *            PLAN_DIR (scripts/lib/verify-slim.ts), or says why not.
+ *            Outputs slim=true|false, refuse=<message> and mode=branch|replace.
  *   upload   R2 only. Stores the plan's full photos in the public bucket, each checked against its hash.
  *
  * Env: REPO, PR_NUMBER, PLAN_DIR (default "slim"); prepare: GH_TOKEN, ACTOR, COMMENT_BODY; upload: PHOTOS_URL, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
@@ -14,8 +15,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { storeFullPhoto } from './lib/slim-photos.ts';
 import { parseVerifyCommand, publishBlockers } from './lib/verify-command.ts';
-import { apiPath, getPull, gh, mainSha, prFiles, staleFiles } from './lib/verify-github.ts';
-import { STALE_MESSAGE, outsideData, planProblems, type SlimPlan } from './lib/verify-plan.ts';
+import { apiPath, getPull, gh, mainSha, prFiles, reviews, staleFiles } from './lib/verify-github.ts';
+import { APPROVED_OLDER, FORK_NOT_DATA, FORK_PENDING, NOT_APPROVED, STALE_MESSAGE, approvedCommit, outsideData, planProblems, type SlimPlan } from './lib/verify-plan.ts';
 import { planSlim } from './lib/verify-slim.ts';
 
 const env = (k: string) => {
@@ -35,30 +36,47 @@ function output(values: Record<string, string>) {
   }
 }
 const none = (): never => {
-  output({ slim: 'false', refuse: '' });
+  output({ slim: 'false', refuse: '', mode: '' });
   process.exit(0);
 };
 const refuse = (message: string): never => {
-  output({ slim: 'false', refuse: message });
+  output({ slim: 'false', refuse: message, mode: '' });
   process.exit(0);
 };
 
 async function prepare() {
   const token = env('GH_TOKEN');
+  const actor = env('ACTOR');
   const parsed = parseVerifyCommand(process.env.COMMENT_BODY ?? '');
-  // Not a command, a bad one, or `pending`: verify-pr.ts answers, as before. Slimming is for accepting.
-  if (!parsed || 'error' in parsed || parsed.level === 'pending') none();
+  // Not a command, or a bad one: verify-pr.ts answers, as before.
+  if (!parsed || 'error' in parsed) none();
   const cmd = parsed as Exclude<typeof parsed, null | { error: string }>;
 
   const pull = await getPull(token, repo, pr);
-  if (pull.state !== 'open' || pull.head.repo?.full_name !== repo) none(); // forks: verify-pr.ts says why
+  if (pull.state !== 'open') none(); // verify-pr.ts says it's closed
+  // A fork's branch (or a deleted fork's) can't be pushed to: it's replaced by a pull request of the App's.
+  const fork = pull.head.repo?.full_name !== repo;
+  if (cmd.level === 'pending') {
+    if (fork) refuse(FORK_PENDING);
+    none(); // slimming is for accepting; verify-pr.ts sets `pending`
+  }
   const sha = pull.head.sha;
+  if (fork) {
+    // Only the commit the commenter approved, which must still be the head (docs/submission-store.md,
+    // "Security review of this plan", 1).
+    const approved = approvedCommit(await reviews(token, repo, pr), actor);
+    if (!approved) refuse(NOT_APPROVED);
+    if (approved !== sha) refuse(APPROVED_OLDER(approved!, sha));
+  }
   const files = await prFiles(token, repo, pr);
   if ((await getPull(token, repo, pr)).head.sha !== sha) refuse('The branch changed while it was being read. Comment `/verify` again.');
-  if (outsideData(files).length) none(); // not a data pull request: nothing to slim
+  if (outsideData(files).length) {
+    if (fork) refuse(FORK_NOT_DATA);
+    none(); // not a data pull request: nothing to slim
+  }
 
   const read = (p: string) => gh<Uint8Array>(token, 'GET', `/repos/${repo}/contents/${apiPath(p)}?ref=${sha}`, undefined, 'application/vnd.github.raw');
-  const planned = (await planSlim(files, read, cmd)) ?? none();
+  const planned = (await planSlim(files, read, cmd, { always: fork })) ?? none();
 
   {
     const problems = [...planned.contents]
@@ -89,16 +107,18 @@ async function prepare() {
     pr,
     sha,
     headRef: pull.head.ref,
+    mode: fork ? 'replace' : 'branch',
+    headRepo: pull.head.repo?.full_name ?? '',
     additions,
     deletions: planned.deletions,
     photos,
     level: cmd.level,
     ...(cmd.note && { note: cmd.note }),
-    by: env('ACTOR'),
+    by: actor,
   };
   fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify(plan, null, 1));
-  console.log(`Plan: ${photos.length} photo(s) to slim, ${additions.length} file(s), ${plan.deletions.length} deletion(s), at ${sha}.`);
-  output({ slim: 'true', refuse: '' });
+  console.log(`Plan (${plan.mode}): ${photos.length} photo(s) to slim, ${additions.length} file(s), ${plan.deletions.length} deletion(s), at ${sha}.`);
+  output({ slim: 'true', refuse: '', mode: plan.mode });
 }
 
 async function upload() {

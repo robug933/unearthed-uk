@@ -217,12 +217,17 @@ The full guide, for the reviewer teams too, is [docs/reviewing.md](docs/reviewin
 
   Quickest: comment on the pull request. `/verify` sets `reviewed`; `/verify corroborated <note>` or
   `/verify official <source>` sets the level and the note. It commits to the pull request's branch,
-  CI re-checks it, and you merge. It works for anyone with write access, on branches in this
-  repository (website submissions); for forks, edit the file. Reviewers can't push to website
-  submission branches themselves: suggest any other edit in your review (or ask a maintainer).
+  CI re-checks it, and you merge. It works for anyone with write access. Reviewers can't push to
+  website submission branches themselves: suggest any other edit in your review (or ask a maintainer).
   On a branch in this repository with full-size photos, `/verify` also slims it before merge: the
   full photos go to R2, and the branch is replaced by one commit on top of `main` with previews,
   which needs approving again. After any later push, comment `/verify` again.
+  On a **fork**, approve the latest commit first, then comment `/verify`. It opens a replacement
+  pull request from the commit you approved (branch `verified/<N>`, full photos slimmed, the level
+  set, the contributor credited) and closes the fork's with a link. Approve the replacement too,
+  checking its diff is the original's with previews in place of photos. If `main` has changed a
+  file the pull request touches, it asks the contributor to update their branch first.
+  `/verify pending` does nothing on a fork.
 
 ### Merging duplicate products
 
@@ -259,6 +264,7 @@ Maintainers' own pull requests need no approval; others need their code owners' 
 
   Your commit email must be one on your GitHub account (your `…@users.noreply.github.com` address works). In the dev container, the key comes from your computer's SSH agent.
 - **Website submissions, listing checks, photo moves and `/verify`** are committed by the submission App through GitHub's API, and GitHub signs them. A submitter is credited with a `Co-authored-by` line.
+- **From a fork, your commits needn't be signed:** they never reach `main`. When a reviewer accepts your pull request, `/verify` replaces it with one the App commits (signed by GitHub), crediting you as a co-author, and closes yours with a link to it.
 - **Forgot to sign?** `git rebase -S main` re-signs your branch's commits; then force-push the branch.
 
 Pull requests are merged through a **merge queue**, always as merge commits (no squash or rebase,

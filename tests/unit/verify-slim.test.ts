@@ -2,7 +2,20 @@ import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { PREVIEW, sha256Hex } from '../../scripts/lib/photo-store.ts';
 import { planSlim } from '../../scripts/lib/verify-slim.ts';
-import { checkPlan, staleWith, isUnderData, outsideData, planProblems, verifiedMarker, type PrFile, type SlimPlan } from '../../scripts/lib/verify-plan.ts';
+import {
+  approvedCommit,
+  checkPlan,
+  staleWith,
+  isUnderData,
+  outsideData,
+  planProblems,
+  replacementBody,
+  replacementBranch,
+  verifiedMarker,
+  type PrFile,
+  type Review,
+  type SlimPlan,
+} from '../../scripts/lib/verify-plan.ts';
 
 const DIR = 'data/reports/2026/2026-12-01-abcd';
 const jpeg = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#777' } }).jpeg().toBuffer();
@@ -56,6 +69,15 @@ describe('planSlim', () => {
   it('is null when there is nothing to slim, so /verify only sets the level', async () => {
     const { list, read } = await pr();
     expect(await planSlim(list.filter((f) => !f.filename.endsWith('01-plug.jpg')), read, { level: 'reviewed' })).toBeNull();
+  });
+
+  it('still plans a fork’s replacement with nothing to slim, with the level set', async () => {
+    const { list, read } = await pr();
+    const plan = (await planSlim(list.filter((f) => !f.filename.endsWith('01-plug.jpg')), read, { level: 'corroborated', note: 'Two buyers.' }, { always: true }))!;
+    expect(plan.photos.size).toBe(0);
+    const text = new TextDecoder().decode(plan.contents.get(`${DIR}/report.md`)!);
+    expect(text).toContain('verification: corroborated');
+    expect(text).toContain('verification_note: "Two buyers."');
   });
 
   it('keeps the level as it is when none is given, and carries removals and renames', async () => {
@@ -133,8 +155,9 @@ describe('the commit job’s checks', () => {
   });
 
   it('check the plan’s own shape: this pull request, a commit SHA, file names inside the plan', () => {
-    const plan: SlimPlan = { pr: 5, sha: 'b'.repeat(40), headRef: 'feature/x', level: 'reviewed', by: 'r', ...good };
+    const plan: SlimPlan = { pr: 5, sha: 'b'.repeat(40), headRef: 'feature/x', mode: 'branch', headRepo: 'o/r', level: 'reviewed', by: 'r', ...good };
     expect(planProblems(plan, 5)).toEqual([]);
+    expect(planProblems({ ...plan, mode: 'other' as never }, 5)).toEqual(['the plan has no mode']);
     expect(planProblems(plan, 6)).toEqual(['the plan is for another pull request']);
     expect(planProblems({ ...plan, additions: [{ path: 'data/a', file: '../../etc/passwd' }] }, 5)).toEqual(['bad file name in the plan: ../../etc/passwd']);
     expect(planProblems({ ...plan, photos: [{ sha256: 'a'.repeat(64), path: 'data/a', file: '../x.jpg' }] }, 5)).toEqual(['bad photo in the plan: ../x.jpg']);
@@ -142,5 +165,32 @@ describe('the commit job’s checks', () => {
 
   it('mark the reply with the commit verified', () => {
     expect(verifiedMarker(12, 'c'.repeat(40), 'octo')).toBe(`<!-- unearthed:verified pr=12 sha=${'c'.repeat(40)} by=octo -->`);
+  });
+});
+
+describe('a fork’s replacement', () => {
+  const A = 'a'.repeat(40);
+  const B = 'b'.repeat(40);
+  const review = (login: string, state: string, commit = A): Review => ({ user: { login }, state, commit_id: commit });
+
+  it('is made only from the commit the commenter’s latest review approved', () => {
+    expect(approvedCommit([review('Rev', 'APPROVED')], 'rev')).toBe(A);
+    // Someone else's approval doesn't count, nor does a comment.
+    expect(approvedCommit([review('other', 'APPROVED'), review('rev', 'COMMENTED')], 'rev')).toBeNull();
+    // A later approval of a newer commit wins; comments after it don't matter.
+    expect(approvedCommit([review('rev', 'APPROVED'), review('rev', 'APPROVED', B), review('rev', 'COMMENTED', B)], 'rev')).toBe(B);
+    // Changes requested, or the approval dismissed, after it: no approval.
+    expect(approvedCommit([review('rev', 'APPROVED'), review('rev', 'CHANGES_REQUESTED', B)], 'rev')).toBeNull();
+    expect(approvedCommit([review('rev', 'DISMISSED')], 'rev')).toBeNull();
+    expect(approvedCommit([{ user: null, state: 'APPROVED', commit_id: A }], 'rev')).toBeNull();
+  });
+
+  it('goes on verified/<N>, says what it replaces, and carries the marker', () => {
+    expect(replacementBranch(41)).toBe('verified/41');
+    const body = replacementBody({ pr: 41, contributor: 'buyer', sha: A, by: 'rev', photos: 2, level: 'reviewed' });
+    expect(body).toMatch(/^Replaces #41 by @buyer, with 2 full photo\(s\) replaced by previews/);
+    expect(body).toContain("check the diff is #41's");
+    expect(body.endsWith(verifiedMarker(41, A, 'rev'))).toBe(true);
+    expect(replacementBody({ pr: 41, contributor: 'buyer', sha: A, by: 'rev', photos: 0, level: 'reviewed' })).toMatch(/^Replaces #41 by @buyer, with `verification: reviewed` set/);
   });
 });
