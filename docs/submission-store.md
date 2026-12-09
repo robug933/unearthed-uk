@@ -32,7 +32,7 @@ flowchart LR
     prs["Pull requests<br/>+ merge queue"]
     verify["/verify: the one accept step<br/>slims hand-made PRs<br/>PRs 5–7"]
     rules["Review rules<br/>a replacement needs<br/>one approval, as any PR"]
-    validate["Validate data<br/>every photo: sha256,<br/>preview-sized · PR 8"]
+    validate["Validate data<br/>every photo: sha256,<br/>preview-sized; no report<br/>pending · PR 8"]
     repo[("main<br/>previews only, 512px · PR 2")]
     photos["photos.yml<br/>makes the site's sizes<br/>starts a deploy · PR 3"]
     build["Site build<br/>downloads no photos · PR 4"]
@@ -153,7 +153,7 @@ Done when a build downloads no photos.
 | 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ | #78 (scripts/lib/slim-photos.ts) |
 | 6 | **`/verify` slims branches in this repository.** Three jobs (prepare with no secrets; upload with R2 only; commit with the App only, and no npm packages); one GitHub-signed commit on top of `main`, built on a `verified/slim-<N>` branch; force update of the branch; the `verified` label. After a later push, `/verify` is commented again: no `pull_request_target` workflow (GitHub blocks it by default on public repositories, and PR 8 makes the merge queue refuse an unslimmed photo anyway). Everything is read by commit SHA, never by branch name. Refuses if `main` changed a file the pull request touches (as PR 7 does for forks). Brings forward PR 7's `verified` branch prefix | .github/workflows/verify.yml, slim.yml, scripts/verify-slim.ts, verify-commit.ts, scripts/lib/verify-*.ts, infra/github.tf | #79 |
 | 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). (`verified` joined the App's branch prefixes in PR 6, so only maintainers and the App can push to those branches.) The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, worker/src/cleanup.ts | |
-| 8 | **Every photo needs a `sha256` and must be preview-sized.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` passes today (13 of 13 have a hash; the largest edge is 640px) | scripts/lib/validate-data.ts, .github/workflows/ci.yml | |
+| 8 | **Every photo needs a `sha256` and must be preview-sized, and no report may be `pending`.** Rules in the data validation, which is already the required "Validate data" check, so no infra change. They apply only in the merge queue and on `main`, and only to `data/`. With the second rule, every report goes through `/verify` before it merges, whatever its photos: a web submission's are already previews, so the first rule alone wouldn't stop it merging unverified (added 2026-12-09). Everything on `main` passes today (13 of 13 photos have a hash; the largest edge is 640px; no report is `pending`) | scripts/lib/validate-data.ts, .github/workflows/ci.yml | |
 
 PRs 6 and 7 must follow "Security review of this plan" at the end of this document; it is why
 they pin a commit and refuse a stale fork. PR 8 goes last: before PRs 6 and 7, hand-made pull
@@ -237,7 +237,9 @@ So each pull request can be done without stopping to ask.
   green, so a contributor waiting for review doesn't see a failure; the merge queue is what
   refuses. A hash alone isn't enough, since anyone can type one next to a full photo, so the rule
   also fails a photo whose longest edge is over 1.25 × the preview edge (the test sync-photos.ts
-  uses for "already small").
+  uses for "already small"). The second rule fails any report whose `verification` is `pending`:
+  `/verify` (or `/verify <level>`) is what sets it, so it's the one accept step for every report,
+  not only for those with photos to slim.
 - **PR 11, names:** binding `SUBMISSION_STORE`, class `SubmissionStore`, instance `main`,
   migration tag `v1` with `new_sqlite_classes` (key-value API only), location hint `weur`.
   Tests use an in-memory fake of its storage, like the `memoryKv` helper in tests/unit/helpers.ts:
@@ -617,8 +619,9 @@ Also:
   and one with only the App's key, which installs nothing from npm, makes the commit. None runs
   code from the pull request. "Job 2" below means those last two.
 - **PR 8 makes it the only way in.** The required "Validate data" check fails if any photo has
-  no `sha256`, so a pull request merged without `/verify` (the bot down, a mistake) can't bring
-  a full photo in; it waits until `/verify` works again. The post-merge photo move then has
+  no `sha256`, or any report is still `pending`, so a pull request merged without `/verify` (the
+  bot down, a mistake) can't bring a full photo or an unreviewed report in; it waits until
+  `/verify` works again. The post-merge photo move then has
   nothing to move; that part of photos.yml can go once this has run for a while (the workflow
   stays, for the site's sizes).
 - **Photos already in history stay.** Removing them would mean rewriting `main`.
