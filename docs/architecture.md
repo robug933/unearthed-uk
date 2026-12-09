@@ -118,7 +118,7 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   subgraph Web["Web submission"]
-    w1["Browser makes<br/>640px preview"] --> w2["Full photo to R2 public<br/>at submit"]
+    w1["Browser makes<br/>512px preview"] --> w2["Full photo to R2 public<br/>at submit"]
     w2 --> w3["PR has preview + sha256"]
   end
   subgraph Hand["Hand-made pull request"]

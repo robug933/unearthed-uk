@@ -16,7 +16,7 @@ export const LIMITS = {
   photos: 12,
   /** Matches the validator's PHOTO_LIMITS.maxBytes. The browser shrinks photos well below this. */
   photoBytes: 1_000_000,
-  /** The small copy kept in git (640px). */
+  /** The small copy kept in git (512px; older ones 640px). */
   previewBytes: 250_000,
 };
 

@@ -1,6 +1,6 @@
 /**
  * Evidence photos are stored in two places:
- *   - git: a small preview (≤ 640px) at reports/<year>/<id>/photos/<file>, so pull requests and the
+ *   - git: a small preview (≤ 512px; older ones 640px) at reports/<year>/<id>/photos/<file>, so pull requests and the
  *     repository show the picture and the site always builds;
  *   - Cloudflare R2: the full-size photo, named by the SHA-256 of its bytes, in the public photo
  *     bucket and served at <PHOTOS_URL>/<sha256>.jpg (its own domain once set up, else the API
@@ -16,7 +16,12 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { isMap, isSeq, parseDocument } from 'yaml';
 
-export const PREVIEW = { maxEdge: 640, quality: 72 };
+/**
+ * Since 2026-12-09; earlier previews are 640px at quality 72 and aren't made again (that would add a
+ * second copy of each to git's history). Anything up to 1.25 × maxEdge counts as a preview, so
+ * those 640px ones still do. src/scripts/submit-online.ts has a copy for the web form.
+ */
+export const PREVIEW = { maxEdge: 512, quality: 68 };
 export const SHA256_RE = /^[a-f0-9]{64}$/;
 
 export const photoCacheDir = () => path.resolve(process.env.PHOTO_CACHE || '.photos');
