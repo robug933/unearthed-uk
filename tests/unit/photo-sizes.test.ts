@@ -45,13 +45,22 @@ describe('the site build’s view of the sizes', () => {
     expect(seen).toEqual(['https://photos.example/sizes.json']);
   });
 
-  it('falls back to none (previews) if the list is missing or the network is down', async () => {
+  it('falls back to none (previews) if the list is missing or the network is down, and says why', async () => {
+    const why: string[] = [];
+    const told = (w: string) => why.push(w);
     vi.stubGlobal('fetch', async () => new Response('Not found', { status: 404 }));
-    expect((await loadSizes('https://photos.example')).size).toBe(0);
+    expect((await loadSizes('https://photos.example', undefined, told)).size).toBe(0);
+    vi.stubGlobal('fetch', async () => new Response('<html>Just a moment</html>', { status: 403, headers: { 'cf-mitigated': 'challenge' } }));
+    expect((await loadSizes('https://photos.example', undefined, told)).size).toBe(0);
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('fetch failed');
     });
-    expect((await loadSizes('https://photos.example')).size).toBe(0);
+    expect((await loadSizes('https://photos.example', undefined, told)).size).toBe(0);
+    expect(why).toEqual([
+      'https://photos.example/sizes.json returned HTTP 404',
+      'https://photos.example/sizes.json returned HTTP 403 (cf-mitigated: challenge)',
+      "couldn't fetch https://photos.example/sizes.json: fetch failed",
+    ]);
   });
 
   it('links to a size in R2, shaped like the preview', () => {
