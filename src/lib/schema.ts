@@ -117,8 +117,8 @@ export const marketplaceSchema = z.strictObject({
     })
     .optional(),
   /**
-   * The test shop on our own site (src/lib/test-shop.ts): hidden from the site, and no listing or
-   * seller on it can be merged.
+   * The test shop on our own site (src/lib/test-shop.ts): hidden from the site. What's merged from
+   * it is kept apart from everything the site lists (src/lib/test-shop-data.ts).
    */
   test: z.boolean().default(false),
   notes: text.optional(),
