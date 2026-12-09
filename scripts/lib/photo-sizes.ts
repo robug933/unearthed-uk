@@ -55,3 +55,27 @@ export function serialiseSizes(hashes: Iterable<string>): string {
 export async function makeSize(full: Uint8Array, width: number): Promise<Buffer> {
   return sharp(full).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: SIZE_QUALITY }).toBuffer();
 }
+
+/**
+ * The hashes whose sizes are made, read from `<photosUrl>/sizes.json` (for the site build). Empty if
+ * it can't be read (no network, tests, PHOTOS_URL not the bucket's domain): the build then uses the
+ * previews in git, as it would without the sizes.
+ */
+export async function loadSizes(photosUrl: string, timeoutMs = 10_000): Promise<Set<string>> {
+  try {
+    // Our own user agent: Cloudflare can turn away a default one.
+    const res = await fetch(`${photosUrl}/${SIZES_FILE}`, { headers: { 'User-Agent': 'unearthed-build' }, signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok ? parseSizes(await res.text()) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Where the site finds one size of a photo, and its size for layout. The build doesn't download the
+ * full photo, so the shape comes from the preview in git (made from it, so the same shape) and the
+ * width is the size's: exact unless the full photo is narrower than that.
+ */
+export function sizedPhoto(photosUrl: string, sha256: string, width: number, preview: { width: number; height: number }) {
+  return { src: `${photosUrl}/${sizeKey(sha256, width)}`, width, height: Math.round((width * preview.height) / preview.width) };
+}

@@ -1,5 +1,4 @@
 // @ts-check
-import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
@@ -14,14 +13,11 @@ import pruneUnreferencedImages from './integrations/prune-unreferenced-images.mj
  *   SITE_URL     the public origin (default "https://unearthed.org.uk"; used for canonical links, RSS, sitemap)
  *   DATA_DIR     data directory (default "data"; tests build from tests/fixtures/valid)
  *   SHOW_DRAFTS  "1" to publish drafts and unreviewed reports (always on in `astro dev`)
- *   PHOTO_CACHE  where full-size photos are downloaded (default ".photos")
+ *   PHOTOS_URL   where the photos' sizes are served (src/lib/images.ts; the build reads sizes.json there)
  */
 const base = process.env.BASE_PATH || '/';
 const site = process.env.SITE_URL || 'https://unearthed.org.uk';
 const dataDir = path.resolve(process.env.DATA_DIR || 'data');
-// Full-size photos downloaded from R2 by `npm run photos:fetch` (see scripts/lib/photo-store.ts).
-const photoCache = path.resolve(process.env.PHOTO_CACHE || '.photos');
-fs.mkdirSync(photoCache, { recursive: true });
 
 export default defineConfig({
   site,
@@ -37,7 +33,7 @@ export default defineConfig({
   markdown: { processor: satteri({ mdastPlugins: [safeMarkdownPlugin] }) },
   vite: {
     plugins: [tailwindcss()],
-    resolve: { alias: { '@data': dataDir, '@photocache': photoCache } },
-    server: { fs: { allow: ['.', dataDir, photoCache] } },
+    resolve: { alias: { '@data': dataDir } },
+    server: { fs: { allow: ['.', dataDir] } },
   },
 });
