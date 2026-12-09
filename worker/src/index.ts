@@ -13,6 +13,7 @@
  *   GET  /api/submissions/<id>     → one submission's progress
  *   GET  /photos/<sha256>.jpg      → a full-size evidence photo (older links; new ones point at PHOTOS_URL, see photos.ts)
  *   GET  /api/version              → { commit }: what's deployed (the deploy workflow compares against it)
+ *   GET  /api/health               → when each cron job last ran; 503 if one is late (health.ts, the Health workflow)
  *   POST /api/events/listing-check → a beacon from "Is it already on Unearthed?": outcome and website, never the link (events.ts)
  *   POST /api/github/webhook       → the review App's webhooks (signed by GitHub): post the "Review rules" check (review-rules.ts)
  *
@@ -48,6 +49,7 @@ import { lookupContext } from './lookups.ts';
 import { stripJpegMetadata } from './jpeg.ts';
 import { LIMITS, SubmissionError, checkSubmission, lookupListing, submissionSchema, type RepoReader } from './submission.ts';
 import { sign, verify, verifySession, type Session } from './tokens.ts';
+import { healthRequest, raiseProblems, recordRuns } from './health.ts';
 import { activeRecords, getRecord, inProgressFor, measureInProgress, refreshSome, toPublic, userRecords, type SubmissionRecord } from './tracking.ts';
 import { emailEnabled, isEmail, normaliseEmail } from './email.ts';
 import { handleContactEmail, type IncomingEmail } from './contact.ts';
@@ -415,6 +417,7 @@ const routes: Record<string, Handler> = {
   'GET /api/me/submissions': mySubmissions,
   'GET /api/status': status,
   'GET /api/version': async (_req, env) => json({ commit: env.GIT_COMMIT || null }, 200, NO_STORE),
+  'GET /api/health': healthRequest,
   'GET /api/submissions': submissionsList,
   'POST /api/lookup': lookup,
   'POST /api/submit': submit,
@@ -487,7 +490,7 @@ export default {
     } catch (e) {
       if (e instanceof SubmissionError) res = fail(400, e.code, e.message);
       else {
-        log('api.error', { method: req.method, path: url.pathname, error: errorText(e), ...githubFields(e) }, 'error');
+        log('api.error', { method: req.method, path: url.pathname, error: errorText(e), ...githubFields(e), version: env.GIT_COMMIT?.slice(0, 7) || undefined }, 'error');
         const gh = e instanceof GitHubError ? ` (GitHub ${e.status})` : '';
         res = fail(502, 'server', `Something went wrong on our side${gh}. Nothing was submitted. Try again later, or send it through GitHub’s form.`, fallbackUrl(env));
       }
@@ -530,7 +533,8 @@ export default {
   async scheduled(event: { cron: string }, env: Env): Promise<void> {
     setupLogging(env);
     const started = Date.now();
-    log('cron.start', { cron: event.cron });
+    log('cron.start', { cron: event.cron, version: env.GIT_COMMIT?.slice(0, 7) || undefined });
+    const ran: Parameters<typeof recordRuns>[1] = ['cron'];
     // Hourly: notice merged or closed submission pull requests, so they leave the in-progress lists.
     const active = await refreshSome(env, appToken(env), await activeRecords(env.TRACKING), 50, 0);
     // How many are in progress, measured each hour (a gauge), from what we just read.
@@ -567,8 +571,9 @@ export default {
         .then((products) => sendWatchDigest(env, products))
         .catch((e: unknown) => ({ error: errorText(e) }));
       if ('error' in digest) log('watch.digest-failed', { error: digest.error }, 'warn');
-      else log('watch.digest', { changed: digest.changed, emails: digest.emails });
+      else (log('watch.digest', { changed: digest.changed, emails: digest.emails }), ran.push('watchDigest'));
     }
+    if (!env.WATCHES || !emailEnabled(env)) ran.push('watchDigest'); // nothing to send, so never late
     if (event.cron === LISTING_CHECKS_CRON) {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });
@@ -583,6 +588,15 @@ export default {
           pr: run.pr?.number,
           leftOut: run.skipped.length ? run.skipped : undefined,
         });
+      ran.push('listingChecks');
+    }
+    // When each job last ran (GET /api/health), and an issue for anything a maintainer should deal with.
+    try {
+      const health = await recordRuns(env.TRACKING, ran);
+      const raised = await raiseProblems(env, appToken(env), { health, active });
+      if (raised.length) log('health.problems', { problems: raised }, 'warn');
+    } catch (e) {
+      log('health.failed', { error: errorText(e) }, 'error');
     }
     log('cron.done', { cron: event.cron, ms: Date.now() - started });
   },

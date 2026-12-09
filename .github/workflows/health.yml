@@ -1,0 +1,42 @@
+# Health: every hour, from outside Cloudflare, checks that the site answers and that the API
+# Worker's cron jobs have run recently (GET /api/health, worker/src/health.ts). If not, this
+# workflow fails, and GitHub emails about it. The Worker can't report its own cron stopping; this
+# can.
+#
+# GitHub sends failed scheduled runs to whoever last changed the schedule below. It also turns
+# scheduled workflows off after 60 days without activity in the repository; Actions → Health →
+# Enable workflow turns it back on.
+name: Health
+
+on:
+  schedule:
+    # Half an hour after the Worker's hourly cron (17 * * * *).
+    - cron: '47 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  SITE_URL: ${{ vars.SITE_URL || 'https://unearthed.org.uk' }}
+  API_URL: ${{ vars.API_URL || 'https://api.unearthed.org.uk' }}
+
+jobs:
+  check:
+    name: Site and API
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The site answers
+        # With its own user agent: Cloudflare turns away curl's default one from CI runners.
+        run: |
+          curl -sSf --max-time 30 --retry 2 --retry-all-errors -A unearthed-health -o /dev/null "$SITE_URL/" \
+            || { echo "::error::$SITE_URL didn't answer"; exit 1; }
+      - name: The API answers, and its cron jobs ran recently
+        run: |
+          body=$(curl -sS --max-time 30 --retry 2 -A unearthed-health "$API_URL/api/health") \
+            || { echo "::error::$API_URL/api/health didn't answer"; exit 1; }
+          echo "$body" | jq . || { echo "::error::$API_URL/api/health didn't answer with JSON"; exit 1; }
+          if [ "$(echo "$body" | jq -r .ok)" != true ]; then
+            echo "::error::Late: $(echo "$body" | jq -r '.late | join(", ")'). See the Worker's logs (cron.* events) and docs/runbook.md."
+            exit 1
+          fi

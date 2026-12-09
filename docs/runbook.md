@@ -42,6 +42,8 @@ The merge queue waits for every required check: Validate data, Test and build, P
 
   The issue form always works, so nothing is lost.
 - **A "Web submission … failed" issue opened** (label `submission-failed`): the queue gave up on it after its retries. The issue says why.
+- **Health:** the **Health** workflow checks the site and `https://api.unearthed.org.uk/api/health` every hour. A failed run (GitHub emails whoever last changed its schedule) means the site or API didn't answer, or a cron job is late: `late` names it (`cron`: the hourly job, so the Worker's crons have stopped; `listingChecks` or `watchDigest`: a daily job). Look at the Worker's logs for `cron.*` and errors, and redeploy if crons stopped. GitHub turns scheduled workflows off after 60 days without repository activity: Actions → Health → Enable workflow.
+- **Health issues** (label `health`), opened by the hourly job: submissions waiting for review for over `REVIEW_ALERT_DAYS` (7) days, or a daily job that hasn't run for over a day. One issue per problem while it's open; close it once dealt with, and it opens again if the problem is still there.
 - **Worker logs:** Cloudflare dashboard → Workers & Pages → unearthed → Observability (kept up to a week), or live with `npx wrangler tail --config worker/wrangler.jsonc`. Each line has an `event` to filter on, for example:
   - `submission.*` (`id` is the submission's reference), plus `queue.retry`;
   - `review.*` (`delivery` matches the review App's Recent deliveries on GitHub);

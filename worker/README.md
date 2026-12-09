@@ -106,6 +106,12 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   only in the logs, kept a week. `npm run stats:worker -- --days 28 --by week` shows web
   submissions per week (accepted, PRs opened, merged, closed, failed, median queue wait and
   review time) and every event by outcome.
+- **Health** ([src/health.ts](src/health.ts)): each cron run records when it ran; `GET /api/health`
+  answers 503 if the hourly job or a daily one (listing check, watch digest) is late, and the
+  Health workflow (.github/workflows/health.yml) asks it hourly from outside. The hourly job also
+  opens an issue (label `health`) for submissions waiting for review over `REVIEW_ALERT_DAYS` days
+  and for a daily job that hasn't run. `cron.start` and `api.error` lines carry `version`, the
+  deployed commit, so an error can be matched to a deploy.
 - **Submissions in progress, measured hourly:** the hourly cron counts the submissions in each
   state (queued, waiting, open in review, failed) and how long the oldest has been there, as a
   gauge in the same dataset (`blob2 = 'gauge'`). It's read from the records each time, so a missed

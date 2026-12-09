@@ -137,7 +137,7 @@ const MESSAGES: Record<string, (l: Line) => string> = {
   'auth.signed-in': (l) => `GitHub account ${l.userId}: signed in`,
   'auth.sign-in-failed': (l) => `Sign-in failed (${l.reason})`,
   'api.refused': (l) => `${l.method} ${l.path}: ${l.status}${l.code ? ` ${l.code}` : ''}`,
-  'api.error': (l) => `${l.method} ${l.path}: unexpected error${l.github ? ` (GitHub ${l.github})` : ''}${err(l)}`,
+  'api.error': (l) => `${l.method} ${l.path}: unexpected error${l.github ? ` (GitHub ${l.github})` : ''}${l.version ? ` (version ${l.version})` : ''}${err(l)}`,
 
   'github.token': (l) => `${l.app} App: installation token (${list(l.permissions)})`,
   'github.rate-limit-low': (l) => `GitHub ${l.resource ?? 'API'} rate limit low: ${l.remaining} of ${l.limit} left`,
@@ -157,7 +157,10 @@ const MESSAGES: Record<string, (l: Line) => string> = {
 
   'submissions.in-progress': (l) =>
     `Submissions in progress: ${l.open} in review${l.openOldestMs ? ` (oldest ${duration(l.openOldestMs)})` : ''}, ${l.queued} queued, ${l.waiting} waiting, ${l.failed} failed`,
-  'cron.start': (l) => `Cron ${l.cron}: started`,
+  'health.problems': (l) => `Health: issue open for ${list(l.problems)}`,
+  'health.issue-failed': (l) => `Health: couldn't open the issue "${l.issue}"${err(l)}`,
+  'health.failed': (l) => `Health check failed${err(l)}`,
+  'cron.start': (l) => `Cron ${l.cron}: started${l.version ? ` (version ${l.version})` : ''}`,
   'cron.done': (l) => `Cron ${l.cron}: done in ${l.ms} ms`,
   'photos.cleanup': (l) =>
     `Photo cleanup: submissions ${l.submissions?.length ? list(l.submissions) : 'none'} done; ${l.removed} deleted, ${l.kept} kept, ${l.hidden} hidden` +
