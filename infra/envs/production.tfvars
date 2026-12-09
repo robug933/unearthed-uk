@@ -25,6 +25,11 @@ submission_app = {
   slug      = "unearthed-report"
 }
 
+# "Sign in with GitHub": an OAuth App (organisation settings → Developer settings → OAuth Apps).
+signin_app = {
+  client_id = "Ov23lic4Fb1ZuHXpnJ3k"
+}
+
 # Who looks after the repository. .github/CODEOWNERS asks the maintainers to review everything,
 # the submission reviewers to review evidence (listings, products, reports, sellers), and the
 # response reviewers to review sellers' responses and corrections.

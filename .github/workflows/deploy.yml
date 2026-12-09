@@ -219,9 +219,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           APP_ID: ${{ vars.SUBMIT_APP_ID }}
-          APP_CLIENT_ID: ${{ vars.SUBMIT_APP_CLIENT_ID }}
           APP_SLUG: ${{ vars.SUBMIT_APP_SLUG }}
-          GITHUB_CLIENT_SECRET: ${{ secrets.SUBMIT_APP_CLIENT_SECRET }}
+          # "Sign in with GitHub" is its own OAuth App, so the submission App can stay private
+          # (docs/apps/signin-app.md).
+          SIGNIN_CLIENT_ID: ${{ vars.SIGNIN_CLIENT_ID }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.SIGNIN_CLIENT_SECRET }}
           GITHUB_APP_PRIVATE_KEY: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
           SESSION_SECRET: ${{ secrets.SUBMIT_SESSION_SECRET }}
           # Optional: eBay Browse API keys. Without them eBay listings are read from the page.
@@ -236,7 +238,7 @@ jobs:
           # Repository variable EMAIL_ENABLED=0 turns every email off (worker/src/email.ts).
           EMAIL_ENABLED: ${{ vars.EMAIL_ENABLED == '0' && '0' || '1' }}
         run: |
-          for v in CLOUDFLARE_API_TOKEN APP_ID APP_CLIENT_ID GITHUB_CLIENT_SECRET GITHUB_APP_PRIVATE_KEY SESSION_SECRET; do
+          for v in CLOUDFLARE_API_TOKEN APP_ID SIGNIN_CLIENT_ID GITHUB_CLIENT_SECRET GITHUB_APP_PRIVATE_KEY SESSION_SECRET; do
             if [ -z "${!v}" ]; then echo "::error::$v is not set. See worker/README.md."; exit 1; fi
           done
           secrets="$RUNNER_TEMP/worker-secrets.json"
@@ -251,7 +253,7 @@ jobs:
             --var "GITHUB_REPO:$GITHUB_REPOSITORY" \
             --var "GITHUB_BASE_BRANCH:$BASE_BRANCH" \
             --var "GITHUB_APP_ID:$APP_ID" \
-            --var "GITHUB_CLIENT_ID:$APP_CLIENT_ID" \
+            --var "GITHUB_CLIENT_ID:$SIGNIN_CLIENT_ID" \
             --var "SUBMIT_APP_SLUG:$APP_SLUG" \
             --var "AI_ENABLED:$AI_ENABLED" \
             --var "EMAIL_ENABLED:$EMAIL_ENABLED"

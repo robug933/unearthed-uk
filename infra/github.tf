@@ -356,6 +356,7 @@ locals {
     SUBMIT_APP_ID         = tostring(var.submission_app.id)
     SUBMIT_APP_CLIENT_ID  = var.submission_app.client_id
     SUBMIT_APP_SLUG       = var.submission_app.slug
+    SIGNIN_CLIENT_ID      = var.signin_app.client_id
     PHOTOS_URL            = "https://${local.photos_host}"
   }
 }
