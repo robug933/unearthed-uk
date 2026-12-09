@@ -16,7 +16,7 @@
 import { errorText, log } from './log.ts';
 import { sha256Hex } from './base64.ts';
 import { photosOrigin, type Env, type SubmissionMessage } from './env.ts';
-import { GitHubError, openIssueOnce, openPullRequest } from './github.ts';
+import { GitHubError, openIssueOnce, openPullRequest, githubFields } from './github.ts';
 import { MAX_DELAY_SECONDS, book, pause, readPace, savePace, succeeded, writesFor, writesPerHour } from './pacing.ts';
 import { planSubmission, pullRequestBody, SubmissionError, type RepoReader, type Submission } from './submission.ts';
 import { mdText } from './markdown.ts';
@@ -226,7 +226,7 @@ export async function processSubmission(env: Env, ctx: { id: string; failures: n
       return { done: false, rateLimited: e.retryAfter! };
     }
     const attempt = ctx.failures + 1;
-    log('submission.attempt-failed', { app: 'submission', id: ctx.id, attempt, of: MAX_ATTEMPTS, error: errorText(e), github: e instanceof GitHubError ? e.status : undefined }, 'error');
+    log('submission.attempt-failed', { app: 'submission', id: ctx.id, attempt, of: MAX_ATTEMPTS, error: errorText(e), ...githubFields(e) }, 'error');
     if (attempt >= MAX_ATTEMPTS) {
       log('submission.failed', { id: ctx.id, reason: 'attempts used up' }, 'error');
       await failed(env, ctx, job, 'We couldn’t open the pull request on GitHub. A maintainer will look at it.', String((e as Error).message ?? e));
@@ -263,6 +263,6 @@ async function failed(env: Env, ctx: { id: string; token: () => Promise<string> 
       ].join('\n'),
     });
   } catch (e) {
-    log('submission.issue-failed', { app: 'submission', id: ctx.id, error: errorText(e) }, 'error');
+    log('submission.issue-failed', { app: 'submission', id: ctx.id, error: errorText(e), ...githubFields(e) }, 'error');
   }
 }

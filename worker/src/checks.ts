@@ -12,7 +12,7 @@ import data from './generated/data.json' with { type: 'json' };
 import type { Env } from './env.ts';
 import { errorText, log } from './log.ts';
 import { lookupContext, recordLookup } from './lookups.ts';
-import { gh, listFiles, openIssueOnce, openPullRequestsFrom, proposeChanges, readFile } from './github.ts';
+import { gh, listFiles, openIssueOnce, openPullRequestsFrom, proposeChanges, readFile, githubFields } from './github.ts';
 
 /** Branches of the daily check's pull requests. */
 export const CHECK_BRANCH_PREFIX = 'checks/';
@@ -129,7 +129,7 @@ async function alertStatusChanges(env: Env, token: string, today: string, kept: 
       '',
       'Worth a look: a removal may follow a report (record it as an action outcome), and a listing back on sale may be a relisting.',
     ].join('\n'),
-  }).catch((e) => log('listing-checks.issue-failed', { app: 'submission', issue: 'status changes', error: errorText(e) }, 'error'));
+  }).catch((e) => log('listing-checks.issue-failed', { app: 'submission', issue: 'status changes', error: errorText(e), ...githubFields(e) }, 'error'));
 }
 
 /** If every page the check fetched was unreadable, the marketplace is probably blocking the Worker. */
@@ -146,5 +146,5 @@ async function alertIfBlocked(env: Env, token: string, results: ListingCheckResu
       '',
       'Run `npm run check:listings` from your own computer to catch up, and close this issue when the daily check works again.',
     ].join('\n'),
-  }).catch((e) => log('listing-checks.issue-failed', { app: 'submission', issue: 'blocked', error: errorText(e) }, 'error'));
+  }).catch((e) => log('listing-checks.issue-failed', { app: 'submission', issue: 'blocked', error: errorText(e), ...githubFields(e) }, 'error'));
 }

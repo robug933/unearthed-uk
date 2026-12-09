@@ -11,6 +11,8 @@ export class GitHubError extends Error {
     message: string,
     /** Set when GitHub is limiting us: seconds until we may try again, or 0 if it didn't say. */
     readonly retryAfter?: number,
+    /** GitHub's X-GitHub-Request-Id for the call, which GitHub support can trace. */
+    readonly requestId?: string,
   ) {
     super(message);
   }
@@ -18,6 +20,10 @@ export class GitHubError extends Error {
     return this.retryAfter !== undefined;
   }
 }
+
+/** For log lines about a failed call: GitHub's status and request ID, if it was GitHub that failed. */
+export const githubFields = (e: unknown): { github?: number; ghRequest?: string } =>
+  e instanceof GitHubError ? { github: e.status, ghRequest: e.requestId } : {};
 
 /**
  * Is this response GitHub limiting us, and for how long (seconds; 0 if it didn't say)? Primary
@@ -77,8 +83,9 @@ export async function gh<T>(token: string, method: string, path: string, body?: 
   if (!res.ok) {
     const text = await res.text();
     const retryAfter = rateLimitWait(res.status, res.headers, text);
-    if (retryAfter !== undefined) log('github.rate-limited', { method, path: path.split('?')[0], status: res.status, retryAfter }, 'warn');
-    throw new GitHubError(res.status, `GitHub ${method} ${path}: ${res.status} ${text}`, retryAfter);
+    const requestId = res.headers.get('x-github-request-id') ?? undefined;
+    if (retryAfter !== undefined) log('github.rate-limited', { method, path: path.split('?')[0], status: res.status, retryAfter, ghRequest: requestId }, 'warn');
+    throw new GitHubError(res.status, `GitHub ${method} ${path}: ${res.status} ${text}`, retryAfter, requestId);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -323,7 +330,7 @@ export async function proposeChanges(
   });
   if (p.labels?.length) await gh(token, 'POST', `${r}/issues/${made.number}/labels`, { labels: p.labels }).catch(() => undefined);
   log('github.pr-opened', { pr: made.number, branch: p.branch, files: files.length, skipped: skipped.length ? skipped : undefined });
-  await enableAutoMerge(token, made.node_id).catch((e) => log('github.auto-merge-failed', { pr: made.number, error: errorText(e) }, 'warn'));
+  await enableAutoMerge(token, made.node_id).catch((e) => log('github.auto-merge-failed', { pr: made.number, error: errorText(e), ...githubFields(e) }, 'warn'));
   return { pr: { url: made.html_url, number: made.number, sha }, skipped };
 }
 

@@ -17,7 +17,7 @@
  * from GitHub's comparison of the exact commits, so the answer is about the commit it's posted on.
  */
 import type { Env } from './env.ts';
-import { gh, installationToken } from './github.ts';
+import { gh, installationToken, githubFields } from './github.ts';
 import { errorText, log } from './log.ts';
 
 export const CHECK_NAME = 'Review rules';
@@ -427,7 +427,7 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
     }
     return ignored('event not checked');
   } catch (e) {
-    log('review.webhook-failed', { ...base, action, pr: p.pull_request?.number, error: errorText(e) }, 'error');
+    log('review.webhook-failed', { ...base, action, pr: p.pull_request?.number, error: errorText(e), ...githubFields(e) }, 'error');
     return Response.json({ error: 'unavailable' }, { status: 503 });
   }
 }

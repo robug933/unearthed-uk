@@ -36,7 +36,7 @@ import { parseListingUrl } from '../../src/lib/marketplaces.ts';
 import data from './generated/data.json' with { type: 'json' };
 import { apiOrigin, siteOrigin, type Env, type SubmissionMessage } from './env.ts';
 import { MESSAGES, accountOldEnough, accountTooNewMessage, capacity, fallbackUrl, recordSubmission, underAccountLimit } from './capacity.ts';
-import { GitHubError, installationToken, pullRequestsBy, readFile } from './github.ts';
+import { GitHubError, installationToken, pullRequestsBy, readFile, githubFields } from './github.ts';
 import { runListingChecks } from './checks.ts';
 import { removeUnpublishedPhotos } from './cleanup.ts';
 import { acceptSubmission, handleMessage } from './jobs.ts';
@@ -487,7 +487,7 @@ export default {
     } catch (e) {
       if (e instanceof SubmissionError) res = fail(400, e.code, e.message);
       else {
-        log('api.error', { method: req.method, path: url.pathname, error: errorText(e), github: e instanceof GitHubError ? e.status : undefined }, 'error');
+        log('api.error', { method: req.method, path: url.pathname, error: errorText(e), ...githubFields(e) }, 'error');
         const gh = e instanceof GitHubError ? ` (GitHub ${e.status})` : '';
         res = fail(502, 'server', `Something went wrong on our side${gh}. Nothing was submitted. Try again later, or send it through GitHub’s form.`, fallbackUrl(env));
       }
@@ -514,7 +514,7 @@ export default {
         msg.ack();
       } catch (e) {
         // KV or the queue itself failed: let Cloudflare deliver it again.
-        log('queue.retry', { id: msg.body.id, error: errorText(e) }, 'error');
+        log('queue.retry', { id: msg.body.id, error: errorText(e), ...githubFields(e) }, 'error');
         msg.retry({ delaySeconds: 60 });
       }
     }

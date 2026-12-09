@@ -13,7 +13,7 @@
  */
 import { errorText, log } from './log.ts';
 import type { Env, KVLike } from './env.ts';
-import { gh } from './github.ts';
+import { gh, githubFields } from './github.ts';
 import { notifySubmitter } from './notify.ts';
 
 export type State =
@@ -206,7 +206,7 @@ export async function refreshPullRequest(
     }
     return next;
   } catch (e) {
-    log('submission.refresh-failed', { app: 'submission', id: rec.id, pr: rec.pr.number, error: errorText(e) }, 'warn');
+    log('submission.refresh-failed', { app: 'submission', id: rec.id, pr: rec.pr.number, error: errorText(e), ...githubFields(e) }, 'warn');
     return rec; // GitHub unavailable: show what we last knew
   }
 }
