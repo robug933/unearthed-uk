@@ -220,6 +220,9 @@ The full guide, for the reviewer teams too, is [docs/reviewing.md](docs/reviewin
   CI re-checks it, and you merge. It works for anyone with write access, on branches in this
   repository (website submissions); for forks, edit the file. Reviewers can't push to website
   submission branches themselves: suggest any other edit in your review (or ask a maintainer).
+  On a branch in this repository with full-size photos, `/verify` also slims it before merge: the
+  full photos go to R2, and the branch is replaced by one commit on top of `main` with previews,
+  which needs approving again. After any later push, comment `/verify` again.
 
 ### Merging duplicate products
 

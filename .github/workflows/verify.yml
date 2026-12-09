@@ -3,6 +3,13 @@
 #   /verify corroborated Matches a second buyer's photos.   → level plus a verification_note
 # Levels: reviewed, corroborated, official, pending. Only people with write access can use it.
 #
+# If the pull request is from a branch in this repository and adds full-size photos, `/verify` (any
+# level but pending) also slims it before it merges (slim.yml): the full photos go to R2, and the
+# branch becomes one commit on top of main with previews in their place and the level set, and it's
+# labelled `verified`. A later push isn't slimmed on its own: comment `/verify` again. (Not on
+# pull_request_target: GitHub blocks it by default on public repositories, and it isn't needed.)
+# Otherwise it only sets the level, as below.
+#
 # Security: this runs with secrets on comments from anyone, so it never checks out or runs code
 # from the pull request. It runs scripts/verify-pr.ts from the default branch, which edits only the
 # report.md front matter through the API. Commits are made with the submission App's token so CI
@@ -47,9 +54,19 @@ jobs:
             gh api "repos/$REPO/issues/$PR/comments" -f body="Only maintainers can use \`/verify\`." >/dev/null
           fi
 
-  verify:
+  slim:
     needs: allowed
     if: needs.allowed.outputs.allowed == 'true'
+    uses: ./.github/workflows/slim.yml
+    with:
+      pr: ${{ github.event.issue.number }}
+      actor: ${{ github.event.comment.user.login }}
+      comment_body: ${{ github.event.comment.body }}
+
+  # Only the level: nothing to slim (a web submission, a fork, `pending`, no full photos).
+  verify:
+    needs: [allowed, slim]
+    if: needs.allowed.outputs.allowed == 'true' && needs.slim.outputs.slim != 'true' && needs.slim.outputs.refuse == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The App key is an environment secret, available only to jobs on main (comment events always

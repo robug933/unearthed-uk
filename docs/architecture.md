@@ -31,7 +31,7 @@ flowchart LR
   subgraph GH["GitHub: unearthed-report/uk"]
     repo[("main<br/>data/ with previews")]
     prs["Pull requests<br/>+ merge queue"]
-    actions["Actions<br/>ci · deploy · photos<br/>verify · remove-photo · infra"]
+    actions["Actions<br/>ci · deploy · photos<br/>verify · slim<br/>remove-photo · infra"]
     pages["GitHub Pages<br/>static site"]
     subapp{{"Submission App"}}
     revapp{{"Review App"}}
@@ -122,10 +122,13 @@ flowchart LR
     w2 --> w3["PR has preview + sha256"]
   end
   subgraph Hand["Hand-made pull request"]
-    h1["Full photo in photos/"] --> h2["Merged to main<br/>full photo in history for good"]
+    h1["Full photo in photos/"] --> hv{"Branch in this<br/>repository?"}
+    hv -- "yes" --> hs["/verify (slim.yml): full photo to R2,<br/>branch becomes one commit on main<br/>with previews; approve again"]
+    hv -- "fork" --> h2["Merged to main<br/>full photo in history for good"]
     h2 --> h3["photos.yml: upload to R2,<br/>PR replacing it with a preview"]
   end
   w3 --> main[("main: previews")]
+  hs --> main
   h3 --> main
   main --> sizes["photos.yml: site's sizes in R2 public<br/>-640.webp, -1600.webp, sizes.json<br/>then a site-only deploy"]
   main --> build["Site build: downloads no photos<br/>links to the sizes in sizes.json,<br/>else resizes the preview"]
