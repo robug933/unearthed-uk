@@ -62,6 +62,12 @@ jobs:
       pr: ${{ github.event.issue.number }}
       actor: ${{ github.event.comment.user.login }}
       comment_body: ${{ github.event.comment.body }}
+    # Without this, a called workflow's jobs get no secrets, even from the environment they name
+    # (the first real run's upload had no R2 token). It hands down nothing else: this repository
+    # has no repository or organisation secrets, only environment ones, so each job still sees
+    # only its own environment's (upload: photo-storage's R2 token; commit: the App key; prepare:
+    # none). Keep it that way: a repository secret added later would reach every job here.
+    secrets: inherit
 
   # Only the level: nothing to slim (a web submission, a fork, `pending`, no full photos).
   verify:
