@@ -99,6 +99,13 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   the outcome (`ok`, `blocked`, `not-found`, `timeout`…), the time it took and the HTTP status.
   No URLs and nothing about the person. `npm run stats:lookups` shows success rates, what went
   wrong, and timings (median, 90th and 99th percentile, histogram) per marketplace.
+- **What the Worker did, counted:** every event it logs ([src/log.ts](src/log.ts)) is also a data
+  point in Workers Analytics Engine (dataset `unearthed_worker_events`, kept 3 months): the
+  event, its level, which App, one outcome label (such as `merged`, `bad-photo`, `passed`) and how
+  long it took (the queue wait, the review, a cron run). No IDs, names or error text: those are
+  only in the logs, kept a week. `npm run stats:worker -- --days 28 --by week` shows web
+  submissions per week (accepted, PRs opened, merged, closed, failed, median queue wait and
+  review time) and every event by outcome.
 - **Same product, another listing:** the same design is often sold under many listings and brand
   names. For a new listing, the form suggests products already on Unearthed (from the site's
   `/product-index.json`, matched by EAN, model code, brand and title words in
