@@ -147,8 +147,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts
-      # The full-size photos and resized images the Deploy workflow keeps (its build job). Restore
-      # only: just main's deploys write this cache, so nothing a pull request does can change it.
+      # The resized images the Deploy workflow keeps (its build job). Restore only: just main's
+      # deploys write this cache, so nothing a pull request does can change it.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

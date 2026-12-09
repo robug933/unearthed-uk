@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
-import { SITE_SIZES, makeSize, parseSizes, serialiseSizes, sizeKey, widths } from '../../scripts/lib/photo-sizes.ts';
+import { SITE_SIZES, loadSizes, makeSize, parseSizes, serialiseSizes, sizeKey, sizedPhoto, widths } from '../../scripts/lib/photo-sizes.ts';
 
 const A = 'a'.repeat(64);
 const B = 'b'.repeat(64);
@@ -32,5 +32,30 @@ describe('the site’s photo sizes', () => {
     expect(thumb).toMatchObject({ format: 'webp', width: 640, height: 480 });
     const small = await sharp({ create: { width: 1000, height: 800, channels: 3, background: '#777' } }).jpeg().toBuffer();
     expect(await sharp(await makeSize(small, 1600)).metadata()).toMatchObject({ width: 1000, height: 800 });
+  });
+});
+
+describe('the site build’s view of the sizes', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads sizes.json from the photos domain', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => (seen.push(url), new Response(serialiseSizes([A]))));
+    expect([...(await loadSizes('https://photos.example'))]).toEqual([A]);
+    expect(seen).toEqual(['https://photos.example/sizes.json']);
+  });
+
+  it('falls back to none (previews) if the list is missing or the network is down', async () => {
+    vi.stubGlobal('fetch', async () => new Response('Not found', { status: 404 }));
+    expect((await loadSizes('https://photos.example')).size).toBe(0);
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+    expect((await loadSizes('https://photos.example')).size).toBe(0);
+  });
+
+  it('links to a size in R2, shaped like the preview', () => {
+    expect(sizedPhoto('https://photos.example', A, 1600, { width: 512, height: 384 })).toEqual({ src: `https://photos.example/${A}-1600.webp`, width: 1600, height: 1200 });
+    expect(sizedPhoto('https://photos.example', A, 640, { width: 384, height: 512 }).height).toBe(853);
   });
 });
