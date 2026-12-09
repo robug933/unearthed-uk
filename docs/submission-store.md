@@ -5,7 +5,7 @@ The account is on Workers Paid ($5 a month), which includes Durable Objects.
 
 ## Target architecture
 
-Where the plan ends up, after phase 4. How things are today is in
+Where the plan ends up, after phase 4 (phase 5 is only possible, and not drawn). How things are today is in
 [architecture.md](architecture.md); as each phase merges, its part of these diagrams moves there.
 
 Green is new, amber changes, grey dashed goes. The PR numbers are the plan's, below.
@@ -19,10 +19,10 @@ flowchart LR
 
   subgraph CF["Cloudflare"]
     cache["Edge cache, 30 s<br/>lists, one submission, status<br/>PR 1"]
-    worker["API Worker<br/>reads never call GitHub · PR 1<br/>hourly job as a list of jobs · PR 10"]
-    store[("SubmissionStore<br/>Durable Object, key-value<br/>records + limit counters<br/>PRs 12–14")]
+    worker["API Worker<br/>reads never call GitHub · PR 1<br/>hourly job as a list of jobs · PR 9"]
+    store[("SubmissionStore<br/>Durable Object, key-value<br/>records + limit counters<br/>PRs 11–13")]
     kv[("KV<br/>caches, github:pace, watches")]
-    kvsub[("KV submission keys<br/>sub: active: user: open:<br/>counters · PR 15")]
+    kvsub[("KV submission keys<br/>sub: active: user: open:<br/>counters · PR 14")]
     queue[["Queue"]]
     r2priv[("R2 private<br/>jobs, hidden photos")]
     r2pub[("R2 public<br/>full photo by SHA-256<br/>+ sha256-640.webp, -1600.webp<br/>+ sizes.json · PR 3")]
@@ -31,8 +31,8 @@ flowchart LR
   subgraph GH["GitHub"]
     prs["Pull requests<br/>+ merge queue"]
     verify["/verify: the one accept step<br/>slims hand-made PRs<br/>PRs 5–7"]
-    rules["Review rules<br/>accepts a verified replacement<br/>PR 8"]
-    validate["Validate data<br/>every photo needs sha256<br/>PR 9"]
+    rules["Review rules<br/>a replacement needs<br/>one approval, as any PR"]
+    validate["Validate data<br/>every photo: sha256,<br/>preview-sized · PR 8"]
     repo[("main<br/>previews only, 512px · PR 2")]
     photos["photos.yml<br/>makes the site's sizes<br/>starts a deploy · PR 3"]
     build["Site build<br/>downloads no photos · PR 4"]
@@ -67,7 +67,7 @@ flowchart LR
   classDef changed fill:#fff1c9,stroke:#b8860b,color:#000
   classDef gone fill:#eee,stroke:#999,stroke-dasharray:5 5,color:#666
   class cache,store,verify new
-  class worker,r2pub,rules,validate,repo,photos,build,kv changed
+  class worker,r2pub,validate,repo,photos,build,kv changed
   class kvsub gone
 ```
 
@@ -116,7 +116,7 @@ sequenceDiagram
 
 ## Plan: phases and pull requests
 
-Phase 0, then four phases of work. Each pull request is a code pull request to `main` on its own
+Phase 0, then four phases of work, and a fifth that may never be needed. Each pull request is a code pull request to `main` on its own
 (data and code never share one), leaves the site working, and updates the docs it affects
 (worker/README.md, CONTRIBUTING.md, reviewing.md, the runbook) itself. Pull requests within a phase go in the order
 given unless it says otherwise.
@@ -151,14 +151,13 @@ Done when a build downloads no photos.
 |---|---|---|
 | 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ |
 | 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts |
-| 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`) |
-| 8 | **"Review rules" accepts a replacement** without a second approval, under the five conditions below, with a test for each failing alone | worker/src/review-rules.ts |
-| 9 | **Every photo needs a `sha256`.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` has one today (13 of 13) | scripts/lib/validate-data.ts, .github/workflows/ci.yml |
+| 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches. The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`), worker/src/cleanup.ts |
+| 8 | **Every photo needs a `sha256` and must be preview-sized.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` passes today (13 of 13 have a hash; the largest edge is 640px) | scripts/lib/validate-data.ts, .github/workflows/ci.yml |
 
-PRs 6–8 must follow "Security review of this plan" at the end of this document; it is why
-they pin a commit and compare diffs. PR 9 goes last: before PRs 6 and 7, hand-made pull requests would have no way through the merge queue. Done
-when a hand-made pull request with full photos merges with previews only, through `/verify` and
-no second approval.
+PRs 6 and 7 must follow "Security review of this plan" at the end of this document; it is why
+they pin a commit and refuse a stale fork. PR 8 goes last: before PRs 6 and 7, hand-made pull
+requests would have no way through the merge queue. Done when a hand-made pull request with full
+photos merges with previews only, through `/verify`.
 
 ### Phase 4: the submission store
 
@@ -166,14 +165,23 @@ May wait until after the account move (see "Open questions"); decide when phase 
 
 | PR | What | Where |
 |---|---|---|
-| 10 | **The hourly job as a list of jobs,** each failing on its own | worker/src/index.ts |
-| 11 | **`transition` on KV.** Every state change behind it, on today's KV records. No data moves | worker/src/tracking.ts, jobs.ts, cleanup.ts, review-rules.ts |
-| 12 | **The object, empty.** `SubmissionStore`, its binding and migration. Nothing calls it | worker/src/, worker/wrangler.jsonc |
-| 13 | **Counters into it.** `reserve` and `release` for submit; `underCap` for email, AI and contact replies | worker/src/capacity.ts, email.ts, ai.ts, contact.ts |
-| 14 | **Records into it.** Write to both KV and the object, read from the object; a one-off script copies open and recent records from KV | worker/src/tracking.ts, scripts/ |
-| 15 | **KV's submission keys removed,** a week or two after PR 14: `active:`, `user:`, `open:`, `photos:`, `cleanup:`, `compact()`, `listRecords` | worker/src/tracking.ts |
+| 9 | **The hourly job as a list of jobs,** each failing on its own | worker/src/index.ts |
+| 10 | **`transition` on KV.** Every state change behind it, on today's KV records. No data moves | worker/src/tracking.ts, jobs.ts, cleanup.ts, review-rules.ts |
+| 11 | **The object, empty.** `SubmissionStore`, its binding and migration. Nothing calls it | worker/src/, worker/wrangler.jsonc |
+| 12 | **Counters into it.** `reserve` and `release` for submit; `underCap` for email, AI and contact replies | worker/src/capacity.ts, email.ts, ai.ts, contact.ts |
+| 13 | **Records into it.** Write to both KV and the object, read from the object; a one-off script copies open and recent records from KV | worker/src/tracking.ts, scripts/ |
+| 14 | **KV's submission keys removed,** a week or two after PR 13: `active:`, `user:`, `open:`, `photos:`, `cleanup:`, `compact()`, `listRecords` | worker/src/tracking.ts |
 
 Done when no submission state or limit is in KV.
+
+### Phase 5 (possible): replacements without a second approval
+
+Only if approving replacements becomes a real load for reviewers. Until then a replacement takes
+one approval, which costs a click and needs no new trust rule.
+
+| PR | What | Where |
+|---|---|---|
+| 15 | **"Review rules" accepts a replacement** without a second approval, under the five conditions in "Phase 5: the conditions" below, with a test for each failing alone | worker/src/review-rules.ts |
 
 ### Details decided for each pull request
 
@@ -186,7 +194,9 @@ So each pull request can be done without stopping to ask.
 - **PR 3, the sizes:** WebP at quality 78 (today's `getImage` setting in src/lib/images.ts), at
   640px and 1600px, in the public bucket with the same cache headers as the full photo
   (`PHOTO_CACHE`). The workflow keeps `sizes.json` in the public bucket: the hashes whose sizes
-  are all made. *Remove a photo* (remove-photo.yml) deletes `<sha256>-640.webp` and
+  are all made. It's served with `Cache-Control: no-cache`, not `PHOTO_CACHE`, or a build could
+  read a day-old list. photos.yml and remove-photo.yml both change it; they already share the
+  `photos` concurrency group, which must stay. *Remove a photo* (remove-photo.yml) deletes `<sha256>-640.webp` and
   `<sha256>-1600.webp` as well, clears their cache, and takes the hash out of `sizes.json`.
 - **PR 4, which sizes exist:** the build reads `sizes.json` once from `PHOTOS_URL`. A photo not in
   it, or no file at all (tests, no network), uses the preview from git, as builds do now without
@@ -206,24 +216,39 @@ So each pull request can be done without stopping to ask.
   contributor as `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`, the form web
   submissions use (worker/src/jobs.ts). The original is closed with a comment linking the
   replacement. Auto-merge is never turned on for it (so not through `proposeChanges` in
-  worker/src/github.ts, which turns it on): someone adds it to the merge queue. Before building
+  worker/src/github.ts, which turns it on). A reviewer approves it, as any pull request, checking
+  that its diff is #N's with previews in place of photos, then adds it to the merge queue. Before building
   it, the bot compares #N's merge base with current `main`; if `main` has changed any file #N
   touches, it refuses and asks the contributor to update their branch, and the reviewer approves
   and verifies again. `/verify pending` on a fork is refused: a replacement is for an accepted
   report.
-- **PR 8, trusting the marker:** the Worker uses it only to know where to look. It then checks
-  the five conditions in "A replacement pull request passes" below, using GitHub's own records
-  (reviews and their `commit_id`, who closed #N, the compare API), never the marker's word or
-  commit dates. Each condition has its own failing test.
-- **PR 9, where the rule applies:** in `merge_group` runs and pushes to `main`, and only to
+- **PR 7, a replacement that goes stale** (a conflict with `main`, or a fix needed): a maintainer
+  may push to `verified/<N>`, and the push needs approving like any other. For anything bigger,
+  close the replacement; the contributor updates #N, a reviewer reopens it, approves and
+  comments `/verify` again.
+- **PR 7, photos of a pull request that doesn't merge:** when a pull request carrying the
+  `verified` label, or on a `verified/` branch, closes without merging, the review App's webhook
+  schedules its photos for deletion a week later, as cleanup.ts does for a rejected web
+  submission, unless another report or submission uses the same hash.
+- **PR 8, where the rule applies:** in `merge_group` runs and pushes to `main`, and only to
   `data/` (the test fixtures in tests/fixtures/ have no hashes). On a pull request the check stays
   green, so a contributor waiting for review doesn't see a failure; the merge queue is what
-  refuses.
-- **PR 12, names:** binding `SUBMISSION_STORE`, class `SubmissionStore`, instance `main`,
+  refuses. A hash alone isn't enough, since anyone can type one next to a full photo, so the rule
+  also fails a photo whose longest edge is over 1.25 × the preview edge (the test sync-photos.ts
+  uses for "already small").
+- **PR 11, names:** binding `SUBMISSION_STORE`, class `SubmissionStore`, instance `main`,
   migration tag `v1` with `new_sqlite_classes` (key-value API only), location hint `weur`.
   Tests use an in-memory fake of its storage, like the `memoryKv` helper in tests/unit/helpers.ts:
   the unit tests don't run real Workers.
-- **PRs 13 and 14, keeping to the privacy page:** it says records are kept a year after the pull
+- **PR 13, the copy:** run after the dual write is live, and write a record only if the object
+  doesn't have it yet, so it never overwrites a newer one.
+- **PR 12, counters start at zero:** the day it ships, a person's earlier submissions that day
+  aren't counted, so they could send up to two days' limit once. Accepted.
+- **PRs 11–13, maintainers' access:** Durable Object storage can't be read or changed with
+  `wrangler` as KV can. The object gets `inspect(id)`, `fail(id)` (for a stuck record) and
+  `forget(userId)` (deletes a person's records and `user:` keys, for a deletion request), reached
+  only through a maintainer-only Worker route.
+- **PRs 12 and 13, keeping to the privacy page:** it says records are kept a year after the pull
   request finishes and the limit counts for two days (src/pages/about/privacy.astro). Counters
   get `expiresAt` two days on; `sweep` keeps the year. If the page names where things are kept,
   update it in the same pull request.
@@ -308,7 +333,13 @@ active(): SubmissionRecord[]
 mine(userId): SubmissionRecord[]
 underCap(name, cap, ttlSeconds): boolean   // add one if under the cap: email, AI, contact replies
 sweep(now): { removed: number }       // see "Keeping data no longer than we say"
+inspect(id), fail(id), forget(userId)  // maintainers only, through the Worker: see below
 ```
+
+The object has no outside access of its own: `wrangler` can't read or change its storage as it
+can KV's. So the last three are how a maintainer looks at a record, marks a stuck one `failed`,
+or deletes everything about one person when they ask. The Worker exposes them only on a
+maintainer-only route.
 
 ## Rules
 
@@ -383,6 +414,10 @@ KV deleted records itself (TTL). Durable Object storage doesn't, so the hourly j
 - counters past `expiresAt`;
 - the `active:` key of failed submissions not updated for 30 days (KV did this with a 30-day TTL
   on `active:`); the record keeps its `failed` state.
+
+It also marks `failed` any record still `queued` an hour after `reserve` with no job saved in R2.
+That's a submission whose Worker stopped between `reserve` and `release`; without this it would
+hold the person's count and `open:<user>:<listing>`, so they couldn't send that listing again.
 
 ### 6. No slow work inside the object
 
@@ -528,7 +563,6 @@ sequenceDiagram
   participant A as verify.yml: job 1 (no secrets)
   participant B as verify.yml: job 2 (R2 + App secrets)
   participant R2 as R2 public
-  participant RR as Review rules (Worker)
 
   R->>PR: approve (fork), then comment /verify
   PR->>A: write access checked first
@@ -544,10 +578,9 @@ sequenceDiagram
   else fork
     B->>PR: open replacement on verified/N, credit the contributor, no auto-merge
     B->>PR: close #N: "Moved to #M"
-    PR->>RR: replacement checked: the five conditions
-    RR-->>PR: passes without a second approval
+    R->>PR: approve the replacement (one approval, as any PR)
   end
-  PR->>PR: merge queue, "Validate data" requires sha256 (PR 9)
+  PR->>PR: merge queue, "Validate data" requires sha256 (PR 8)
 ```
 
 Then the pull request merges through the merge queue as a normal merge commit. The merge method
@@ -563,41 +596,13 @@ Also:
 - **Contributors no longer need to sign commits.** `main` requires signed commits; today a
   hand-made pull request's commits must be signed with the contributor's own key. The bot's
   commit is signed by GitHub.
-- **A replacement pull request passes "Review rules" without a second approval.** GitHub's own
-  approval rules are off on `main`; "Review rules" (worker/src/review-rules.ts) is the gate, and
-  it already lets one kind of App pull request through (the daily listing checks on `checks/`).
-  A replacement is a second kind. It passes only if all of these hold:
-  1. it's from the submission App, on a `verified/<N>` branch, and every commit on it is the
-     App's (only maintainers and the App can push to the App's branches, once PR 7 adds
-     `verified`);
-  2. pull request #N, at the commit the replacement records, has APPROVED reviews whose
-     `commit_id` is that commit, from members of the teams that own every file it touches (the
-     same owner groups "Review rules" uses: `submission-reviewers` for reports, listings,
-     products and sellers; `response-reviewers` for responses and corrections.yaml), one of them
-     the `/verify` commenter; and #N was closed by the bot. GitHub records a review's
-     `commit_id` when it's submitted, so neither the contributor nor the marker can change it.
-     Push times and commit dates aren't used: GitHub doesn't record when a fork's commit was
-     pushed, and commit dates are whatever the author set;
-  3. the replacement's changes against its base on `main` are #N's changes against #N's merge
-     base, file for file, except that each photo is now a preview and report.md differs only in
-     `sha256:` and the verification fields. Diffs are compared, not whole files, because the
-     reviewer saw a diff against the merge base;
-  4. each `sha256:` equals the SHA-256 of the photo the reviewer saw. The Worker checks this
-     itself: it reads the original photo from GitHub at the recorded commit and hashes it, so it
-     doesn't take the bot's word;
-  5. no file #N touches changed on `main` between #N's merge base and the replacement's base.
-     Otherwise a whole-file copy would quietly undo those changes (a report hidden with
-     `draft: true`, newer listing checks), and the reviewer's diff wouldn't show it. The bot
-     already refuses this case (PR 7); the Worker checks it again.
-
-  And the verification level isn't `pending`. Replacements are never auto-merged: someone adds
-  each to the merge queue.
-
-  If any of these fails, the pull request needs an approval as usual: a mistake costs a click,
-  not a bad merge. The one thing it can't prove is that each preview was made from its photo
-  (the Worker can't resize images); previews are made by our own workflow, which is trusted.
-  This rule lets data merge with no person approving the replacement itself, so it needs tests
-  for each condition failing on its own.
+- **A replacement pull request needs one approval,** as any pull request does. "Review rules"
+  doesn't change. The reviewer checks its diff is #N's, with previews in place of photos, and
+  that it reverts nothing on `main`. Phase 5 could let it through without that approval, if
+  reviewers ever find it a burden.
+- **Photos of a pull request that doesn't merge** are deleted from R2 a week after it closes, as
+  a rejected web submission's are (PR 7). Without that, `/verify` would leave them public for
+  good, since it uploads before merge.
 - **Pushes after `/verify`.** If someone pushes again to a branch in this repository, the bot
   slims again, and the new commit needs approving like any other. A fork's pull request is
   closed by then; a push to it after `/verify` but before it's closed stops job 2.
@@ -606,12 +611,55 @@ Also:
   two jobs: one with no secrets reads and checks the images and makes previews and hashes; one
   with the R2 and App secrets only uploads those bytes and makes the commit. Neither runs code
   from the pull request.
-- **PR 9 makes it the only way in.** The required "Validate data" check fails if any photo has
+- **PR 8 makes it the only way in.** The required "Validate data" check fails if any photo has
   no `sha256`, so a pull request merged without `/verify` (the bot down, a mistake) can't bring
   a full photo in; it waits until `/verify` works again. The post-merge photo move then has
   nothing to move; that part of photos.yml can go once this has run for a while (the workflow
   stays, for the site's sizes).
 - **Photos already in history stay.** Removing them would mean rewriting `main`.
+
+## Phase 5: the conditions
+
+If phase 5 is ever done (PR 15), a replacement passes "Review rules" without a second approval.
+The Worker uses the marker only to know where to look. It then checks the conditions below
+using GitHub's own records (reviews and their `commit_id`, who closed #N, the compare API),
+never the marker's word or commit dates. Each condition has its own failing test.
+
+GitHub's own approval rules are off on `main`; "Review rules" (worker/src/review-rules.ts) is
+the gate, and it already lets one kind of App pull request through (the daily listing checks on
+`checks/`). A replacement would be a second kind. It passes only if all of these hold:
+
+1. it's from the submission App, on a `verified/<N>` branch, and every commit on it is the
+   App's (only maintainers and the App can push to the App's branches, once PR 7 adds
+   `verified`);
+2. pull request #N, at the commit the replacement records, has APPROVED reviews whose
+   `commit_id` is that commit, from members of the teams that own every file it touches (the
+   same owner groups "Review rules" uses: `submission-reviewers` for reports, listings,
+   products and sellers; `response-reviewers` for responses and corrections.yaml), one of them
+   the `/verify` commenter; and #N was closed by the bot. GitHub records a review's
+   `commit_id` when it's submitted, so neither the contributor nor the marker can change it.
+   Push times and commit dates aren't used: GitHub doesn't record when a fork's commit was
+   pushed, and commit dates are whatever the author set;
+3. the replacement's changes against its base on `main` are #N's changes against #N's merge
+   base, file for file, except that each photo is now a preview and report.md differs only in
+   `sha256:` and the verification fields. Diffs are compared, not whole files, because the
+   reviewer saw a diff against the merge base;
+4. each `sha256:` equals the SHA-256 of the photo the reviewer saw. The Worker checks this
+   itself: it reads the original photo from GitHub at the recorded commit and hashes it, so it
+   doesn't take the bot's word;
+5. no file #N touches changed on `main` between #N's merge base and the replacement's base.
+   Otherwise a whole-file copy would quietly undo those changes (a report hidden with
+   `draft: true`, newer listing checks), and the reviewer's diff wouldn't show it. The bot
+   already refuses this case (PR 7); the Worker checks it again.
+
+And the verification level isn't `pending`. Replacements are never auto-merged: someone adds
+each to the merge queue.
+
+If any of these fails, the pull request needs an approval as usual: a mistake costs a click,
+not a bad merge. The one thing it can't prove is that each preview was made from its photo
+(the Worker can't resize images); previews are made by our own workflow, which is trusted.
+This rule lets data merge with no person approving the replacement itself, so it needs tests
+for each condition failing on its own.
 
 ## Open questions
 
@@ -627,6 +675,9 @@ Also:
   changes the review process and the web pipeline (about 5–8 pull requests), and someone would
   have to link each photo to its finding. Worth another look if contributors or reviewer load
   grow.
+- **The account move gets bigger after phase 2.** The site's images then come from the public
+  R2 bucket, so moving accounts means copying every object (full photos, sizes, `sizes.json`)
+  and keeping `PHOTOS_URL` serving throughout. Plan for that when the move is planned.
 - **Sending settles through the queue.** With `transition`, the webhook and the hourly check
   can't both act, so this isn't needed for correctness. It would only help if GitHub calls from
   the webhook ever need pacing.
@@ -666,9 +717,14 @@ What's left if volume reaches the hundreds a day:
 
 Reviewed on 2026-12-09, before any of it was built. Two gaps were found in phase 3's first
 draft, both in the path that lets a fork's pull request merge as a replacement without a
-second approval (PRs 6–8). Neither affects anything live: today `/verify` refuses forks. The
+second approval (then PRs 6–8). Neither affects anything live: today `/verify` refuses forks. The
 plan above already includes the fixes; this section records why, so they aren't lost when the
 pull requests are written.
+
+Since then, that path has moved to a possible phase 5 (PR 15): in phase 3 a replacement needs
+one approval, so a reviewer looks at exactly what merges. The fixes stay in PRs 6 and 7 anyway.
+They stop unseen content being uploaded and a stale fork undoing `main`'s changes, and they're
+what phase 5 would rely on.
 
 ### 1. The commit the reviewer approved must be the commit that's slimmed
 
@@ -681,9 +737,10 @@ pull requests are written.
   and a branch reset to an older commit passes it anyway.
 - **The fix:** on a fork, the reviewer approves #N, then comments `/verify`. The workflow works
   only on that approval's `commit_id`, reads every file by that SHA, and stops if #N's head
-  moves before it commits or closes #N. "Review rules" condition 2 checks the approvals'
-  `commit_id`, not times. Replacements are never auto-merged.
-- **Where:** "Details decided" (PRs 6, 7 and 8), `/verify` steps 1 and 4, conditions 2 and 4.
+  moves before it commits or closes #N. Replacements are never auto-merged. In phase 5,
+  "Review rules" condition 2 would check the approvals' `commit_id`, not times.
+- **Where:** "Details decided" (PRs 6 and 7), `/verify` steps 1 and 4; phase 5's conditions 2
+  and 4.
 
 ### 2. A replacement mustn't undo what `main` changed since the fork branched
 
@@ -694,18 +751,25 @@ pull requests are written.
   contributor's lines (the diff against the merge base); there's no merge conflict, and "Validate
   data" accepts the older file. This can also happen by accident, with any slow pull request.
 - **The fix:** the bot refuses if `main` has changed a file #N touches since #N's merge base,
-  and asks the contributor to update their branch. "Review rules" compares diffs, not whole
-  files (condition 3), and checks for such changes again (condition 5).
-- **Where:** "Details decided" (PR 7), `/verify` step 4, conditions 3 and 5.
+  and asks the contributor to update their branch. In phase 5, "Review rules" would compare
+  diffs, not whole files (condition 3), and check for such changes again (condition 5).
+- **Where:** "Details decided" (PR 7), `/verify` step 4; phase 5's conditions 3 and 5.
 
 ### Smaller points, also in the plan above
 
 - Approvals of an earlier commit don't count after slimming ("Review rules" counts only the head
   commit's), so the draft's "approvals stay" was wrong; don't loosen that for `verified` pull
   requests.
-- Condition 2 needs the owning team of every file #N touches, including `response-reviewers`
+- Phase 5's condition 2 needs the owning team of every file #N touches, including `response-reviewers`
   for responses and corrections.yaml.
 - `/verify pending` doesn't make a replacement: `pending` isn't accepted.
+
+### Found in the final check (2026-12-09), also in the plan above
+
+- `/verify` uploads full photos to the public bucket before merge, so a pull request that then
+  doesn't merge would leave them public. They're deleted a week after it closes (PR 7).
+- A `sha256:` alone doesn't prove a photo is a preview, so "Validate data" also checks its size
+  (PR 8).
 
 ### Checked and fine
 
@@ -718,5 +782,5 @@ pull requests are written.
 - **Job 1 handing bytes to job 2:** job 1 runs only `main`'s code; the App has no Workflows
   permission; the *Pull request scope* check keeps code out of data pull requests. Job 2 should
   still check every path is under `data/` and is in #N's file list.
-- **The Durable Object, the sizes in R2, `sizes.json` and PR 9:** no new public way in. The
+- **The Durable Object, the sizes in R2, `sizes.json` and PR 8:** no new public way in. The
   object is reached only through the Worker; the sizes are of photos already public.
