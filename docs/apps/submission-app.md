@@ -21,13 +21,13 @@ the daily listing checks, photo moves and the `/verify` command. The "Review rul
 | **Submission progress** | [worker/src/tracking.ts](../../worker/src/tracking.ts) | Reads the pull requests' state hourly, and lists a person's own pull requests. |
 | **Daily listing checks** | [worker/src/checks.ts](../../worker/src/checks.ts) | Opens a `checks/<date>` pull request and switches on auto-merge, so it merges itself once CI passes, as long as it only updates existing listings. Opens an issue if it can't read listing pages. |
 | **Photo moves** | [.github/workflows/photos.yml](../../.github/workflows/photos.yml) | After a merge, replaces full-size photos in git with previews, on a `photos/<run>` pull request that merges once a code owner approves it. |
-| **`/verify` command** | [.github/workflows/verify.yml](../../.github/workflows/verify.yml) | Commits the verification level to a submission's `report.md`, so CI runs again. |
+| **`/verify` command** | [.github/workflows/verify.yml](../../.github/workflows/verify.yml) | Commits the verification level to a submission's `report.md`, so CI runs again. On a branch in this repository with full-size photos, slims it instead ([slim.yml](../../.github/workflows/slim.yml), [scripts/verify-commit.ts](../../scripts/verify-commit.ts)): one commit on top of `main`, built on a `verified/slim-<N>` branch, then the pull request's branch is moved to it (a force update) and the `verified/` branch deleted. Pushes to a `verified` pull request are slimmed again ([verified-push.yml](../../.github/workflows/verified-push.yml)). |
 
 ## Permissions, and why
 
 | Permission | Access | Needed for |
 |---|---|---|
-| Contents | read and write | submission, `checks/` and `photos/` branches and commits; reading data and `CODEOWNERS` |
+| Contents | read and write | submission, `checks/`, `photos/` and `verified/` branches and commits; moving a slimmed pull request's branch; reading data and `CODEOWNERS` |
 | Pull requests | read and write | opening pull requests, auto-merge, reading reviews and changed files |
 | Issues | read and write | the "failed" and listing-check issues |
 | Metadata | read | always included |
@@ -51,7 +51,7 @@ Enforced by rulesets in [infra/github.tf](../../infra/github.tf) and by checks i
 - **Its commits are signed by GitHub.** It commits through the API (`createCommitOnBranch`, or the contents API for `/verify`), never with `git push`, because `main` requires signed commits.
 - **Its pull requests may only change evidence data.** *Pull request scope* fails any App pull request that touches code ([scripts/lib/pr-scope.ts](../../scripts/lib/pr-scope.ts)). That check is a workflow, so it relies on the App not having Workflows (above).
 - **It can't pass its own pull requests.** "Review rules" is posted by the review App. Only listing checks that update existing listings in place pass without an approval.
-- **Only it may create `submission/`, `checks/` and `photos/` branches** (the "App branches" ruleset). Only it, maintainers and admins may push to `checks/` and `photos/` (the "who pushes" ruleset).
+- **Only it may create `submission/`, `checks/`, `photos/` and `verified/` branches** (the "App branches" ruleset). Only it, maintainers and admins may push to `checks/` and `photos/` (the "who pushes" ruleset).
 - **It can't change the repository's settings.** That's the [infra App](infra-app.md).
 - **Only maintainers' pull requests and the App's listing checks skip review.** Website submissions and photo moves need a code owner's approval ("Review rules").
 

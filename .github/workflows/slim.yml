@@ -1,0 +1,172 @@
+# Slims a pull request from a branch in this repository before it merges: its full photos go to R2,
+# and the branch becomes one GitHub-signed commit on top of main with previews in their place, so
+# full photos never reach main's history (docs/submission-store.md, phase 3). Called by verify.yml
+# (`/verify`) and verified-push.yml (a push to a pull request already verified).
+#
+# Security: callers run on comments or pushes from anyone, and the images are strangers'. So each
+# job has only what it needs, and none runs code from the pull request (scripts/verify-slim.ts runs
+# from the default branch):
+#   prepare  no secrets, read-only token: reads the pull request at one commit SHA, decodes and
+#            resizes the images, writes a plan (an artifact);
+#   upload   photo-storage (R2 only): stores the full photos, each checked against its hash;
+#   commit   submission-worker (the App only, and nothing from npm: scripts/verify-commit.ts runs
+#            with plain node): checks the plan against the pull request again, commits on a
+#            verified/ branch, moves the pull request's branch to that commit.
+# Callers pass no secrets: each job gets its environment's own.
+name: Slim a pull request
+
+on:
+  workflow_call:
+    inputs:
+      pr:
+        type: number
+        required: true
+      actor:
+        description: Who asked (/verify) or pushed
+        type: string
+        required: true
+      comment_body:
+        description: The /verify comment
+        type: string
+        default: ''
+      reslim:
+        description: A push to a verified pull request (no comment; the level stays)
+        type: boolean
+        default: false
+    outputs:
+      slim:
+        description: '"true" if it slimmed (or tried to)'
+        value: ${{ jobs.prepare.outputs.slim }}
+      refuse:
+        description: Why it wouldn't, if it wouldn't
+        value: ${{ jobs.prepare.outputs.refuse }}
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      slim: ${{ steps.plan.outputs.slim }}
+      refuse: ${{ steps.plan.outputs.refuse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Read the pull request and plan the slimming
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          ACTOR: ${{ inputs.actor }}
+          COMMENT_BODY: ${{ inputs.comment_body }}
+          RESLIM: ${{ inputs.reslim }}
+        run: npx tsx scripts/verify-slim.ts prepare
+      - if: steps.plan.outputs.slim == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slim-${{ inputs.pr }}
+          path: slim
+          retention-days: 1
+
+  refuse:
+    needs: prepare
+    if: needs.prepare.outputs.refuse != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Say why
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          ACTOR: ${{ inputs.actor }}
+          MESSAGE: ${{ needs.prepare.outputs.refuse }}
+        run: gh api "repos/$REPO/issues/$PR/comments" -f body="@$ACTOR $MESSAGE" >/dev/null
+
+  upload:
+    needs: prepare
+    if: needs.prepare.outputs.slim == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: photo-storage
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: slim-${{ inputs.pr }}
+          path: slim
+      - name: Store the full photos in R2
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PHOTOS_URL: ${{ vars.PHOTOS_URL || format('{0}/photos', vars.API_URL || 'https://api.unearthed.org.uk') }}
+        run: npx tsx scripts/verify-slim.ts upload
+
+  commit:
+    needs: [prepare, upload]
+    if: needs.prepare.outputs.slim == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: submission-worker
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.SUBMIT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SUBMIT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      # No npm install in the job with the App's key: verify-commit.ts uses only Node's own modules.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: slim-${{ inputs.pr }}
+          path: slim
+      - name: Commit on top of main and move the branch
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PHOTOS_URL: ${{ vars.PHOTOS_URL || format('{0}/photos', vars.API_URL || 'https://api.unearthed.org.uk') }}
+        run: node scripts/verify-commit.ts

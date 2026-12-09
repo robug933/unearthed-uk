@@ -1,6 +1,6 @@
 # Design: web submissions, limits and photos
 
-Status: being built (from 2026-12-09). Phases 1 and 2 done (#74–#77); phase 3 under way: PR 5 done (#78). CLAUDE.md's "Next" list points here.
+Status: being built (from 2026-12-09). Phases 1 and 2 done (#74–#77); phase 3 under way: PRs 5 and 6 done (#78, #79). CLAUDE.md's "Next" list points here.
 The account is on Workers Paid ($5 a month), which includes Durable Objects.
 
 ## Target architecture
@@ -151,8 +151,8 @@ Done when a build downloads no photos.
 | PR | What | Where | Done |
 |---|---|---|---|
 | 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ | #78 (scripts/lib/slim-photos.ts) |
-| 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts | |
-| 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches. The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`), worker/src/cleanup.ts | |
+| 6 | **`/verify` slims branches in this repository.** Three jobs (prepare with no secrets; upload with R2 only; commit with the App only, and no npm packages); one GitHub-signed commit on top of `main`, built on a `verified/slim-<N>` branch; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name. Refuses if `main` changed a file the pull request touches (as PR 7 does for forks). Brings forward PR 7's `verified` branch prefix | .github/workflows/verify.yml, slim.yml, verified-push.yml, scripts/verify-slim.ts, verify-commit.ts, scripts/lib/verify-*.ts, infra/github.tf | #79 |
+| 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). (`verified` joined the App's branch prefixes in PR 6, so only maintainers and the App can push to those branches.) The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, worker/src/cleanup.ts | |
 | 8 | **Every photo needs a `sha256` and must be preview-sized.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` passes today (13 of 13 have a hash; the largest edge is 640px) | scripts/lib/validate-data.ts, .github/workflows/ci.yml | |
 
 PRs 6 and 7 must follow "Security review of this plan" at the end of this document; it is why
@@ -204,7 +204,7 @@ So each pull request can be done without stopping to ask.
   the full photo.
 - **PR 6, the trail:** `/verify` adds the label `verified` to the pull request. A workflow on pull
   request pushes (`pull_request_target`, `synchronize`) re-slims pull requests from this
-  repository that carry it, with the same two-job split and never running the pull request's
+  repository that carry it, with the same job split and never running the pull request's
   code. The bot's reply to `/verify` ends with a hidden marker:
   `<!-- unearthed:verified pr=<N> sha=<head commit verified> by=<login> -->`.
 - **PRs 6 and 7, which commit is slimmed:** the head SHA is read once, at the start, and every
@@ -609,9 +609,10 @@ Also:
   closed by then; a push to it after `/verify` but before it's closed stops job 2.
 - **The workflow handles strangers' images with secrets nearby.** verify.yml runs on comments
   from anyone and checks write access before any job that uses secrets. The slimming is split in
-  two jobs: one with no secrets reads and checks the images and makes previews and hashes; one
-  with the R2 and App secrets only uploads those bytes and makes the commit. Neither runs code
-  from the pull request.
+  jobs: one with no secrets reads and checks the images and makes previews and hashes; then
+  (as built in PR 6, .github/workflows/slim.yml) one with only the R2 token uploads those bytes,
+  and one with only the App's key, which installs nothing from npm, makes the commit. None runs
+  code from the pull request. "Job 2" below means those last two.
 - **PR 8 makes it the only way in.** The required "Validate data" check fails if any photo has
   no `sha256`, so a pull request merged without `/verify` (the bot down, a mistake) can't bring
   a full photo in; it waits until `/verify` works again. The post-merge photo move then has

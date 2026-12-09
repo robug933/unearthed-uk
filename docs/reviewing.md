@@ -41,6 +41,8 @@ Submissions arrive as pull requests from `unearthed-report[bot]`, on a `submissi
    - `/verify official <source>`: a recall, Trading Standards action, or removal citing safety.
 
    The App commits the level to the pull request, and CI runs again.
+
+   On a maintainer's pull request (a branch in this repository) that adds full-size photos, any level but `pending` also **slims** it: the full photos go to R2, and the branch becomes one new commit on top of `main` with previews in their place. The bot replies with links to the full photos and labels it `verified`. Approve that new commit: approvals of earlier ones don't count. If `main` has changed a file the pull request touches, it asks for the branch to be updated first.
 8. **Approve** (Review changes → Approve), and turn on auto-merge. The merge queue merges it once every check passes.
 
 **Not sure?** Leave a comment and don't approve. A maintainer can decide. Never merge something you have doubts about: it's published, under our name, about a real business.

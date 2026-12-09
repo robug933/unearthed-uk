@@ -174,7 +174,8 @@ resource "github_repository_ruleset" "main" {
 }
 
 # Only the submission App may create its own branches: submissions, the daily listing checks
-# (worker/src/checks.ts) and photo moves (.github/workflows/photos.yml).
+# (worker/src/checks.ts), photo moves (.github/workflows/photos.yml) and /verify's slimmed commits
+# (.github/workflows/slim.yml).
 resource "github_repository_ruleset" "submission_branches" {
   name        = "App branches"
   repository  = github_repository.site.name
@@ -207,7 +208,9 @@ resource "github_repository_ruleset" "submission_branches" {
 # is one level only. "dependabot/**" would allow dependabot/x but refuse Dependabot's real
 # branches (dependabot/npm_and_yarn/x) and the merge queue's (gh-readonly-queue/main/pr-1-<sha>).
 locals {
-  app_branch_prefixes  = ["submission", "checks", "photos"]
+  # verified/: /verify builds a slimmed commit there before moving the pull request's branch to it
+  # (scripts/verify-slim.ts); from PR 7 of docs/submission-store.md, fork replacements too.
+  app_branch_prefixes  = ["submission", "checks", "photos", "verified"]
   tool_branch_prefixes = ["dependabot", "gh-readonly-queue"]
 }
 
@@ -398,4 +401,12 @@ resource "github_issue_label" "submission" {
   repository = github_repository.site.name
   name       = "submission"
   color      = "ededed"
+}
+
+# On pull requests /verify has slimmed; a push to one is slimmed again (.github/workflows/verified-push.yml).
+resource "github_issue_label" "verified" {
+  repository  = github_repository.site.name
+  name        = "verified"
+  color       = "0e8a16"
+  description = "Slimmed by /verify: full photos in R2, previews in git"
 }
