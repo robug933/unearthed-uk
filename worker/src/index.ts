@@ -28,7 +28,7 @@
  * opened by the GitHub App, with the user as co-author of its commit so they're credited.
  */
 import { checkOpenPullRequests, reviewOptions, reviewToken, webhookRequest } from './review-rules.ts';
-import { errorText, log, nameApps } from './log.ts';
+import { errorText, log, setupLogging } from './log.ts';
 import { lookUpListing } from '../../scripts/lib/marketplaces/index.ts';
 import { randomSuffix } from '../../scripts/lib/scaffold.ts';
 import type { WorkerData } from '../../scripts/lib/worker-data.ts';
@@ -478,7 +478,7 @@ const MY_PRS_CACHE = 5 * 60;
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
+    setupLogging(env);
     const url = new URL(req.url);
     const isApi = url.pathname.startsWith('/api/');
     let res: Response;
@@ -506,7 +506,7 @@ export default {
   },
 
   async queue(batch: { messages: readonly QueueMessage<SubmissionMessage>[] }, env: Env): Promise<void> {
-    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
+    setupLogging(env);
     for (const msg of batch.messages) {
       try {
         // Waits and retries are new messages (see jobs.ts), so this one is always finished with.
@@ -522,13 +522,13 @@ export default {
 
   /** Mail to contact@ (Email Routing → this Worker): forward it, and reply once (contact.ts). */
   async email(message: IncomingEmail, env: Env): Promise<void> {
-    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
+    setupLogging(env);
     const { makeMessage } = await import('./runtime-email.ts');
     await handleContactEmail(message, env, makeMessage);
   },
 
   async scheduled(event: { cron: string }, env: Env): Promise<void> {
-    nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
+    setupLogging(env);
     const started = Date.now();
     log('cron.start', { cron: event.cron });
     // Hourly: notice merged or closed submission pull requests, so they leave the in-progress lists.

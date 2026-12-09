@@ -203,13 +203,15 @@ export async function processSubmission(env: Env, ctx: { id: string; failures: n
     const opened = await updateRecord(env.TRACKING, ctx.id, {
       state: 'open',
       pr,
+      prOpenedAt: new Date().toISOString(),
       title: plan.title,
       product: plan.product.slug,
       message: undefined,
       expectedAt: undefined,
       checkedAt: new Date().toISOString(),
     });
-    log('submission.pr-opened', { app: 'submission', id: ctx.id, pr: pr.number, attempt: ctx.failures + 1 });
+    const accepted = Date.parse(rec?.createdAt ?? '');
+    log('submission.pr-opened', { app: 'submission', id: ctx.id, pr: pr.number, attempt: ctx.failures + 1, ms: Number.isFinite(accepted) ? Date.now() - accepted : undefined });
     if (opened) await notifySubmitter(env, opened);
     // The job holds the contributor's GitHub identity; the pull request is now the record.
     await env.PHOTOS.delete(jobKey(ctx.id)).catch(() => undefined);

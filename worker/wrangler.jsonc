@@ -96,10 +96,13 @@
   ],
   // EVENTS: what people check with "Is it already on Unearthed?": outcome, website, listing;
   // never the link (src/events.ts). LOOKUPS: every request to a marketplace or the Wayback
-  // Machine, with its outcome and time (src/lookups.ts). Created on the first write; kept 3 months.
+  // Machine, with its outcome and time (src/lookups.ts). METRICS: a count of every event the Worker
+  // logs, with its outcome and how long it took; no IDs (src/log.ts). Created on the first write;
+  // kept 3 months.
   "analytics_engine_datasets": [
     { "binding": "EVENTS", "dataset": "unearthed_listing_checks" },
-    { "binding": "LOOKUPS", "dataset": "unearthed_lookups" }
+    { "binding": "LOOKUPS", "dataset": "unearthed_lookups" },
+    { "binding": "METRICS", "dataset": "unearthed_worker_events" }
   ],
   // Hourly: notice merged or closed submission pull requests. Daily at 05:40 UTC: check every
   // recorded listing (LISTING_CHECKS_CRON in src/index.ts must match). Daily at 17:10 UTC: email

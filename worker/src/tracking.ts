@@ -46,6 +46,8 @@ export interface SubmissionRecord {
   /** When the pull request's state was last read from GitHub. */
   checkedAt?: string;
   pr?: { number: number; url: string };
+  /** When its pull request was opened (for how long the queue and the review took). */
+  prOpenedAt?: string;
   /** The product's slug, once the pull request is open (for the "published" email's link). */
   product?: string;
   /** Why it's waiting or failed. */
@@ -191,24 +193,56 @@ export async function refreshPullRequest(
   if (rec.state !== 'open' || !rec.pr) return rec;
   if (rec.checkedAt && now.getTime() - Date.parse(rec.checkedAt) < maxAgeMs) return rec;
   try {
-    const pr = await gh<{ state: string; merged_at: string | null }>(await token(), 'GET', `/repos/${env.GITHUB_REPO}/pulls/${rec.pr.number}`);
+    const pr = await gh<{ state: string; merged_at: string | null; closed_at?: string | null }>(await token(), 'GET', `/repos/${env.GITHUB_REPO}/pulls/${rec.pr.number}`);
     const state: State = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
-    const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
-    await saveRecord(env.TRACKING, next);
-    if (state !== rec.state) {
-      log('submission.state', { id: rec.id, pr: rec.pr.number, from: rec.state, to: state });
-      await afterFinished(env.TRACKING, next, now);
-      await notifySubmitter(env, next);
-    }
-    if (state !== 'open') {
-      // Tidy up the branch the App made (GitHub may already have deleted it on merge).
-      await gh(await token(), 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`).catch(() => undefined);
-    }
-    return next;
+    return await settle(env, token, rec, state, { at: pr.merged_at ?? pr.closed_at, via: 'hourly', now });
   } catch (e) {
     log('submission.refresh-failed', { app: 'submission', id: rec.id, pr: rec.pr.number, error: errorText(e), ...githubFields(e) }, 'warn');
     return rec; // GitHub unavailable: show what we last knew
   }
+}
+
+/**
+ * The review App's webhook says a pull request from `submission/<id>` closed. Settles the
+ * submission straight away, instead of at the next hourly check. Null if it isn't that
+ * submission's open pull request (a fork can use the same branch name, so the number must match).
+ */
+export async function submissionClosed(
+  env: Env,
+  token: () => Promise<string>,
+  pr: { id: string; number: number; merged: boolean; at?: string | null },
+  now = new Date(),
+): Promise<SubmissionRecord | null> {
+  const rec = await getRecord(env.TRACKING, pr.id);
+  if (!rec || rec.state !== 'open' || rec.pr?.number !== pr.number) return null;
+  return settle(env, token, rec, pr.merged ? 'merged' : 'closed', { at: pr.at, via: 'webhook', now });
+}
+
+/** Save the pull request's state; when it has just finished, log how long its review took, tell the submitter and tidy up. */
+async function settle(
+  env: Env,
+  token: () => Promise<string>,
+  rec: SubmissionRecord,
+  state: State,
+  o: { at?: string | null; via: 'hourly' | 'webhook'; now: Date },
+): Promise<SubmissionRecord> {
+  const { now } = o;
+  const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
+  await saveRecord(env.TRACKING, next);
+  if (state !== rec.state) {
+    const end = Date.parse(o.at ?? '') || now.getTime();
+    const start = Date.parse(rec.prOpenedAt ?? '');
+    log('submission.state', { id: rec.id, pr: rec.pr?.number, from: rec.state, to: state, via: o.via, ms: Number.isFinite(start) ? Math.max(0, end - start) : undefined });
+    await afterFinished(env.TRACKING, next, now);
+    await notifySubmitter(env, next);
+  }
+  if (state !== 'open') {
+    // Tidy up the branch the App made (GitHub may already have deleted it on merge).
+    await token()
+      .then((t) => gh(t, 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`))
+      .catch(() => undefined);
+  }
+  return next;
 }
 
 /** Refresh up to `limit` of these records, oldest-checked first. */

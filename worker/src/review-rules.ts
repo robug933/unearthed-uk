@@ -18,6 +18,7 @@
  */
 import type { Env } from './env.ts';
 import { gh, installationToken, githubFields } from './github.ts';
+import { submissionClosed } from './tracking.ts';
 import { errorText, log } from './log.ts';
 
 export const CHECK_NAME = 'Review rules';
@@ -366,7 +367,13 @@ export async function validSignature(secret: string, body: Uint8Array<ArrayBuffe
 interface WebhookPayload {
   action?: string;
   repository?: { full_name?: string };
-  pull_request?: { number?: number };
+  pull_request?: {
+    number?: number;
+    merged?: boolean;
+    merged_at?: string | null;
+    closed_at?: string | null;
+    head?: { ref?: string; repo?: { full_name?: string } | null };
+  };
   changes?: { base?: unknown };
   merge_group?: Partial<MergeGroup>;
 }
@@ -397,8 +404,12 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
     return refuse(400, 'invalid');
   }
   const action = p.action;
+  // A web submission's pull request (branch submission/<id> in this repository): its lines carry the
+  // submission's id, so one filter follows it from the form to the merge.
+  const head = p.pull_request?.head;
+  const id = head?.repo?.full_name?.toLowerCase() === env.GITHUB_REPO.toLowerCase() ? /^submission\/([\w-]+)$/.exec(head.ref ?? '')?.[1] : undefined;
   const ignored = (reason: string) => {
-    log('review.webhook-ignored', { ...base, action, pr: p.pull_request?.number, reason });
+    log('review.webhook-ignored', { ...base, id, action, pr: p.pull_request?.number, reason });
     return Response.json({ ignored: true }, { status: 202 });
   };
   if (event === 'ping') {
@@ -409,12 +420,20 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
 
   const opts = reviewOptions(env);
   try {
+    if (event === 'pull_request' && action === 'closed') {
+      const number = p.pull_request?.number;
+      if (!id || typeof number !== 'number') return ignored('not a web submission');
+      const token = () => installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_REPO);
+      const done = await submissionClosed(env, token, { id, number, merged: p.pull_request?.merged === true, at: p.pull_request?.merged_at ?? p.pull_request?.closed_at });
+      if (!done) return ignored('submission not open with this pull request');
+      return Response.json({ ok: true, state: done.state });
+    }
     if (event === 'pull_request' || event === 'pull_request_review') {
       const relevant = event === 'pull_request' ? PR_ACTIONS.has(action ?? '') || (action === 'edited' && p.changes?.base !== undefined) : REVIEW_ACTIONS.has(action ?? '');
       const number = p.pull_request?.number;
       if (!relevant || typeof number !== 'number') return ignored('action not checked');
       const d = await checkPullRequest(await reviewToken(env), env.GITHUB_REPO, number, opts);
-      log('review.checked', { ...base, action, pr: number, sha: d.sha, ok: d.ok, title: d.title, posted: d.posted, ms: Date.now() - started });
+      log('review.checked', { ...base, id, action, pr: number, sha: d.sha, ok: d.ok, title: d.title, posted: d.posted, ms: Date.now() - started });
       return Response.json({ ok: d.ok, title: d.title, posted: d.posted });
     }
     if (event === 'merge_group' && action === 'checks_requested') {
@@ -427,7 +446,7 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
     }
     return ignored('event not checked');
   } catch (e) {
-    log('review.webhook-failed', { ...base, action, pr: p.pull_request?.number, error: errorText(e), ...githubFields(e) }, 'error');
+    log('review.webhook-failed', { ...base, id, action, pr: p.pull_request?.number, error: errorText(e), ...githubFields(e) }, 'error');
     return Response.json({ error: 'unavailable' }, { status: 503 });
   }
 }
