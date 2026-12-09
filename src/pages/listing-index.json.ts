@@ -12,7 +12,8 @@ import { getModel } from '../lib/site-data';
 export const GET: APIRoute = async () => {
   const model = await getModel();
   const index: ListingIndex = {
-    marketplaces: model.marketplaces.map((m) => ({
+    // The test shop too, so its links can be tried.
+    marketplaces: [...model.marketplaces, ...model.testMarketplaces].map((m) => ({
       id: m.id,
       data: { name: m.data.name, domains: m.data.domains, short_link_domains: m.data.short_link_domains, listing_id: m.data.listing_id },
     })),

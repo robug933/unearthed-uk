@@ -1,0 +1,65 @@
+---
+/**
+ * A made-up listing in the test shop (src/lib/test-shop.ts). A plain page, not the site's layout:
+ * it stands in for a marketplace's page, and is read the same way (JSON-LD, the page title, and the
+ * embedded details the test shop's adapter reads). Never indexed.
+ */
+import { TEST_DETAILS_ID, TEST_LISTINGS, type TestListing } from '../../lib/test-shop';
+
+export function getStaticPaths() {
+  return TEST_LISTINGS.map((l) => ({ params: { id: l.id }, props: { l } }));
+}
+
+const { l } = Astro.props as { l: TestListing };
+const d = l.details ?? {};
+const ld =
+  l.page === 'listing'
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: d.title,
+        ...(d.brand && { brand: { '@type': 'Brand', name: d.brand } }),
+        ...(d.modelNumber && { mpn: d.modelNumber }),
+        ...(d.ean && { gtin13: d.ean }),
+        offers: {
+          '@type': 'Offer',
+          ...(d.priceGbp !== undefined && { price: d.priceGbp.toFixed(2), priceCurrency: 'GBP' }),
+          availability: l.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+          ...(d.sellerName && { seller: { '@type': 'Organization', name: d.sellerName } }),
+        },
+      }
+    : undefined;
+// In a <script> element, "</" would end it early.
+const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+---
+
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {l.page === 'listing' && <title>{d.title} | Unearthed test shop</title>}
+    {l.page === 'blocked' && <title>Checking your browser</title>}
+    {l.page === 'ended' && <title>Listing ended | Unearthed test shop</title>}
+    {ld && <script type="application/ld+json" set:html={json(ld)} />}
+    {l.page === 'listing' && <script type="application/json" id={TEST_DETAILS_ID} set:html={json(d)} />}
+  </head>
+  <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem">
+    <p style="background: #fff3cd; padding: 0.75rem">
+      <strong>Not a real shop.</strong> A made-up listing for testing Unearthed's online form (<code>{l.id}</code>): {l.purpose}
+    </p>
+    {
+      l.page === 'listing' && (
+        <>
+          <h1>{d.title}</h1>
+          {d.priceGbp !== undefined && <p>£{d.priceGbp.toFixed(2)}</p>}
+          <p>{l.inStock ? 'In stock' : 'Currently unavailable'}</p>
+          {d.sellerName && <p>Sold by {d.sellerName}</p>}
+        </>
+      )
+    }
+    {l.page === 'ended' && <p>This item is no longer available.</p>}
+    {l.page === 'blocked' && <p>Please confirm you are not a robot: are you a robot?</p>}
+  </body>
+</html>

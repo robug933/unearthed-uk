@@ -121,9 +121,13 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
     reportIds.set(r.id, r);
   }
 
+  // The test shop (src/lib/test-shop.ts) is for trying the form: nothing on it may be merged.
+  const testShops = new Set(parsed.marketplaces.filter((m) => m.data.test).map((m) => m.id));
+  const TEST_SHOP = 'is in the test shop, which is only for trying the online form: close this pull request rather than merge it';
   for (const s of raw.sellers) {
     const [mp, nativeId] = s.id.split('/') as [string, string];
     if (!mpRules.has(mp)) add('error', fileOf(s), `folder "${mp}" is not a marketplace in data/marketplaces/`);
+    if (testShops.has(mp)) add('error', fileOf(s), `this seller ${TEST_SHOP}`);
     if (!/^[A-Za-z0-9._-]+$/.test(nativeId)) add('error', fileOf(s), 'file name may only use letters, digits, ".", "_" and "-"');
   }
 
@@ -144,6 +148,7 @@ export async function validateData(dataDir: string, opts: { checkPhotos?: boolea
       add('error', f, `folder "${mpId}" is not a marketplace in data/marketplaces/`);
       continue;
     }
+    if (testShops.has(mpId)) add('error', f, `this listing ${TEST_SHOP}`);
     if (!NATIVE_ID_RE.test(nativeId)) add('error', f, 'file name may only use letters, digits, "_" and "-"');
     const normal = normaliseListingId(nativeId, rules);
     if (normal !== nativeId) {

@@ -266,7 +266,10 @@ export interface SiteStats {
 
 export interface Model {
   options: ModelOptions;
+  /** Without the test shop. */
   marketplaces: MarketplaceView[];
+  /** The test shop (`test: true`): only its link rules are used, by the listing index. */
+  testMarketplaces: MarketplaceView[];
   sellers: SellerView[];
   listings: ListingView[];
   products: ProductView[];
@@ -688,7 +691,8 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
 
   return {
     options,
-    marketplaces: [...marketplace.values()].sort((a, b) => b.stats.listings - a.stats.listings || a.data.name.localeCompare(b.data.name)),
+    marketplaces: [...marketplace.values()].filter((m) => !m.data.test).sort((a, b) => b.stats.listings - a.stats.listings || a.data.name.localeCompare(b.data.name)),
+    testMarketplaces: [...marketplace.values()].filter((m) => m.data.test),
     sellers: [...seller.values()].sort((a, b) => a.data.name.localeCompare(b.data.name)),
     listings: [...listing.values()],
     products,

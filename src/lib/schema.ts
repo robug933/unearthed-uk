@@ -116,6 +116,11 @@ export const marketplaceSchema = z.strictObject({
       url: webUrl.optional(),
     })
     .optional(),
+  /**
+   * The test shop on our own site (src/lib/test-shop.ts): hidden from the site, and no listing or
+   * seller on it can be merged.
+   */
+  test: z.boolean().default(false),
   notes: text.optional(),
 });
 
