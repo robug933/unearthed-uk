@@ -96,7 +96,7 @@ const gauges = await sql<Gauge>(
 const latest = await sql<{ state: string; count: number; oldest: number; at: string }>(
   `SELECT blob4 AS state, double2 AS count, double1 AS oldest, timestamp AS at
    FROM ${DATASET} WHERE timestamp > NOW() - INTERVAL '2' HOUR AND blob2 = 'gauge' AND blob1 = 'submissions.in-progress'
-   ORDER BY timestamp DESC LIMIT 4`,
+   ORDER BY at DESC LIMIT 4`,
 );
 console.log(`\nIn progress (measured hourly)\n`);
 if (latest.length) {
