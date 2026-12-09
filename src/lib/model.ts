@@ -783,7 +783,7 @@ function buildTimeline(p: ProductView): TimelineEvent[] {
         kind: 'check',
         title:
           c.status === 'live'
-            ? `Still on sale on ${where(l)}`
+            ? `${l.hasProblems ? 'Still on sale' : 'On sale'} on ${where(l)}`
             : c.status === 'removed'
               ? `Listing removed from ${where(l)}`
               : `Listing unavailable on ${where(l)}`,

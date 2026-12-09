@@ -4,11 +4,13 @@ import { LISTING_STATUS_LABEL } from '../lib/format';
 
 interface Props {
   status: ListingStatus;
+  /** A listing with only "no problems found" reports: being on sale or removed is neither bad nor good. */
+  neutral?: boolean;
 }
-const { status } = Astro.props;
+const { status, neutral = false } = Astro.props;
 const cls = {
-  live: 'bg-alert text-paper',
-  removed: 'bg-ok-soft text-ok border border-ok/40',
+  live: neutral ? 'bg-sunken text-ink border border-line' : 'bg-alert text-paper',
+  removed: neutral ? 'bg-sunken text-ink border border-line' : 'bg-ok-soft text-ok border border-ok/40',
   unavailable: 'bg-sunken text-ink border border-line',
   unknown: 'bg-sunken text-muted border border-line',
 }[status];

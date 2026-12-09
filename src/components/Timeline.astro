@@ -6,11 +6,16 @@ interface Props {
   events: TimelineEvent[];
   today: string;
   stillOnSale: boolean;
+  /** Only "no problems found" reports: being on sale isn't a warning, and removal isn't good news. */
+  checked?: boolean;
 }
-const { events, today, stillOnSale } = Astro.props;
+const { events, today, stillOnSale, checked = false } = Astro.props;
 
 function dot(e: TimelineEvent): string {
-  if (e.kind === 'check') return e.outcome === 'live' ? 'bg-alert' : e.outcome === 'removed' ? 'bg-ok' : 'bg-muted';
+  if (e.kind === 'check') {
+    if (checked || (e.listing && !e.listing.hasProblems)) return 'bg-muted';
+    return e.outcome === 'live' ? 'bg-alert' : e.outcome === 'removed' ? 'bg-ok' : 'bg-muted';
+  }
   if (e.kind === 'action') return e.outcome === 'declined' || e.outcome === 'ignored' ? 'bg-alert' : 'bg-ink';
   return 'bg-ink';
 }
@@ -45,11 +50,14 @@ function dot(e: TimelineEvent): string {
   {
     stillOnSale && (
       <li class="relative ml-6">
-        <span class="absolute top-1.5 -left-[2.0625rem] h-4 w-4 animate-pulse rounded-full border-4 border-paper bg-alert" aria-hidden="true" />
+        <span
+          class:list={['absolute top-1.5 -left-[2.0625rem] h-4 w-4 rounded-full border-4 border-paper', checked ? 'bg-muted' : 'animate-pulse bg-alert']}
+          aria-hidden="true"
+        />
         <time datetime={today} class="eyebrow">
           Today
         </time>
-        <p class="font-bold text-alert">Still on sale</p>
+        <p class:list={['font-bold', !checked && 'text-alert']}>{checked ? 'On sale' : 'Still on sale'}</p>
       </li>
     )
   }
