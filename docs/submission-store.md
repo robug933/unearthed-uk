@@ -22,15 +22,15 @@ Independent of each other and of everything later; either order.
 
 | PR | What | Where |
 |---|---|---|
-| 1 | **Reads stop calling GitHub.** Remove the GitHub refresh from `/api/submissions` and `/api/submissions/<id>`; give the one-submission page a short edge cache (rule 3) | worker/src/index.ts, tracking.ts |
+| 1 | **Reads stop calling GitHub.** Remove the GitHub refresh from `/api/submissions` and `/api/submissions/<id>`; give the one-submission page and `GET /api/status` a 30-second edge cache (rule 3) | worker/src/index.ts, tracking.ts |
 | 2 | **Smaller previews for new photos:** 512px JPEG, quality 68 | scripts/lib/photo-store.ts, src/scripts/submit-online.ts |
 
 ### Phase 2: photos out of the site build
 
 | PR | What | Where |
 |---|---|---|
-| 3 | **The site's sizes made in R2.** After each merge, the *Move photos to R2* workflow makes any missing `<sha256>-<width>.webp`; run it once by hand for the photos already published. The site doesn't use them yet | .github/workflows/photos.yml, scripts/ |
-| 4 | **The site uses them.** Image URLs point to R2; width and height come from the preview in git; the build no longer downloads photos (scripts/fetch-photos.ts leaves `build`); a size not made yet falls back to the preview, and photos.yml starts a deploy after making new sizes | src/lib/images.ts, package.json, .github/workflows/photos.yml |
+| 3 | **The site's sizes made in R2.** After each merge, the *Move photos to R2* workflow makes any missing `<sha256>-<width>.webp`; run it once by hand for the photos already published. *Remove a photo* deletes them too. The site doesn't use them yet | .github/workflows/photos.yml, .github/workflows/remove-photo.yml, scripts/ |
+| 4 | **The site uses them.** Image URLs point to R2; width and height come from the preview in git; the build no longer downloads photos (scripts/fetch-photos.ts leaves `build`); a photo not in `sizes.json` falls back to the preview, and photos.yml starts a deploy after making new sizes | src/lib/images.ts, package.json, .github/workflows/photos.yml |
 
 Done when a build downloads no photos.
 
@@ -39,12 +39,12 @@ Done when a build downloads no photos.
 | PR | What | Where |
 |---|---|---|
 | 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ |
-| 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch | .github/workflows/verify.yml, scripts/verify-pr.ts |
+| 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts |
 | 7 | **`/verify` on forks: the replacement pull request.** `verified/<N>` branch, the original closed with a link, the contributor credited. `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`) |
 | 8 | **"Review rules" accepts a replacement** without a second approval, under the four conditions below, with a test for each failing alone | worker/src/review-rules.ts |
-| 9 | **Every photo needs a `sha256`.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. Every photo on `main` has one today (13 of 13) | scripts/lib/validate-data.ts |
+| 9 | **Every photo needs a `sha256`.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` has one today (13 of 13) | scripts/lib/validate-data.ts, .github/workflows/ci.yml |
 
-PR 9 goes last: before PRs 6 and 7, hand-made pull requests would have no way to pass it. Done
+PR 9 goes last: before PRs 6 and 7, hand-made pull requests would have no way through the merge queue. Done
 when a hand-made pull request with full photos merges with previews only, through `/verify` and
 no second approval.
 
@@ -62,6 +62,48 @@ May wait until after the account move (see "Open questions"); decide when phase 
 | 15 | **KV's submission keys removed,** a week or two after PR 14: `active:`, `user:`, `open:`, `photos:`, `cleanup:`, `compact()`, `listRecords` | worker/src/tracking.ts |
 
 Done when no submission state or limit is in KV.
+
+### Details decided for each pull request
+
+So each pull request can be done without stopping to ask.
+
+- **PR 1, cache times:** 30 seconds for the one-submission page and `GET /api/status`, the same
+  as the list. A submitter may see "queued" for up to 30 seconds after it changes.
+- **PR 2:** the photo move treats anything up to 1.25 × the preview edge as already a preview, so
+  at 512px the old 640px previews still count (640 = 512 × 1.25) and aren't processed again.
+- **PR 3, the sizes:** WebP at quality 78 (today's `getImage` setting in src/lib/images.ts), at
+  640px and 1600px, in the public bucket with the same cache headers as the full photo
+  (`PHOTO_CACHE`). The workflow keeps `sizes.json` in the public bucket: the hashes whose sizes
+  are all made. *Remove a photo* (remove-photo.yml) deletes `<sha256>-640.webp` and
+  `<sha256>-1600.webp` as well, clears their cache, and takes the hash out of `sizes.json`.
+- **PR 4, which sizes exist:** the build reads `sizes.json` once from `PHOTOS_URL`. A photo not in
+  it, or no file at all (tests, no network), uses the preview from git, as builds do now without
+  the full photo.
+- **PR 6, the trail:** `/verify` adds the label `verified` to the pull request. A workflow on pull
+  request pushes (`pull_request_target`, `synchronize`) re-slims pull requests from this
+  repository that carry it, with the same two-job split and never running the pull request's
+  code. The bot's reply to `/verify` ends with a hidden marker:
+  `<!-- unearthed:verified pr=<N> sha=<head commit verified> by=<login> -->`.
+- **PR 7, the replacement:** its description carries the same marker. The commit credits the
+  contributor as `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`, the form web
+  submissions use (worker/src/jobs.ts). The original is closed with a comment linking the
+  replacement.
+- **PR 8, trusting the marker:** the Worker uses it only to know where to look. It then checks
+  #N's comments for the `/verify` comment itself, by `by`, after the commit `sha` was pushed;
+  that `by` is in the owning team now; and that #N was closed by the submission App. Each
+  condition has its own failing test.
+- **PR 9, where the rule applies:** in `merge_group` runs and pushes to `main`, and only to
+  `data/` (the test fixtures in tests/fixtures/ have no hashes). On a pull request the check stays
+  green, so a contributor waiting for review doesn't see a failure; the merge queue is what
+  refuses.
+- **PR 12, names:** binding `SUBMISSION_STORE`, class `SubmissionStore`, instance `main`,
+  migration tag `v1` with `new_sqlite_classes` (key-value API only), location hint `weur`.
+  Tests use an in-memory fake of its storage, like the `memoryKv` helper in tests/unit/helpers.ts:
+  the unit tests don't run real Workers.
+- **PRs 13 and 14, keeping to the privacy page:** it says records are kept a year after the pull
+  request finishes and the limit counts for two days (src/pages/about/privacy.astro). Counters
+  get `expiresAt` two days on; `sweep` keeps the year. If the page names where things are kept,
+  update it in the same pull request.
 
 ### Later, only if volume calls for it
 
@@ -275,7 +317,8 @@ Worker can't run sharp, so it doesn't make them.
 The site then links to `PHOTOS_URL/<sha256>-<width>.webp` instead of building images. It gets
 each photo's width and height, for layout, from the preview in git (same shape), so the build
 downloads nothing. The deploy after a merge can run before the sizes are made, so the build
-checks which sizes exist and uses the preview from git for any that don't; the workflow starts
+reads `sizes.json` (the hashes whose sizes are made) and uses the preview from git for any
+others; the workflow starts
 another deploy whenever it made new sizes, so the fallback lasts minutes.
 
 Cloudflare's image resizing at the edge would also work, with nothing stored. It's charged by
