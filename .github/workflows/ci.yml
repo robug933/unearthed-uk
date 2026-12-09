@@ -192,12 +192,25 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # The system libraries come from Ubuntu's package mirror (they can't be cached), usually in
+      # 10-35 seconds. A stuck mirror can hang it, so each try gives up after a few minutes and
+      # the step tries once more.
       - name: Install the browser
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: |
+          timeout 240 npx playwright install --with-deps chromium || {
+            echo "::warning::Installing the browser didn't finish; trying again."
+            sudo dpkg --configure -a || true
+            timeout 300 npx playwright install --with-deps chromium
+          }
       - name: Install the browser's system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: |
+          timeout 120 npx playwright install-deps chromium || {
+            echo "::warning::Installing the browser's system libraries didn't finish (a slow package mirror?); trying again."
+            sudo dpkg --configure -a || true
+            timeout 180 npx playwright install-deps chromium
+          }
       - run: npm run build
       - run: npm run linkcheck
       - run: npm run test:e2e
