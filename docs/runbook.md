@@ -49,6 +49,8 @@ The merge queue waits for every required check: Validate data, Test and build, P
   - `api.refused` and `api.error`, plus `auth.*`;
   - `cron.*`, `listing-check`, `photos.*`, `email.*`, `watch.*`, `contact.*` and `ai.*`.
 
+  Each line's `message` (the summary shown in the list) is the event and its fields on one line, for example `api.refused POST /api/submit 400 code=bad-photo` or `submission.pr-opened app=submission id=… pr=68 attempt=1`.
+
   Logs never hold email addresses, IP addresses or what anyone wrote ([worker/src/log.ts](../worker/src/log.ts)).
 - **A bad Worker deploy:** revert the pull request (the merge queue redeploys), or `npx wrangler rollback --config worker/wrangler.jsonc` for the previous version straight away.
 

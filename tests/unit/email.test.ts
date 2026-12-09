@@ -99,7 +99,7 @@ describe('logging', () => {
     logSink.write = (level, line) => void lines.push({ level, ...line });
     try {
       log('test', { kept: 1, dropped: undefined });
-      expect(lines[0]).toEqual({ level: 'info', event: 'test', kept: 1 });
+      expect(lines[0]).toEqual({ level: 'info', event: 'test', kept: 1, message: 'test kept=1' });
       const { env: e, mail } = env();
       await askToWatch(e, 'someone@example.com', lamp);
       await confirmWatch(e, tokenFrom(mail[0]!.text));
@@ -111,6 +111,11 @@ describe('logging', () => {
       expect(all).not.toContain('Hi');
       expect(all).not.toContain('example.com');
       expect(lines[2]).toMatchObject({ error: 'to [address]' });
+      expect(lines[2]!.message).toBe('email.not-sent kind=test — to [address]');
+      log('api.error', { method: 'POST', path: '/api/submit', status: 502, error: 'boom for a@b.com', github: 500 });
+      expect(lines[3]!.message).toBe('api.error POST /api/submit 502 github=500 — boom for [address]');
+      log('mine', { message: 'Hand-written', n: 2 });
+      expect(lines[4]!.message).toBe('Hand-written');
     } finally {
       logSink.write = write;
     }

@@ -5,6 +5,10 @@
  * (which GitHub App was used), `id` (a submission), `pr`, `delivery` (a webhook delivery, as shown
  * in the App's Recent deliveries on GitHub) and so on.
  *
+ * Each line also has a `message`, the one-line summary the Observability list shows, such as
+ * `api.refused POST /api/submit 400 code=bad-photo`. It is made from the event and its fields, so
+ * it holds nothing the fields don't; a caller can pass its own `message` field instead.
+ *
  * Never log email addresses, tokens or other secrets, names, IP addresses, request bodies, or
  * anything a person wrote. GitHub account numbers, references (submission IDs, pull request
  * numbers, commit SHAs, listing IDs), outcomes and counts are fine. The privacy page says so.
@@ -32,7 +36,31 @@ const scrub = (v: Value): Value =>
 export function log(event: string, fields: Fields = {}, level: Level = 'info'): void {
   const line: Record<string, unknown> = { event };
   for (const [k, v] of Object.entries(fields)) if (v !== undefined) line[k] = scrub(v);
+  if (typeof line.message !== 'string') line.message = summarise(event, line);
   logSink.write(level, line);
+}
+
+const MESSAGE_MAX = 300;
+const FIELD_MAX = 80;
+const short = (v: unknown): string => {
+  const s = Array.isArray(v) ? v.join(',') : String(v);
+  return s.length > FIELD_MAX ? `${s.slice(0, FIELD_MAX - 1)}…` : s;
+};
+
+/** `event METHOD path status k=v … — error`: the request first, the error last, everything else between. */
+function summarise(event: string, line: Record<string, unknown>): string {
+  const parts = [event];
+  const { method, path, status, error } = line;
+  if (typeof method === 'string' && typeof path === 'string') parts.push(`${method} ${path}`);
+  if (typeof status === 'number') parts.push(String(status));
+  for (const [k, v] of Object.entries(line)) {
+    if (k === 'event' || k === 'error' || (k === 'status' && typeof status === 'number')) continue;
+    if ((k === 'method' || k === 'path') && typeof method === 'string' && typeof path === 'string') continue;
+    parts.push(`${k}=${short(v)}`);
+  }
+  let text = parts.join(' ');
+  if (error !== undefined) text += ` — ${String(error)}`;
+  return text.length > MESSAGE_MAX ? `${text.slice(0, MESSAGE_MAX - 1)}…` : text;
 }
 
 /** An error's message, short enough for a log line. */
