@@ -398,7 +398,7 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
   }
   const action = p.action;
   const ignored = (reason: string) => {
-    log('review.webhook-ignored', { ...base, action, reason });
+    log('review.webhook-ignored', { ...base, action, pr: p.pull_request?.number, reason });
     return Response.json({ ignored: true }, { status: 202 });
   };
   if (event === 'ping') {

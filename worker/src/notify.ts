@@ -93,6 +93,7 @@ export async function notifySubmitter(env: Env, rec: SubmissionRecord): Promise<
       sent = await sendEmail(env, {
         to,
         kind: `submission-${rec.state}`,
+        about: `Submission ${rec.id}`,
         subject: m.subject,
         text: `${m.body}\n${footer([`You asked for emails about this submission. Stop them: ${stop.page}`])}`,
         unsubscribe: stop.oneClick,

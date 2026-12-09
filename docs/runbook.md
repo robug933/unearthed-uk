@@ -45,11 +45,11 @@ The merge queue waits for every required check: Validate data, Test and build, P
 - **Worker logs:** Cloudflare dashboard → Workers & Pages → unearthed → Observability (kept up to a week), or live with `npx wrangler tail --config worker/wrangler.jsonc`. Each line has an `event` to filter on, for example:
   - `submission.*` (`id` is the submission's reference), plus `queue.retry`;
   - `review.*` (`delivery` matches the review App's Recent deliveries on GitHub);
-  - `github.token` (`app` says which App, with the permissions asked for), `github.rate-limit-low` and `github.rate-limited`;
+  - `github.token` (`app` says which App, with the permissions asked for), `github.rate-limit-low` and `github.rate-limited`, `github.issue` (an issue we opened, or found already open) and `github.pr-opened` (a self-merging PR, such as the listing checks');
   - `api.refused` and `api.error`, plus `auth.*`;
   - `cron.*`, `listing-check`, `photos.*`, `email.*`, `watch.*`, `contact.*` and `ai.*`.
 
-  Each line's `message` (the summary shown in the list) is the event and its fields on one line, for example `api.refused POST /api/submit 400 code=bad-photo` or `submission.pr-opened app=submission id=… pr=68 attempt=1`.
+  Each line's `message` (the summary shown in the list) starts with what it's about, then the event in brackets, for example `Submission 2026-12-08-ymtf: opened PR #66 (attempt 1) [submission.pr-opened]`, `Issue #70: opened (submission-failed) "Web submission … failed" [github.issue]` or `Listing amazon-b0…: recorded, live → removed (…) [listing-check]`. To find everything about one thing, search the messages for its reference: `Submission 2026-12-08-ymtf`, `PR #66`, `Product …`, `Listing …`.
 
   Logs never hold email addresses, IP addresses or what anyone wrote ([worker/src/log.ts](../worker/src/log.ts)).
 - **A bad Worker deploy:** revert the pull request (the merge queue redeploys), or `npx wrangler rollback --config worker/wrangler.jsonc` for the previous version straight away.

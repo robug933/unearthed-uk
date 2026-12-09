@@ -111,11 +111,14 @@ describe('logging', () => {
       expect(all).not.toContain('Hi');
       expect(all).not.toContain('example.com');
       expect(lines[2]).toMatchObject({ error: 'to [address]' });
-      expect(lines[2]!.message).toBe('email.not-sent kind=test — to [address]');
-      log('api.error', { method: 'POST', path: '/api/submit', status: 502, error: 'boom for a@b.com', github: 500 });
-      expect(lines[3]!.message).toBe('api.error POST /api/submit 502 github=500 — boom for [address]');
+      expect(lines[1]!.message).toBe('Product example-lamp: watch-confirm email sent [email.sent]');
+      expect(lines[2]!.message).toBe('test email not sent: to [address] [email.not-sent]');
+      log('submission.pr-opened', { app: 'submission', id: '2026-12-08-ymtf', pr: 66, attempt: 1 });
+      expect(lines[3]!.message).toBe('Submission 2026-12-08-ymtf: opened PR #66 (attempt 1) [submission.pr-opened]');
+      log('api.error', { method: 'POST', path: '/api/submit', error: 'boom for a@b.com', github: 500 });
+      expect(lines[4]!.message).toBe('POST /api/submit: unexpected error (GitHub 500): boom for [address] [api.error]');
       log('mine', { message: 'Hand-written', n: 2 });
-      expect(lines[4]!.message).toBe('Hand-written');
+      expect(lines[5]!.message).toBe('Hand-written');
     } finally {
       logSink.write = write;
     }

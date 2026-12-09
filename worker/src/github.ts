@@ -322,6 +322,7 @@ export async function proposeChanges(
     body: message.split('\n').slice(2).join('\n'),
   });
   if (p.labels?.length) await gh(token, 'POST', `${r}/issues/${made.number}/labels`, { labels: p.labels }).catch(() => undefined);
+  log('github.pr-opened', { pr: made.number, branch: p.branch, files: files.length, skipped: skipped.length ? skipped : undefined });
   await enableAutoMerge(token, made.node_id).catch((e) => log('github.auto-merge-failed', { pr: made.number, error: errorText(e) }, 'warn'));
   return { pr: { url: made.html_url, number: made.number, sha }, skipped };
 }
@@ -340,13 +341,17 @@ async function enableAutoMerge(token: string, pullRequestId: string): Promise<vo
  * problem doesn't open a new issue every day). Returns the issue's URL.
  */
 export async function openIssueOnce(token: string, repo: string, p: { title: string; body: string; label: string }): Promise<string> {
-  const open = await gh<{ title: string; html_url: string; pull_request?: unknown }[]>(
+  const open = await gh<{ number: number; title: string; html_url: string; pull_request?: unknown }[]>(
     token,
     'GET',
     `/repos/${repo}/issues?state=open&labels=${encodeURIComponent(p.label)}&per_page=100`,
   );
   const same = open.find((i) => !i.pull_request && i.title === p.title);
-  if (same) return same.html_url;
-  const made = await gh<{ html_url: string }>(token, 'POST', `/repos/${repo}/issues`, { title: p.title, body: p.body, labels: [p.label] });
+  if (same) {
+    log('github.issue', { issue: same.number, label: p.label, title: p.title, existing: true });
+    return same.html_url;
+  }
+  const made = await gh<{ number: number; html_url: string }>(token, 'POST', `/repos/${repo}/issues`, { title: p.title, body: p.body, labels: [p.label] });
+  log('github.issue', { issue: made.number, label: p.label, title: p.title, existing: false });
   return made.html_url;
 }
