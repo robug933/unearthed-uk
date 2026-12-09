@@ -1,0 +1,9 @@
+product: lumora-lx-200
+url: https://unearthed.org.uk/test-products/ok-001/
+title_as_listed: Lumora LX-200 Vintage Wooden Table Lamp Base, E27, 230V
+seller: unearthed-test/test-seller-1
+sold_by: third-party
+fulfilled_by: marketplace
+checks:
+  - date: 2026-12-09
+    status: live
