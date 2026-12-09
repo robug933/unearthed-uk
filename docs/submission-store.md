@@ -1,6 +1,6 @@
 # Design: web submissions, limits and photos
 
-Status: being built (from 2026-12-09). Phases 1 and 2 done (#74–#77); phase 3 next. CLAUDE.md's "Next" list points here.
+Status: being built (from 2026-12-09). Phases 1 and 2 done (#74–#77); phase 3 under way: PR 5 done (#78). CLAUDE.md's "Next" list points here.
 The account is on Workers Paid ($5 a month), which includes Durable Objects.
 
 ## Target architecture
@@ -150,7 +150,7 @@ Done when a build downloads no photos.
 
 | PR | What | Where | Done |
 |---|---|---|---|
-| 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ | |
+| 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ | #78 (scripts/lib/slim-photos.ts) |
 | 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts | |
 | 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches. The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`), worker/src/cleanup.ts | |
 | 8 | **Every photo needs a `sha256` and must be preview-sized.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` passes today (13 of 13 have a hash; the largest edge is 640px) | scripts/lib/validate-data.ts, .github/workflows/ci.yml | |

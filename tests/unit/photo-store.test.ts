@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { makePreview, setPhotoHash, PREVIEW } from '../../scripts/lib/photo-store.ts';
+import { makePreview, setPhotoHash, PREVIEW, PREVIEW_TOLERANCE } from '../../scripts/lib/photo-store.ts';
 
 describe('setPhotoHash', () => {
   const report = `---
@@ -38,6 +38,6 @@ describe('makePreview', () => {
     expect(Math.max(meta.width!, meta.height!)).toBe(PREVIEW.maxEdge);
   });
   it('still counts the older 640px previews as previews (anything up to 1.25 × the edge)', () => {
-    expect(PREVIEW.maxEdge * 1.25).toBeGreaterThanOrEqual(640);
+    expect(PREVIEW.maxEdge * PREVIEW_TOLERANCE).toBeGreaterThanOrEqual(640);
   });
 });

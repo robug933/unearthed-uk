@@ -2,7 +2,7 @@
  * Everything `npm run validate` checks. Kept separate from the CLI so tests can call it.
  */
 import { TODO_ACCOUNT, TODO_DESCRIPTION } from './scaffold.ts';
-import { PREVIEW, cachedPhoto, sha256Hex } from './photo-store.ts';
+import { PREVIEW, PREVIEW_TOLERANCE, cachedPhoto, sha256Hex } from './photo-store.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp, { type Metadata } from 'sharp';
@@ -410,7 +410,7 @@ export async function checkPhoto(filePath: string, opts: { preview?: boolean } =
     return issues;
   }
   const edge = Math.max(meta.width ?? 0, meta.height ?? 0);
-  if (opts.preview && edge > PREVIEW.maxEdge * 1.25) {
+  if (opts.preview && edge > PREVIEW.maxEdge * PREVIEW_TOLERANCE) {
     issues.push({ level: 'warning', file: f, message: `is a preview (the full photo is stored by its sha256) but is ${meta.width}×${meta.height}px; previews should be at most ${PREVIEW.maxEdge}px` });
   }
   if (edge > PHOTO_LIMITS.maxEdge) {

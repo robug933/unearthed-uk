@@ -22,6 +22,8 @@ import { isMap, isSeq, parseDocument } from 'yaml';
  * those 640px ones still do. src/scripts/submit-online.ts has a copy for the web form.
  */
 export const PREVIEW = { maxEdge: 512, quality: 68 };
+/** Anything up to PREVIEW_TOLERANCE × maxEdge is already a preview. */
+export const PREVIEW_TOLERANCE = 1.25;
 export const SHA256_RE = /^[a-f0-9]{64}$/;
 
 export const photoCacheDir = () => path.resolve(process.env.PHOTO_CACHE || '.photos');
