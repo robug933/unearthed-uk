@@ -22,9 +22,9 @@ export interface SlimPlan {
   deletions: string[];
   /** Full photos to store; `file` is a name in photos/. */
   photos: { sha256: string; path: string; file: string }[];
-  level?: string;
+  level: string;
   note?: string;
-  /** Who asked (`/verify`) or pushed (a re-slim). */
+  /** Who commented `/verify`. */
   by: string;
 }
 
@@ -39,10 +39,15 @@ export const touchedPaths = (files: PrFile[]) => [...new Set(files.flatMap((f) =
 /** Paths outside data/: `/verify` only slims data pull requests. */
 export const outsideData = (files: PrFile[]) => touchedPaths(files).filter((p) => !isUnderData(p));
 
-/** Files `main` changed since the pull request branched that the pull request changes too. */
-export function changedOnBoth(prFiles: PrFile[], mainChanged: string[]): string[] {
-  const touched = new Set(touchedPaths(prFiles));
-  return [...new Set(mainChanged.filter((p) => touched.has(p)))];
+/**
+ * Files the pull request touches that `main` has changed since the pull request branched from it:
+ * each path's blob at the merge base against at `main` (null where it doesn't exist). Exact, file
+ * by file, rather than from a list of what changed on main, which GitHub cuts off at 300 files.
+ */
+export async function staleWith(prFiles: PrFile[], blobAt: (ref: string, path: string) => Promise<string | null>, mergeBase: string, main: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const p of touchedPaths(prFiles)) if ((await blobAt(mergeBase, p)) !== (await blobAt(main, p))) out.push(p);
+  return out;
 }
 
 /** The plan's own shape: for this pull request, at a full commit SHA, with file names that stay in the plan directory. */
@@ -89,6 +94,7 @@ export const verifiedMarker = (pr: number, sha: string, by: string) => `<!-- une
 /** The temporary branch the commit is built on: only the App can create verified/ branches. */
 export const workBranch = (pr: number) => `verified/slim-${pr}`;
 
+/** On a pull request /verify has slimmed (and, from PR 7, on a replacement). */
 export const VERIFIED_LABEL = 'verified';
 
 export const STALE_MESSAGE = (paths: string[]) =>

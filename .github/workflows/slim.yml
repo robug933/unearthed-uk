@@ -1,9 +1,9 @@
 # Slims a pull request from a branch in this repository before it merges: its full photos go to R2,
 # and the branch becomes one GitHub-signed commit on top of main with previews in their place, so
 # full photos never reach main's history (docs/submission-store.md, phase 3). Called by verify.yml
-# (`/verify`) and verified-push.yml (a push to a pull request already verified).
+# (`/verify`), after it has checked the commenter can write to the repository.
 #
-# Security: callers run on comments or pushes from anyone, and the images are strangers'. So each
+# Security: comments come from anyone, and the images are strangers'. So each
 # job has only what it needs, and none runs code from the pull request (scripts/verify-slim.ts runs
 # from the default branch):
 #   prepare  no secrets, read-only token: reads the pull request at one commit SHA, decodes and
@@ -22,17 +22,13 @@ on:
         type: number
         required: true
       actor:
-        description: Who asked (/verify) or pushed
+        description: Who commented /verify
         type: string
         required: true
       comment_body:
         description: The /verify comment
         type: string
-        default: ''
-      reslim:
-        description: A push to a verified pull request (no comment; the level stays)
-        type: boolean
-        default: false
+        required: true
     outputs:
       slim:
         description: '"true" if it slimmed (or tried to)'
@@ -72,7 +68,6 @@ jobs:
           PR_NUMBER: ${{ inputs.pr }}
           ACTOR: ${{ inputs.actor }}
           COMMENT_BODY: ${{ inputs.comment_body }}
-          RESLIM: ${{ inputs.reslim }}
         run: npx tsx scripts/verify-slim.ts prepare
       - if: steps.plan.outputs.slim == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

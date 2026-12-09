@@ -222,7 +222,7 @@ The full guide, for the reviewer teams too, is [docs/reviewing.md](docs/reviewin
   submission branches themselves: suggest any other edit in your review (or ask a maintainer).
   On a branch in this repository with full-size photos, `/verify` also slims it before merge: the
   full photos go to R2, and the branch is replaced by one commit on top of `main` with previews,
-  which needs approving again. Pushes after that are slimmed again.
+  which needs approving again. After any later push, comment `/verify` again.
 
 ### Merging duplicate products
 

@@ -403,7 +403,7 @@ resource "github_issue_label" "submission" {
   color      = "ededed"
 }
 
-# On pull requests /verify has slimmed; a push to one is slimmed again (.github/workflows/verified-push.yml).
+# On pull requests /verify has slimmed (.github/workflows/slim.yml).
 resource "github_issue_label" "verified" {
   repository  = github_repository.site.name
   name        = "verified"

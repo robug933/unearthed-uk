@@ -31,7 +31,7 @@ flowchart LR
   subgraph GH["GitHub: unearthed-report/uk"]
     repo[("main<br/>data/ with previews")]
     prs["Pull requests<br/>+ merge queue"]
-    actions["Actions<br/>ci · deploy · photos<br/>verify · slim · verified-push<br/>remove-photo · infra"]
+    actions["Actions<br/>ci · deploy · photos<br/>verify · slim<br/>remove-photo · infra"]
     pages["GitHub Pages<br/>static site"]
     subapp{{"Submission App"}}
     revapp{{"Review App"}}

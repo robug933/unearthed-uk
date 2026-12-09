@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { PREVIEW, sha256Hex } from '../../scripts/lib/photo-store.ts';
 import { planSlim } from '../../scripts/lib/verify-slim.ts';
-import { changedOnBoth, checkPlan, isUnderData, outsideData, planProblems, verifiedMarker, type PrFile, type SlimPlan } from '../../scripts/lib/verify-plan.ts';
+import { checkPlan, staleWith, isUnderData, outsideData, planProblems, verifiedMarker, type PrFile, type SlimPlan } from '../../scripts/lib/verify-plan.ts';
 
 const DIR = 'data/reports/2026/2026-12-01-abcd';
 const jpeg = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#777' } }).jpeg().toBuffer();
@@ -58,7 +58,7 @@ describe('planSlim', () => {
     expect(await planSlim(list.filter((f) => !f.filename.endsWith('01-plug.jpg')), read, { level: 'reviewed' })).toBeNull();
   });
 
-  it('keeps the level as it is on a re-slim, and carries removals and renames', async () => {
+  it('keeps the level as it is when none is given, and carries removals and renames', async () => {
     const { list, read } = await pr();
     const files: PrFile[] = [
       ...list,
@@ -117,13 +117,23 @@ describe('the commit job’s checks', () => {
     expect(outsideData([{ filename: 'data/a', status: 'renamed', previous_filename: 'src/a' }])).toEqual(['src/a']);
   });
 
-  it('find files main changed that the pull request changes too', () => {
-    expect(changedOnBoth(files, ['data/listings/gone.yaml', 'data/other.yaml', 'data/listings/gone.yaml'])).toEqual(['data/listings/gone.yaml']);
-    expect(changedOnBoth(files, ['data/other.yaml'])).toEqual([]);
+  it('find files main changed that the pull request changes too, file by file', async () => {
+    // Blob SHAs at the merge base and at main; null where a file doesn't exist.
+    const blobs: Record<string, Record<string, string | null>> = {
+      base: { [`${DIR}/report.md`]: 'r1', [`${DIR}/photos/01-plug.jpg`]: null, 'data/listings/gone.yaml': 'g1' },
+      main: { [`${DIR}/report.md`]: 'r1', [`${DIR}/photos/01-plug.jpg`]: null, 'data/listings/gone.yaml': 'g2' },
+    };
+    const blobAt = async (ref: string, p: string) => blobs[ref]![p] ?? null;
+    expect(await staleWith(files, blobAt, 'base', 'main')).toEqual(['data/listings/gone.yaml']);
+    blobs.main!['data/listings/gone.yaml'] = 'g1';
+    expect(await staleWith(files, blobAt, 'base', 'main')).toEqual([]);
+    // Added on main since (a file the pull request adds too) counts.
+    blobs.main![`${DIR}/photos/01-plug.jpg`] = 'p1';
+    expect(await staleWith(files, blobAt, 'base', 'main')).toEqual([`${DIR}/photos/01-plug.jpg`]);
   });
 
   it('check the plan’s own shape: this pull request, a commit SHA, file names inside the plan', () => {
-    const plan: SlimPlan = { pr: 5, sha: 'b'.repeat(40), headRef: 'feature/x', by: 'r', ...good };
+    const plan: SlimPlan = { pr: 5, sha: 'b'.repeat(40), headRef: 'feature/x', level: 'reviewed', by: 'r', ...good };
     expect(planProblems(plan, 5)).toEqual([]);
     expect(planProblems(plan, 6)).toEqual(['the plan is for another pull request']);
     expect(planProblems({ ...plan, additions: [{ path: 'data/a', file: '../../etc/passwd' }] }, 5)).toEqual(['bad file name in the plan: ../../etc/passwd']);

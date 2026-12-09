@@ -7,15 +7,14 @@
  *            Outputs slim=true|false and refuse=<message>.
  *   upload   R2 only. Stores the plan's full photos in the public bucket, each checked against its hash.
  *
- * Env: REPO, PR_NUMBER, PLAN_DIR (default "slim"); prepare: GH_TOKEN, ACTOR, and COMMENT_BODY or
- * RESLIM=true (a re-slim after a push); upload: PHOTOS_URL, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
+ * Env: REPO, PR_NUMBER, PLAN_DIR (default "slim"); prepare: GH_TOKEN, ACTOR, COMMENT_BODY; upload: PHOTOS_URL, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
  * Runs code from the default branch only; nothing from the pull request is executed.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { storeFullPhoto } from './lib/slim-photos.ts';
 import { parseVerifyCommand, publishBlockers } from './lib/verify-command.ts';
-import { apiPath, getPull, gh, prFiles, staleFiles } from './lib/verify-github.ts';
+import { apiPath, getPull, gh, mainSha, prFiles, staleFiles } from './lib/verify-github.ts';
 import { STALE_MESSAGE, outsideData, planProblems, type SlimPlan } from './lib/verify-plan.ts';
 import { planSlim } from './lib/verify-slim.ts';
 
@@ -46,12 +45,10 @@ const refuse = (message: string): never => {
 
 async function prepare() {
   const token = env('GH_TOKEN');
-  // A re-slim after a push to a verified pull request has no comment, and changes no level.
-  const comment = process.env.RESLIM === 'true' ? undefined : (process.env.COMMENT_BODY ?? '');
-  const parsed = comment === undefined ? undefined : parseVerifyCommand(comment);
+  const parsed = parseVerifyCommand(process.env.COMMENT_BODY ?? '');
   // Not a command, a bad one, or `pending`: verify-pr.ts answers, as before. Slimming is for accepting.
-  if (comment !== undefined && (!parsed || 'error' in parsed || parsed.level === 'pending')) none();
-  const cmd = parsed && !('error' in parsed) ? parsed : undefined;
+  if (!parsed || 'error' in parsed || parsed.level === 'pending') none();
+  const cmd = parsed as Exclude<typeof parsed, null | { error: string }>;
 
   const pull = await getPull(token, repo, pr);
   if (pull.state !== 'open' || pull.head.repo?.full_name !== repo) none(); // forks: verify-pr.ts says why
@@ -63,7 +60,7 @@ async function prepare() {
   const read = (p: string) => gh<Uint8Array>(token, 'GET', `/repos/${repo}/contents/${apiPath(p)}?ref=${sha}`, undefined, 'application/vnd.github.raw');
   const planned = (await planSlim(files, read, cmd)) ?? none();
 
-  if (cmd) {
+  {
     const problems = [...planned.contents]
       .filter(([p]) => p.endsWith('/report.md'))
       .flatMap(([p, bytes]) => publishBlockers(new TextDecoder().decode(bytes)).map((x) => `- \`${p}\`: ${x}`));
@@ -74,7 +71,7 @@ async function prepare() {
       );
     }
   }
-  const stale = await staleFiles(token, repo, sha, files);
+  const stale = await staleFiles(token, repo, sha, await mainSha(token, repo), files);
   if (stale.length) refuse(STALE_MESSAGE(stale));
 
   fs.rmSync(dir, { recursive: true, force: true });
@@ -95,7 +92,8 @@ async function prepare() {
     additions,
     deletions: planned.deletions,
     photos,
-    ...(cmd && { level: cmd.level, ...(cmd.note && { note: cmd.note }) }),
+    level: cmd.level,
+    ...(cmd.note && { note: cmd.note }),
     by: env('ACTOR'),
   };
   fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify(plan, null, 1));

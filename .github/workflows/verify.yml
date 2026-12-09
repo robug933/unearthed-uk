@@ -5,9 +5,10 @@
 #
 # If the pull request is from a branch in this repository and adds full-size photos, `/verify` (any
 # level but pending) also slims it before it merges (slim.yml): the full photos go to R2, and the
-# branch becomes one commit on top of main with previews in their place and the level set. It's
-# then labelled `verified`, and later pushes are slimmed again (verified-push.yml). Otherwise it
-# only sets the level, as below.
+# branch becomes one commit on top of main with previews in their place and the level set, and it's
+# labelled `verified`. A later push isn't slimmed on its own: comment `/verify` again. (Not on
+# pull_request_target: GitHub blocks it by default on public repositories, and it isn't needed.)
+# Otherwise it only sets the level, as below.
 #
 # Security: this runs with secrets on comments from anyone, so it never checks out or runs code
 # from the pull request. It runs scripts/verify-pr.ts from the default branch, which edits only the

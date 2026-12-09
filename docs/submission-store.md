@@ -151,7 +151,7 @@ Done when a build downloads no photos.
 | PR | What | Where | Done |
 |---|---|---|---|
 | 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ | #78 (scripts/lib/slim-photos.ts) |
-| 6 | **`/verify` slims branches in this repository.** Three jobs (prepare with no secrets; upload with R2 only; commit with the App only, and no npm packages); one GitHub-signed commit on top of `main`, built on a `verified/slim-<N>` branch; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name. Refuses if `main` changed a file the pull request touches (as PR 7 does for forks). Brings forward PR 7's `verified` branch prefix | .github/workflows/verify.yml, slim.yml, verified-push.yml, scripts/verify-slim.ts, verify-commit.ts, scripts/lib/verify-*.ts, infra/github.tf | #79 |
+| 6 | **`/verify` slims branches in this repository.** Three jobs (prepare with no secrets; upload with R2 only; commit with the App only, and no npm packages); one GitHub-signed commit on top of `main`, built on a `verified/slim-<N>` branch; force update of the branch; the `verified` label. After a later push, `/verify` is commented again: no `pull_request_target` workflow (GitHub blocks it by default on public repositories, and PR 8 makes the merge queue refuse an unslimmed photo anyway). Everything is read by commit SHA, never by branch name. Refuses if `main` changed a file the pull request touches (as PR 7 does for forks). Brings forward PR 7's `verified` branch prefix | .github/workflows/verify.yml, slim.yml, scripts/verify-slim.ts, verify-commit.ts, scripts/lib/verify-*.ts, infra/github.tf | #79 |
 | 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. The replacement needs one approval, like any pull request ("Review rules" doesn't change). (`verified` joined the App's branch prefixes in PR 6, so only maintainers and the App can push to those branches.) The photos of a `verified` pull request (either kind) that closes without merging are deleted from R2 a week later, as a rejected web submission's are | scripts/verify-pr.ts, worker/src/cleanup.ts | |
 | 8 | **Every photo needs a `sha256` and must be preview-sized.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` passes today (13 of 13 have a hash; the largest edge is 640px) | scripts/lib/validate-data.ts, .github/workflows/ci.yml | |
 
@@ -202,10 +202,11 @@ So each pull request can be done without stopping to ask.
 - **PR 4, which sizes exist:** the build reads `sizes.json` once from `PHOTOS_URL`. A photo not in
   it, or no file at all (tests, no network), uses the preview from git, as builds do now without
   the full photo.
-- **PR 6, the trail:** `/verify` adds the label `verified` to the pull request. A workflow on pull
-  request pushes (`pull_request_target`, `synchronize`) re-slims pull requests from this
-  repository that carry it, with the same job split and never running the pull request's
-  code. The bot's reply to `/verify` ends with a hidden marker:
+- **PR 6, the trail:** `/verify` adds the label `verified` to the pull request. A later push isn't
+  slimmed on its own: the reviewer comments `/verify` again. (The first draft re-slimmed on
+  `pull_request_target`; dropped in review, since GitHub blocks that trigger by default on public
+  repositories, the label gating it can be set by anyone with write access, and PR 8 makes the
+  merge queue refuse an unslimmed photo anyway.) The bot's reply to `/verify` ends with a hidden marker:
   `<!-- unearthed:verified pr=<N> sha=<head commit verified> by=<login> -->`.
 - **PRs 6 and 7, which commit is slimmed:** the head SHA is read once, at the start, and every
   file is read by that SHA (`contents?ref=<sha>`, which also works for a fork's commits), never
@@ -575,7 +576,7 @@ sequenceDiagram
   B->>B: one GitHub-signed commit on current main,<br/>previews only, contributor as Co-authored-by
   alt branch in this repository
     B->>PR: force-update the branch, label "verified"
-    Note over PR: later pushes are slimmed again,<br/>and need approving again
+    Note over PR: after a later push, /verify again;<br/>each new commit needs approving
   else fork
     B->>PR: open replacement on verified/N, credit the contributor, no auto-merge
     B->>PR: close #N: "Moved to #M"
@@ -604,8 +605,10 @@ Also:
 - **Photos of a pull request that doesn't merge** are deleted from R2 a week after it closes, as
   a rejected web submission's are (PR 7). Without that, `/verify` would leave them public for
   good, since it uploads before merge.
-- **Pushes after `/verify`.** If someone pushes again to a branch in this repository, the bot
-  slims again, and the new commit needs approving like any other. A fork's pull request is
+- **Pushes after `/verify`.** If someone pushes again to a branch in this repository, the
+  reviewer comments `/verify` again, which slims any new full photo; the new commit needs
+  approving like any other. Until PR 8, a push that isn't verified again could merge a full photo,
+  which the post-merge photo move then slims as today. A fork's pull request is
   closed by then; a push to it after `/verify` but before it's closed stops job 2.
 - **The workflow handles strangers' images with secrets nearby.** verify.yml runs on comments
   from anyone and checks write access before any job that uses secrets. The slimming is split in
@@ -778,9 +781,9 @@ what phase 5 would rely on.
 - **Edge-caching `/api/submissions/<id>` and `GET /api/status` (PR 1):** both give everyone
   the same answer (`toPublic` in worker/src/tracking.ts), read no session and set no cookie.
   Per-person data stays on `/api/me/*`, which isn't cached.
-- **Re-slimming on `pull_request_target`:** only maintainers and the App can push to this
-  repository's people and App branches (`who_pushes` in infra/github.tf), and a re-slimmed
-  commit needs approving again.
+- **No `pull_request_target`** (changed in review of PR 6, #79): nothing in phase 3 runs on it.
+  `/verify` runs on `issue_comment`, checks the commenter can write, and like every job here
+  checks out only `main` and reads the pull request's files as data at one commit.
 - **Job 1 handing bytes to job 2:** job 1 runs only `main`'s code; the App has no Workflows
   permission; the *Pull request scope* check keeps code out of data pull requests. Job 2 should
   still check every path is under `data/` and is in #N's file list.

@@ -60,7 +60,7 @@ jobs:
           SITE_ONLY: ${{ inputs.site_only || false }}
         run: |
           # Changes that never affect the site.
-          not_site='^(worker/|tests/|[^/]+\.md$|\.github/(ISSUE_TEMPLATE/|workflows/(ci|ci-comment|verify|slim|verified-push|photos|remove-photo)\.yml$))'
+          not_site='^(worker/|tests/|[^/]+\.md$|\.github/(ISSUE_TEMPLATE/|workflows/(ci|ci-comment|verify|slim|photos|remove-photo)\.yml$))'
           # What the Worker is built from: its own code, the shared code it imports, the hazard and
           # marketplace lists bundled into it, and its dependencies.
           worker_inputs='^(worker/|scripts/lib/|src/lib/|data/hazards\.yaml$|data/marketplaces/|package(-lock)?\.json$|\.github/workflows/deploy\.yml$)'

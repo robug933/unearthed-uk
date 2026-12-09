@@ -12,7 +12,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { apiPath, getPull, gh, prFiles, staleFiles } from './lib/verify-github.ts';
+import { apiPath, getPull, gh, mainSha, prFiles, staleFiles } from './lib/verify-github.ts';
 import { STALE_MESSAGE, VERIFIED_LABEL, checkPlan, coAuthor, planProblems, verifiedMarker, workBranch, type SlimPlan } from './lib/verify-plan.ts';
 
 const env = (k: string) => {
@@ -49,10 +49,11 @@ async function commit() {
   const files = await prFiles(app, repo, pr);
   const problems = checkPlan(plan, files);
   if (problems.length) throw new Error(`the plan doesn't match the pull request:\n${problems.join('\n')}`);
-  const stale = await staleFiles(app, repo, plan.sha, files);
+  // Checked against the very commit of main the new commit is built on.
+  const main = await mainSha(app, repo);
+  const stale = await staleFiles(app, repo, plan.sha, main, files);
   if (stale.length) await stop(STALE_MESSAGE(stale));
 
-  const main = (await gh<{ object: { sha: string } }>(app, 'GET', `/repos/${repo}/git/ref/heads/main`)).object.sha;
   const work = workBranch(pr);
   // Built on a branch of its own: moving the pull request's branch to main first could make GitHub
   // think the pull request had merged. Only the App can create verified/ branches.
@@ -87,11 +88,11 @@ async function commit() {
 
     await gh(comments, 'POST', `/repos/${repo}/issues/${pr}/labels`, { labels: [VERIFIED_LABEL] });
     const links = plan.photos.map((p) => `- \`${p.path}\`: ${photosUrl}/${p.sha256}.jpg`).join('\n');
-    const what = plan.level ? `Set \`verification: ${plan.level}\`${plan.note ? ' with a note' : ''}, and slimmed it:` : 'Slimmed again after a push:';
+    const what = `Set \`verification: ${plan.level}\`${plan.note ? ' with a note' : ''}, and slimmed it:`;
     await reply(
       `${what} ${plan.photos.length} full photo(s) are now in R2, with previews in their place. The branch is now one commit on top of \`main\` ` +
         `(${oid.slice(0, 7)}), made from ${plan.sha.slice(0, 7)}. Approve it, then add it to the merge queue. ` +
-        `Later pushes are slimmed again, and need approving again.\n\nFull photos:\n${links}\n\n${verifiedMarker(pr, plan.sha, plan.by)}`,
+        `If anything is pushed after this, comment \`/verify\` again: a new full photo is slimmed then, and the new commit needs approving like any other.\n\nFull photos:\n${links}\n\n${verifiedMarker(pr, plan.sha, plan.by)}`,
     );
   } finally {
     await gh(app, 'DELETE', `/repos/${repo}/git/refs/heads/${apiPath(work)}`).catch(() => undefined);

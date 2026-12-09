@@ -2,7 +2,7 @@
  * The GitHub calls `/verify`'s slimming makes (scripts/verify-slim.ts, scripts/verify-commit.ts).
  * Only `fetch`, so the commit job runs it with plain `node` and nothing from npm.
  */
-import { changedOnBoth, type PrFile } from './verify-plan.ts';
+import { staleWith, type PrFile } from './verify-plan.ts';
 
 export async function gh<T>(token: string, method: string, url: string, body?: unknown, accept = 'application/vnd.github+json'): Promise<T> {
   const res = await fetch(url.startsWith('https://') ? url : `https://api.github.com${url}`, {
@@ -40,21 +40,24 @@ export async function prFiles(token: string, repo: string, pr: number): Promise<
   }
 }
 
-/** Files `main` has changed since `sha` branched from it that the pull request changes too. */
-export async function staleFiles(token: string, repo: string, sha: string, files: PrFile[]): Promise<string[]> {
-  const base = await gh<{ merge_base_commit: { sha: string } }>(token, 'GET', `/repos/${repo}/compare/main...${sha}?per_page=1`);
-  const changed: string[] = [];
-  for (let page = 1; ; page++) {
-    const c = await gh<{ files?: { filename: string; previous_filename?: string }[] }>(
-      token,
-      'GET',
-      `/repos/${repo}/compare/${base.merge_base_commit.sha}...main?per_page=100&page=${page}`,
-    );
-    const batch = c.files ?? [];
-    changed.push(...batch.flatMap((f) => [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])]));
-    if (batch.length < 100) break;
+/** The commit `main` points at now. */
+export const mainSha = async (token: string, repo: string) => (await gh<{ object: { sha: string } }>(token, 'GET', `/repos/${repo}/git/ref/heads/main`)).object.sha;
+
+/** The blob SHA of a file at a commit, or null if it isn't there (or is a directory). */
+async function blobAt(token: string, repo: string, ref: string, p: string): Promise<string | null> {
+  try {
+    const c = await gh<{ type?: string; sha?: string }>(token, 'GET', `/repos/${repo}/contents/${apiPath(p)}?ref=${ref}`);
+    return c.type === 'file' && c.sha ? c.sha : null;
+  } catch (e) {
+    if (/: 404 /.test(String(e))) return null;
+    throw e;
   }
-  return changedOnBoth(files, changed);
+}
+
+/** Files the pull request touches that `main` (at the commit given) has changed since `sha` branched from it. */
+export async function staleFiles(token: string, repo: string, sha: string, main: string, files: PrFile[]): Promise<string[]> {
+  const base = await gh<{ merge_base_commit: { sha: string } }>(token, 'GET', `/repos/${repo}/compare/${main}...${sha}?per_page=1`);
+  return staleWith(files, (ref, p) => blobAt(token, repo, ref, p), base.merge_base_commit.sha, main);
 }
 
 /** A path for the REST API, each segment encoded. */
