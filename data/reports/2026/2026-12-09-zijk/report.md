@@ -7,7 +7,7 @@ price_gbp: 45.99
 markings: []
 submitted: 2026-12-09
 submitted_by: "@rossbuggins"
-verification: pending
+verification: reviewed
 photos:
   - file: 01-product-the-product.jpg
     caption: the product
