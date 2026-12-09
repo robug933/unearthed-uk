@@ -8,6 +8,7 @@ environment holds what its jobs need and no more, so a job that runs npm package
 can't reach the others.
 - Repository secrets reach any workflow on any branch.
 - Environment secrets reach only jobs that name the environment and run on `main`, and admins can't bypass that ([infra/github.tf](../infra/github.tf)).
+- `/verify` calls slim.yml with `secrets: inherit`, which a called workflow needs to see its environments' secrets at all. That's safe only while there are no repository or organisation secrets: one added later would reach every job of slim.yml, including the one that reads the pull request's images.
 
 ## `submission-worker` environment
 
