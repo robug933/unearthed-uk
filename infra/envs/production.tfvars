@@ -25,9 +25,18 @@ submission_app = {
   slug      = "unearthed-report"
 }
 
-# How old a GitHub account must be to submit through the website, against throwaway accounts.
-# The Worker reads it when it deploys: after changing it, run Deploy by hand.
-min_account_days = 30
+# The API Worker's settings (variables.tf says what each does). The Worker reads them when it
+# deploys: after changing one, run Deploy by hand.
+worker_settings = {
+  min_account_days = 30 # against throwaway accounts
+  daily_limit      = 5
+  hourly_limit     = 200
+  ai_enabled       = true
+  email_enabled    = true
+}
+
+# Shown on the site.
+contact_email = "contact@unearthed.org.uk"
 
 # "Sign in with GitHub": an OAuth App (organisation settings → Developer settings → OAuth Apps).
 signin_app = {
@@ -169,5 +178,5 @@ adopt = {
     "infra"             = 70018056
     "github-pages"      = 69928432
   }
-  actions_variables = ["CLOUDFLARE_ACCOUNT_ID", "SUBMIT_APP_ID", "SUBMIT_APP_CLIENT_ID", "PHOTOS_URL"]
+  actions_variables = ["CLOUDFLARE_ACCOUNT_ID", "SUBMIT_APP_ID", "SUBMIT_APP_CLIENT_ID", "PHOTOS_URL", "AI_ENABLED", "EMAIL_ENABLED", "CONTACT_EMAIL"]
 }

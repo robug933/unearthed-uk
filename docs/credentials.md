@@ -85,10 +85,10 @@ Set by hand:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `AI_ENABLED` | on | `0` is the kill switch for AI suggestions ([runbook](runbook.md)) |
-| `EMAIL_ENABLED` | on | `0` turns every email off |
+| `AI_ENABLED`, `EMAIL_ENABLED`, `MIN_ACCOUNT_DAYS`, `DAILY_LIMIT`, `HOURLY_LIMIT` | on, on, 30, 5, 200 | set by infra/ (`worker_settings`); the kill switches are in the [runbook](runbook.md) |
 | `SITE_URL`, `API_URL` | `https://unearthed.org.uk`, `https://api.unearthed.org.uk` | only for another environment |
-| `CLOUDFLARE_ZONE`, `CONTACT_EMAIL` | `unearthed.org.uk`, contact@ | only for another environment |
+| `CONTACT_EMAIL` | contact@ | set by infra/ (`contact_email`) |
+| `CLOUDFLARE_ZONE` | `unearthed.org.uk` | only for another environment |
 
 ## Not in GitHub
 

@@ -150,7 +150,8 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
     goes through the AI Gateway `unearthed`, which caches answers for a day and has a **$1 a day
     budget** (Workers AI's free 10,000 neurons a day cover about 4,000 suggestions). Calls ask the
     gateway not to log the title.
-  - **Off switch:** set the repository variable `AI_ENABLED` to `0` and run Deploy.
+  - **Off switch:** `ai_enabled = false` in `worker_settings` (infra/envs/production.tfvars), then
+    run Deploy. In an emergency, see [the runbook](../docs/runbook.md).
 - **Email** ([src/email.ts](src/email.ts)), optional like AI: a failure is logged and nothing waits on
   it. Sent through Cloudflare Email Service (Workers Paid: 3,000 a month included, then $0.35 per
   1,000) from `updates@noreply.unearthed.org.uk`, the sending subdomain in `infra/cloudflare.tf`.
@@ -172,7 +173,8 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   infra), and the sender gets one reply a week at most saying that anything about a product,
   listing, seller or report goes through the GitHub forms. No reply to automated mail, mailing
   lists or bounces.
-  - **Off switch:** set the repository variable `EMAIL_ENABLED` to `0` and run Deploy.
+  - **Off switch:** `email_enabled = false` in `worker_settings` (infra/envs/production.tfvars),
+    then run Deploy. In an emergency, see [the runbook](../docs/runbook.md).
 - **Listing checks** (daily, 05:40 UTC; [src/checks.ts](src/checks.ts), rules in
   `scripts/lib/listing-check.ts`): fetches every recorded listing, oldest-checked first, up to 60 a
   day. It appends a check (`by: unearthed-checker`) when the status (live, unavailable, removed) or
@@ -195,9 +197,9 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   queue paces itself): listing lookups, 10 a minute per account (`LOOKUP_LIMIT`, a Workers
   rate-limit binding), because each one fetches marketplace pages; 12 photos per submission;
   GitHub accounts at least 30 days old (`MIN_ACCOUNT_DAYS`, against throwaway accounts; told as
-  soon as they sign in; set by `min_account_days` in infra/envs/production.tfvars, then run
-  Deploy); 5 submissions per GitHub account per day (`DAILY_LIMIT`); 200 an hour
-  overall (`HOURLY_LIMIT`, a ceiling against floods). The counters are plain KV, not atomic, so
+  soon as they sign in); 5 submissions per GitHub account per day (`DAILY_LIMIT`); 200 an hour
+  overall (`HOURLY_LIMIT`, a ceiling against floods). These three are set in `worker_settings` in
+  infra/envs/production.tfvars; run Deploy after changing them. The counters are plain KV, not atomic, so
   two submissions at the same moment can count as one; fine for ceilings. The page asks
   `GET /api/status` before people start, and points them to the GitHub issue form (with a "Copy
   my answers" button) when a limit is reached.
@@ -270,9 +272,8 @@ The steps stay here as a record of what each setting is for. Change those settin
    | `SUBMIT_APP_CLIENT_ID` | the App's Client ID |
    | `SIGNIN_CLIENT_ID` | the [sign-in app](../docs/apps/signin-app.md)'s Client ID (an OAuth App; set by infra/) |
    | `SITE_URL`, `API_URL` | optional; default `https://unearthed.org.uk` and `https://api.unearthed.org.uk` |
-   | `AI_ENABLED` | optional; `0` turns the AI suggestions off |
-   | `EMAIL_ENABLED` | optional; `0` turns every email off |
-   | `MIN_ACCOUNT_DAYS` | set by infra/ (`min_account_days`); how old an account must be to submit online |
+   | `AI_ENABLED`, `EMAIL_ENABLED`, `MIN_ACCOUNT_DAYS`, `DAILY_LIMIT`, `HOURLY_LIMIT` | set by infra/ (`worker_settings`); see Limits above |
+   | `CONTACT_EMAIL` | set by infra/ (`contact_email`); shown on the site |
 
    **Secrets go in the `submission-worker` environment, never the repository.** Repository secrets
    can be read by a workflow pushed to any branch; environment secrets only by jobs that name the

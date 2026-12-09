@@ -3,14 +3,15 @@
 What to do, fastest first. Every switch here is either a repository variable, or a line in `infra/`
 or `worker/wrangler.jsonc` changed by pull request. Nothing needs a dashboard unless it says so.
 
-**Switches that take effect on a Worker deploy:** after changing a repository variable (Settings → Secrets and variables → Actions → Variables), run **Actions → Deploy → Run workflow**. A manual run always redeploys the Worker.
+**Switches that take effect on a Worker deploy:** the Worker's settings are `worker_settings` in [infra/envs/production.tfvars](../infra/envs/production.tfvars). Infra sets them as repository variables when the pull request merges; then run **Actions → Deploy → Run workflow** (a manual run always redeploys the Worker). **In an emergency** (AI or email misbehaving), set the repository variable by hand (Settings → Secrets and variables → Actions → Variables), run Deploy, and open the tfvars pull request straight after: the next infra apply puts back whatever tfvars says.
 
 | Switch | Where | Effect |
 |---|---|---|
-| `AI_ENABLED` = `0` | repository variable, then Deploy | no AI suggestions; everything else works ([worker/src/ai.ts](../worker/src/ai.ts)) |
-| `EMAIL_ENABLED` = `0` | repository variable, then Deploy | no emails of any kind; everything else works |
+| `ai_enabled = false` (`AI_ENABLED`) | `worker_settings` in tfvars, then Deploy | no AI suggestions; everything else works ([worker/src/ai.ts](../worker/src/ai.ts)) |
+| `email_enabled = false` (`EMAIL_ENABLED`) | `worker_settings` in tfvars, then Deploy | no emails of any kind; everything else works |
+| `daily_limit`, `hourly_limit`, `min_account_days` | `worker_settings` in tfvars, then Deploy | submissions per person a day, overall an hour; how old an account must be |
 | `review_rules_required` = `false` | [infra/envs/production.tfvars](../infra/envs/production.tfvars), by pull request | "Review rules" no longer required to merge |
-| `DAILY_LIMIT`, `HOURLY_LIMIT`, `EMAIL_DAILY_LIMIT`, `GITHUB_WRITES_PER_HOUR` | [worker/wrangler.jsonc](../worker/wrangler.jsonc), by pull request | per-person and overall submission limits, emails per day, GitHub write pace |
+| `EMAIL_DAILY_LIMIT`, `GITHUB_WRITES_PER_HOUR` | [worker/wrangler.jsonc](../worker/wrangler.jsonc), by pull request | emails per day, GitHub write pace |
 | Suspend an App | organisation settings → GitHub Apps → the App → Suspend | stops everything that App does ([docs/apps/](apps/README.md)) |
 
 ## A private photo is published
@@ -61,7 +62,7 @@ The merge queue waits for every required check: Validate data, Test and build, P
 
 ## A flood of submissions or spam
 
-- **The Worker throttles on its own.** It refuses accounts younger than `MIN_ACCOUNT_DAYS` (`min_account_days` in infra/envs/production.tfvars; run Deploy after changing it), caps each person per day (`DAILY_LIMIT`), and stops taking submissions while the hour's count is over `HOURLY_LIMIT`.
+- **The Worker throttles on its own.** It refuses accounts younger than `MIN_ACCOUNT_DAYS` (set, with the two below, in `worker_settings` in infra/envs/production.tfvars; run Deploy after changing them), caps each person per day (`DAILY_LIMIT`), and stops taking submissions while the hour's count is over `HOURLY_LIMIT`.
 - **Close pull requests from obvious spam without merging.** Their photos stop being public within the hour and are deleted a week later.
 - **Last resort:** suspend the submission App. Submissions then fail to the issue form, and listing checks and photo moves stop.
 
