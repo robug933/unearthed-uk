@@ -4,12 +4,21 @@ import { formatDate, OUTCOME_LABEL } from '../lib/format';
 
 interface Props {
   events: TimelineEvent[];
-  today: string;
-  stillOnSale: boolean;
+  /**
+   * On sale when last checked: each listing's newest check is marked as the latest if it found the
+   * listing on sale (a later check that found it removed or unavailable means no mark). The page is
+   * built ahead of time, so the timeline never says "today": only what each check found, on its date.
+   */
+  onSale: boolean;
   /** Only "no problems found" reports: being on sale isn't a warning, and removal isn't good news. */
   checked?: boolean;
 }
-const { events, today, stillOnSale, checked = false } = Astro.props;
+const { events, onSale, checked = false } = Astro.props;
+const newestCheck = new Map<unknown, number>();
+events.forEach((e, i) => e.kind === 'check' && newestCheck.set(e.listing ?? e, i));
+const latestLive = new Set(
+  onSale && !checked ? [...newestCheck.values()].filter((i) => events[i]!.outcome === 'live' && events[i]!.listing?.hasProblems !== false) : [],
+);
 
 function dot(e: TimelineEvent): string {
   if (e.kind === 'check') {
@@ -23,14 +32,15 @@ function dot(e: TimelineEvent): string {
 
 <ol class="relative ml-2 border-l-2 border-line">
   {
-    events.map((e) => (
-      <li class="relative mb-6 ml-6">
-        <span class:list={['absolute top-1.5 -left-[2.0625rem] h-4 w-4 rounded-full border-4 border-paper', dot(e)]} aria-hidden="true" />
+    events.map((e, i) => (
+      <li class="relative mb-6 ml-6 last:mb-0">
+        <span class:list={['absolute top-1.5 -left-[2.0625rem] h-4 w-4 rounded-full border-4 border-paper', dot(e), latestLive.has(i) && 'animate-pulse']} aria-hidden="true" />
         <time datetime={e.date} class="eyebrow">
           {formatDate(e.date)}
         </time>
-        <p class="font-semibold">
+        <p class:list={['font-semibold', latestLive.has(i) && 'text-alert']}>
           {e.title}
+          {latestLive.has(i) && <span class="ml-1 rounded-sm bg-alert px-1.5 py-0.5 align-middle text-xs font-bold text-paper">Latest check</span>}
           {e.kind === 'action' && e.outcome && (
             <span
               class:list={[
@@ -46,19 +56,5 @@ function dot(e: TimelineEvent): string {
         {e.quote && <blockquote class="mt-2 border-l-4 border-hazard bg-surface px-3 py-2 text-[0.97rem] italic">“{e.quote}”</blockquote>}
       </li>
     ))
-  }
-  {
-    stillOnSale && (
-      <li class="relative ml-6">
-        <span
-          class:list={['absolute top-1.5 -left-[2.0625rem] h-4 w-4 rounded-full border-4 border-paper', checked ? 'bg-muted' : 'animate-pulse bg-alert']}
-          aria-hidden="true"
-        />
-        <time datetime={today} class="eyebrow">
-          Today
-        </time>
-        <p class:list={['font-bold', !checked && 'text-alert']}>{checked ? 'On sale' : 'Still on sale'}</p>
-      </li>
-    )
   }
 </ol>

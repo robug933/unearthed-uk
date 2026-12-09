@@ -58,7 +58,7 @@ export const LISTING_STATUS_LABEL: Record<ListingStatus, string> = {
 };
 
 export const PRODUCT_STATUS_LABEL: Record<ProductStatus, string> = {
-  'on-sale': 'Still on sale',
+  'on-sale': 'On sale when last checked',
   removed: 'Removed',
   unknown: 'Status unknown',
 };

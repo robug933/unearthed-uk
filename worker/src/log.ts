@@ -17,6 +17,8 @@
  * numbers, commit SHAs, listing IDs), outcomes and counts are fine. The privacy page says so.
  */
 
+import type { AnalyticsEngineLike } from './env.ts';
+
 export type Level = 'info' | 'warn' | 'error';
 export type Value = string | number | boolean | null | undefined | string[] | number[];
 export type Fields = Record<string, Value>;
@@ -41,6 +43,55 @@ export function log(event: string, fields: Fields = {}, level: Level = 'info'): 
   for (const [k, v] of Object.entries(fields)) if (v !== undefined) line[k] = scrub(v);
   if (typeof line.message !== 'string') line.message = describe(event, line);
   logSink.write(level, line);
+  count(event, level, line);
+}
+
+/**
+ * Every event is also counted in Workers Analytics Engine (dataset `unearthed_worker_events`,
+ * kept 3 months), so there are counts per day or week long after the logs have gone:
+ *   blob1 event, blob2 level, blob3 app, blob4 outcome (one short label: see LABELS);
+ *   double1 the event's `ms` (how long the stage took: queue wait, review, a cron run), or 0;
+ *   index event.
+ * Never an ID, a name or an error message: only what's above. `npm run stats:worker` reads it.
+ */
+let metrics: AnalyticsEngineLike | undefined;
+/** The field each event's outcome label comes from, in order of preference. */
+const LABELS = ['outcome', 'code', 'reason', 'to', 'kind', 'result'] as const;
+export function outcomeOf(line: Record<string, unknown>): string {
+  if (typeof line.ok === 'boolean') return line.ok ? 'passed' : 'failed';
+  for (const k of LABELS) if (typeof line[k] === 'string' || typeof line[k] === 'number') return String(line[k]).slice(0, 64);
+  return '';
+}
+function count(event: string, level: Level, line: Record<string, unknown>) {
+  try {
+    metrics?.writeDataPoint({
+      blobs: [event, level, typeof line.app === 'string' ? line.app : '', outcomeOf(line)],
+      doubles: [typeof line.ms === 'number' && Number.isFinite(line.ms) ? Math.max(0, Math.round(line.ms)) : 0],
+      indexes: [event],
+    });
+  } catch {
+    // Counting is never in the way of anything.
+  }
+}
+
+/**
+ * A gauge: how many of something there are right now, measured (not counted up and down, which
+ * drifts if an event is missed). Same dataset as the events, told apart by blob2 = 'gauge':
+ *   blob1 the gauge's name, blob4 which part (such as a state); double1 the age of the oldest (ms),
+ *   double2 how many.
+ */
+export function gauge(name: string, part: string, value: number, oldestMs = 0): void {
+  try {
+    metrics?.writeDataPoint({ blobs: [name, 'gauge', '', part], doubles: [Math.max(0, Math.round(oldestMs)), value], indexes: [name] });
+  } catch {
+    // Never in the way of anything.
+  }
+}
+
+/** Once per request, queue batch or cron run: name the Apps and say where counts go. */
+export function setupLogging(env: { GITHUB_APP_ID?: string; REVIEW_APP_ID?: string; METRICS?: AnalyticsEngineLike }): void {
+  nameApps({ submission: env.GITHUB_APP_ID, review: env.REVIEW_APP_ID });
+  metrics = env.METRICS;
 }
 
 const MESSAGE_MAX = 300;
@@ -56,6 +107,16 @@ type Line = Record<string, any>;
 const n = (v: unknown, one: string, many = `${one}s`) => `${v} ${v === 1 ? one : many}`;
 const list = (v: unknown) => (Array.isArray(v) ? v.join(', ') : String(v));
 const sub = (l: Line) => `Submission ${l.id}`;
+/** "Submission <id>: " before a line about a pull request that came from the web form. */
+const subOf = (l: Line) => (l.id ? `${sub(l)}: ` : '');
+/** 95 → "1m 35s", 90_000_000 → "1d 1h". */
+export const duration = (ms: unknown): string => {
+  const s = Math.round(Number(ms) / 1000);
+  if (!Number.isFinite(s)) return '?';
+  const [d, h, m] = [Math.floor(s / 86_400), Math.floor((s % 86_400) / 3600), Math.floor((s % 3600) / 60)];
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
+};
+const took = (l: Line, what: string) => (typeof l.ms === 'number' ? ` ${what} ${duration(l.ms)}` : '');
 const err = (l: Line) => (l.error !== undefined ? `: ${l.error}` : '');
 const delivery = (l: Line) => `Webhook ${l.ghEvent || '?'}${l.action ? `.${l.action}` : ''} (delivery ${l.delivery ?? '?'})`;
 
@@ -65,18 +126,18 @@ const MESSAGES: Record<string, (l: Line) => string> = {
   'submission.scheduled': (l) => `${sub(l)}: queued to open its PR at ${l.at}`,
   'submission.paused': (l) => `${sub(l)}: paused by GitHub's rate limit until ${l.until}`,
   'submission.rate-limited': (l) => `${sub(l)}: GitHub asked us to slow down (retry after ${l.retryAfter}s)`,
-  'submission.pr-opened': (l) => `${sub(l)}: opened PR #${l.pr} (attempt ${l.attempt})`,
+  'submission.pr-opened': (l) => `${sub(l)}: opened PR #${l.pr} (attempt ${l.attempt})${took(l, ', after a queue wait of')}`,
   'submission.attempt-failed': (l) => `${sub(l)}: attempt ${l.attempt} of ${l.of} to open its PR failed${l.github ? ` (GitHub ${l.github})` : ''}${err(l)}`,
   'submission.failed': (l) => `${sub(l)}: failed (${l.reason})${err(l)}`,
   'submission.issue-failed': (l) => `${sub(l)}: couldn't open its "failed" issue${err(l)}`,
-  'submission.state': (l) => `${sub(l)}: PR #${l.pr} ${l.to === 'open' ? 'reopened' : l.to}`,
+  'submission.state': (l) => `${sub(l)}: PR #${l.pr} ${l.to === 'open' ? 'reopened' : l.to}${took(l, 'after')}${l.via ? ` (seen by ${l.via === 'webhook' ? 'webhook' : 'hourly check'})` : ''}`,
   'submission.refresh-failed': (l) => `${sub(l)}: couldn't read PR #${l.pr} from GitHub${err(l)}`,
   'queue.retry': (l) => `${sub(l)}: queue message will be retried${err(l)}`,
 
   'auth.signed-in': (l) => `GitHub account ${l.userId}: signed in`,
   'auth.sign-in-failed': (l) => `Sign-in failed (${l.reason})`,
   'api.refused': (l) => `${l.method} ${l.path}: ${l.status}${l.code ? ` ${l.code}` : ''}`,
-  'api.error': (l) => `${l.method} ${l.path}: unexpected error${l.github ? ` (GitHub ${l.github})` : ''}${err(l)}`,
+  'api.error': (l) => `${l.method} ${l.path}: unexpected error${l.github ? ` (GitHub ${l.github})` : ''}${l.version ? ` (version ${l.version})` : ''}${err(l)}`,
 
   'github.token': (l) => `${l.app} App: installation token (${list(l.permissions)})`,
   'github.rate-limit-low': (l) => `GitHub ${l.resource ?? 'API'} rate limit low: ${l.remaining} of ${l.limit} left`,
@@ -86,15 +147,20 @@ const MESSAGES: Record<string, (l: Line) => string> = {
   'github.issue': (l) => `Issue #${l.issue}: ${l.existing ? 'already open' : 'opened'} (${l.label}) "${l.title}"`,
 
   'review.checked': (l) =>
-    `${l.pr !== undefined ? `PR #${l.pr}` : `Merge group ${l.group}`} @ ${String(l.sha).slice(0, 7)}: Review rules ${l.ok ? 'passed' : 'failed'} "${l.title}"${l.posted === false ? ' (unchanged, not posted)' : ''}`,
+    `${subOf(l)}${l.pr !== undefined ? `PR #${l.pr}` : `Merge group ${l.group}`} @ ${String(l.sha).slice(0, 7)}: Review rules ${l.ok ? 'passed' : 'failed'} "${l.title}"${l.posted === false ? ' (unchanged, not posted)' : ''}`,
   'review.webhook-ping': (l) => `${delivery(l)}: ping`,
-  'review.webhook-ignored': (l) => `${l.pr !== undefined ? `PR #${l.pr}: ` : ''}${delivery(l)} ignored (${l.reason})`,
+  'review.webhook-ignored': (l) => `${subOf(l)}${l.pr !== undefined ? `PR #${l.pr}: ` : ''}${delivery(l)} ignored (${l.reason})`,
   'review.webhook-refused': (l) => `${delivery(l)}: refused ${l.status}${err(l)}`,
-  'review.webhook-failed': (l) => `${l.pr !== undefined ? `PR #${l.pr}: ` : ''}${delivery(l)} failed${err(l)}`,
+  'review.webhook-failed': (l) => `${subOf(l)}${l.pr !== undefined ? `PR #${l.pr}: ` : ''}${delivery(l)} failed${err(l)}`,
   'review.backstop': (l) => `Review rules backstop: checked ${n(l.checked, 'open PR')}, posted ${l.posted}`,
   'review.backstop-failed': (l) => `Review rules backstop failed${err(l)}`,
 
-  'cron.start': (l) => `Cron ${l.cron}: started`,
+  'submissions.in-progress': (l) =>
+    `Submissions in progress: ${l.open} in review${l.openOldestMs ? ` (oldest ${duration(l.openOldestMs)})` : ''}, ${l.queued} queued, ${l.waiting} waiting, ${l.failed} failed`,
+  'health.problems': (l) => `Health: issue open for ${list(l.problems)}`,
+  'health.issue-failed': (l) => `Health: couldn't open the issue "${l.issue}"${err(l)}`,
+  'health.failed': (l) => `Health check failed${err(l)}`,
+  'cron.start': (l) => `Cron ${l.cron}: started${l.version ? ` (version ${l.version})` : ''}`,
   'cron.done': (l) => `Cron ${l.cron}: done in ${l.ms} ms`,
   'photos.cleanup': (l) =>
     `Photo cleanup: submissions ${l.submissions?.length ? list(l.submissions) : 'none'} done; ${l.removed} deleted, ${l.kept} kept, ${l.hidden} hidden` +

@@ -13,7 +13,7 @@
  */
 import { errorText, log } from './log.ts';
 import type { Env, KVLike } from './env.ts';
-import { gh } from './github.ts';
+import { gh, githubFields } from './github.ts';
 import { notifySubmitter } from './notify.ts';
 
 export type State =
@@ -46,6 +46,8 @@ export interface SubmissionRecord {
   /** When the pull request's state was last read from GitHub. */
   checkedAt?: string;
   pr?: { number: number; url: string };
+  /** When its pull request was opened (for how long the queue and the review took). */
+  prOpenedAt?: string;
   /** The product's slug, once the pull request is open (for the "published" email's link). */
   product?: string;
   /** Why it's waiting or failed. */
@@ -191,24 +193,95 @@ export async function refreshPullRequest(
   if (rec.state !== 'open' || !rec.pr) return rec;
   if (rec.checkedAt && now.getTime() - Date.parse(rec.checkedAt) < maxAgeMs) return rec;
   try {
-    const pr = await gh<{ state: string; merged_at: string | null }>(await token(), 'GET', `/repos/${env.GITHUB_REPO}/pulls/${rec.pr.number}`);
+    const pr = await gh<{ state: string; merged_at: string | null; closed_at?: string | null }>(await token(), 'GET', `/repos/${env.GITHUB_REPO}/pulls/${rec.pr.number}`);
     const state: State = pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open';
-    const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
-    await saveRecord(env.TRACKING, next);
-    if (state !== rec.state) {
-      log('submission.state', { id: rec.id, pr: rec.pr.number, from: rec.state, to: state });
-      await afterFinished(env.TRACKING, next, now);
-      await notifySubmitter(env, next);
-    }
-    if (state !== 'open') {
-      // Tidy up the branch the App made (GitHub may already have deleted it on merge).
-      await gh(await token(), 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`).catch(() => undefined);
-    }
-    return next;
+    return await settle(env, token, rec, state, { at: pr.merged_at ?? pr.closed_at, via: 'hourly', now });
   } catch (e) {
-    log('submission.refresh-failed', { app: 'submission', id: rec.id, pr: rec.pr.number, error: errorText(e) }, 'warn');
+    log('submission.refresh-failed', { app: 'submission', id: rec.id, pr: rec.pr.number, error: errorText(e), ...githubFields(e) }, 'warn');
     return rec; // GitHub unavailable: show what we last knew
   }
+}
+
+/**
+ * The review App's webhook says a pull request from `submission/<id>` closed. Settles the
+ * submission straight away, instead of at the next hourly check. Null if it isn't that
+ * submission's open pull request (a fork can use the same branch name, so the number must match).
+ */
+export async function submissionClosed(
+  env: Env,
+  token: () => Promise<string>,
+  pr: { id: string; number: number; merged: boolean; at?: string | null },
+  now = new Date(),
+): Promise<SubmissionRecord | null> {
+  const rec = await getRecord(env.TRACKING, pr.id);
+  if (!rec || rec.state !== 'open' || rec.pr?.number !== pr.number) return null;
+  return settle(env, token, rec, pr.merged ? 'merged' : 'closed', { at: pr.at, via: 'webhook', now });
+}
+
+/**
+ * The review App's webhook says a submission's pull request was reopened: track it as open again.
+ * Null if it isn't that submission's closed pull request. The caller also cancels the photo
+ * cleanup (cleanup.ts `cancelCleanup`), which would otherwise notice at its next run.
+ */
+export async function submissionReopened(env: Env, pr: { id: string; number: number }, now = new Date()): Promise<SubmissionRecord | null> {
+  const rec = await getRecord(env.TRACKING, pr.id);
+  if (!rec || rec.state !== 'closed' || rec.pr?.number !== pr.number) return null;
+  const next: SubmissionRecord = { ...rec, state: 'open', checkedAt: now.toISOString(), updatedAt: now.toISOString() };
+  await saveRecord(env.TRACKING, next);
+  log('submission.state', { id: rec.id, pr: pr.number, from: rec.state, to: 'open', via: 'webhook' });
+  return next;
+}
+
+/** Save the pull request's state; when it has just finished, log how long its review took, tell the submitter and tidy up. */
+async function settle(
+  env: Env,
+  token: () => Promise<string>,
+  rec: SubmissionRecord,
+  state: State,
+  o: { at?: string | null; via: 'hourly' | 'webhook'; now: Date },
+): Promise<SubmissionRecord> {
+  const { now } = o;
+  // The webhook and the hourly check can both see the same pull request finish: whichever comes
+  // second finds the record no longer open and leaves it be (no second log, email or tidy-up).
+  const current = await getRecord(env.TRACKING, rec.id);
+  if (current && current.state !== 'open') return current;
+  if (current) rec = current;
+  const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
+  await saveRecord(env.TRACKING, next);
+  if (state !== rec.state) {
+    const end = Date.parse(o.at ?? '') || now.getTime();
+    const start = Date.parse(rec.prOpenedAt ?? '');
+    log('submission.state', { id: rec.id, pr: rec.pr?.number, from: rec.state, to: state, via: o.via, ms: Number.isFinite(start) ? Math.max(0, end - start) : undefined });
+    await afterFinished(env.TRACKING, next, now);
+    await notifySubmitter(env, next);
+  }
+  // Tidy up the branch the App made (GitHub may already have deleted it on merge). A closed one is
+  // kept until its photos are due for deletion (cleanup.ts), so the pull request can be reopened.
+  if (state === 'merged') await deleteSubmissionBranch(env, token, rec.id);
+  return next;
+}
+
+/** Delete the `submission/<id>` branch, if it's still there. Never throws. */
+export async function deleteSubmissionBranch(env: Env, token: () => Promise<string>, id: string): Promise<void> {
+  await token()
+    .then((t) => gh(t, 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${id}`))
+    .catch(() => undefined);
+}
+
+const GAUGED: readonly State[] = ['queued', 'waiting', 'open', 'failed'];
+
+/**
+ * The hourly measure of submissions in progress: how many in each state, and how long the oldest
+ * has been there (for `open`, since its pull request opened: how long it's been waiting for review).
+ */
+export function measureInProgress(recs: SubmissionRecord[], now = new Date()): Record<string, { count: number; oldestMs: number }> {
+  const out: Record<string, { count: number; oldestMs: number }> = {};
+  for (const state of GAUGED) {
+    const these = recs.filter((r) => r.state === state);
+    const ages = these.map((r) => now.getTime() - Date.parse((state === 'open' && r.prOpenedAt) || r.createdAt)).filter(Number.isFinite);
+    out[state] = { count: these.length, oldestMs: ages.length ? Math.max(0, ...ages) : 0 };
+  }
+  return out;
 }
 
 /** Refresh up to `limit` of these records, oldest-checked first. */

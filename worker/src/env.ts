@@ -127,6 +127,10 @@ export interface Env {
   SUGGEST_LIMIT?: RateLimiterLike;
   /** Analytics Engine: every request to a marketplace or the Wayback Machine, timed (lookups.ts). */
   LOOKUPS?: AnalyticsEngineLike;
+  /** Days a web submission's pull request may wait for review before the hourly job opens a health issue (health.ts). Default 7. */
+  REVIEW_ALERT_DAYS?: string;
+  /** Counts of every logged event (src/log.ts). */
+  METRICS?: AnalyticsEngineLike;
   /** eBay Browse API keys (secrets), optional: without them eBay listings are read from the page. */
   EBAY_CLIENT_ID?: string;
   EBAY_CLIENT_SECRET?: string;

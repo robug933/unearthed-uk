@@ -2,7 +2,7 @@ import rss from '@astrojs/rss';
 import type { APIRoute } from 'astro';
 import { getModel } from '../lib/site-data';
 import { absoluteUrl } from '../lib/links';
-import { checkTitle } from '../lib/model';
+import { checkTitle, reportedTitle } from '../lib/model';
 
 export const GET: APIRoute = async ({ site }) => {
   const model = await getModel();
@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ site }) => {
       pubDate: new Date(`${r.data.submitted}T00:00:00Z`),
       description: r.noProblems
         ? `Checked: no problems found. ${r.passed.map((f) => `${checkTitle(f.hazard)}: ${f.description}`).join(' ')} This is not a safety certificate.`
-        : r.findings.map((f) => `${f.hazard.data.title}: ${f.description}`).join(' '),
+        : r.findings.map((f) => `${reportedTitle(f.hazard)}. ${f.description}`).join(' '),
       categories: r.noProblems ? ['Checked: no problems found'] : r.findings.map((f) => f.hazard.data.title),
     })),
     customData: '<language>en-gb</language>',

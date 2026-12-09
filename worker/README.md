@@ -14,8 +14,8 @@ browser ──POST /api/submit──▶ Worker ──▶ R2 public: <sha256>.jpg
 Queue consumer ──▶ books a slot in GitHub's hourly budget (re-sent to wait for it, or for a rate limit)
                ──▶ GitHub: branch submission/<id>, commit (previews + sha256), pull request
                ──▶ KV TRACKING: open (#123)      (retries with backoff while GitHub is unavailable)
-Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes the branch
-               ──▶ R2: hides photos of submissions closed unmerged; deletes them a week later (unless still used)
+Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes a merged one's branch
+               ──▶ R2: hides photos of submissions closed unmerged; deletes them (and the branch) a week later (unless still used)
                ──▶ R2: moves photos stored before the public bucket into it
 Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback snapshot if it changed ──▶ one pull request
 ```
@@ -99,6 +99,24 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   the outcome (`ok`, `blocked`, `not-found`, `timeout`…), the time it took and the HTTP status.
   No URLs and nothing about the person. `npm run stats:lookups` shows success rates, what went
   wrong, and timings (median, 90th and 99th percentile, histogram) per marketplace.
+- **What the Worker did, counted:** every event it logs ([src/log.ts](src/log.ts)) is also a data
+  point in Workers Analytics Engine (dataset `unearthed_worker_events`, kept 3 months): the
+  event, its level, which App, one outcome label (such as `merged`, `bad-photo`, `passed`) and how
+  long it took (the queue wait, the review, a cron run). No IDs, names or error text: those are
+  only in the logs, kept a week. `npm run stats:worker -- --days 28 --by week` shows web
+  submissions per week (accepted, PRs opened, merged, closed, failed, median queue wait and
+  review time) and every event by outcome.
+- **Health** ([src/health.ts](src/health.ts)): each cron run records when it ran; `GET /api/health`
+  answers 503 if the hourly job or a daily one (listing check, watch digest) is late, and the
+  Health workflow (.github/workflows/health.yml) asks it hourly from outside. The hourly job also
+  opens an issue (label `health`) for submissions waiting for review over `REVIEW_ALERT_DAYS` days
+  and for a daily job that hasn't run. `cron.start` and `api.error` lines carry `version`, the
+  deployed commit, so an error can be matched to a deploy.
+- **Submissions in progress, measured hourly:** the hourly cron counts the submissions in each
+  state (queued, waiting, open in review, failed) and how long the oldest has been there, as a
+  gauge in the same dataset (`blob2 = 'gauge'`). It's read from the records each time, so a missed
+  event can't make it drift. `npm run stats:worker` shows it now, and the most and the oldest per
+  day or week.
 - **Same product, another listing:** the same design is often sold under many listings and brand
   names. For a new listing, the form suggests products already on Unearthed (from the site's
   `/product-index.json`, matched by EAN, model code, brand and title words in

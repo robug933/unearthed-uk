@@ -44,7 +44,7 @@ describe('"checked: no problems found" reports', () => {
     expect(charger.listings[0]!.lastChecked).toMatchObject({ date: '2026-11-01', current: true });
     expect(charger.listings[0]!.hasProblems).toBe(false);
     // The fixture's counts, plus only the new counters.
-    expect(m.stats).toEqual({ products: 2, listings: 4, liveAfterReport: 1, marketplaces: 2, reports: 4, sellers: 2, checkedProducts: 1, fixedListings: 1 });
+    expect(m.stats).toEqual({ products: 2, listings: 4, liveListings: 1, liveAfterReport: 1, marketplaces: 2, reports: 4, sellers: 2, checkedProducts: 1, fixedListings: 1 });
     // Nobody is named for selling something that passed.
     expect(m.byId.seller.get('ebay-uk/example-lamps-uk')!.listings.map((l) => l.id)).not.toContain('ebay-uk/987654321098');
     expect(m.byId.marketplace.get('ebay-uk')!.listings.map((l) => l.id)).not.toContain('ebay-uk/987654321098');

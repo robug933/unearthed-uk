@@ -4,7 +4,7 @@
  * Full photos go into the public R2 bucket as soon as someone submits (public by link, so a
  * maintainer can check them in the pull request). When the pull request is closed without merging,
  * tracking.ts schedules its photos for removal PHOTO_GRACE_DAYS later, in case it's reopened or
- * redone. Each hour this:
+ * redone; its branch is deleted with them. Each hour this:
  *
  *  - hides newly closed submissions' photos: each moves from the public bucket to closed/<sha256>.jpg
  *    in the private one, so it stops being served straight away (Cloudflare's cached copies expire
@@ -23,7 +23,7 @@
 import { apiOrigin, type Env } from './env.ts';
 import { gh } from './github.ts';
 import { PHOTO_CACHE, photoCacheKey, photoKey, previewKey, publicPhotoKey } from './jobs.ts';
-import { activeRecords, cleanupKey, getRecord, photosKey, photosOf, saveRecord, updateRecord, type State } from './tracking.ts';
+import { activeRecords, cleanupKey, deleteSubmissionBranch, getRecord, photosKey, photosOf, saveRecord, updateRecord, type State } from './tracking.ts';
 
 const SHA = /^[a-f0-9]{64}$/;
 
@@ -99,9 +99,8 @@ export async function removeUnpublishedPhotos(env: Env, token: () => Promise<str
       }
       if (state !== 'closed') {
         // Reopened (tracked again) or merged (published): keep the photos, and serve them again.
-        for (const sha of await photosOf(kv, id)) await unhide(env, sha);
         await saveRecord(kv, { ...rec, state, checkedAt: now.toISOString(), updatedAt: now.toISOString() });
-        await kv.delete?.(cleanupKey(id));
+        await cancelCleanup(env, id);
         run.cancelled.push(id);
         continue;
       }
@@ -124,6 +123,8 @@ export async function removeUnpublishedPhotos(env: Env, token: () => Promise<str
       }
       await kv.delete?.(photosKey(id));
       await kv.delete?.(cleanupKey(id));
+      // Kept until now so the pull request could be reopened (tracking.ts settle).
+      await deleteSubmissionBranch(env, token, id);
       if (rec) await updateRecord(kv, id, { photosRemovedAt: now.toISOString() }, now);
       run.done.push(id);
     } else if (!p.hidden) {
@@ -135,6 +136,12 @@ export async function removeUnpublishedPhotos(env: Env, token: () => Promise<str
     }
   }
   return run;
+}
+
+/** A closed submission's pull request was reopened or merged: keep its photos and serve them again. */
+export async function cancelCleanup(env: Env, id: string): Promise<void> {
+  for (const sha of await photosOf(env.TRACKING, id)) await unhide(env, sha);
+  await env.TRACKING.delete?.(cleanupKey(id));
 }
 
 /** Move a photo out of the public bucket into the private one. */

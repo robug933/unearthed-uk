@@ -42,6 +42,8 @@ The merge queue waits for every required check: Validate data, Test and build, P
 
   The issue form always works, so nothing is lost.
 - **A "Web submission … failed" issue opened** (label `submission-failed`): the queue gave up on it after its retries. The issue says why.
+- **Health:** the **Health** workflow checks the site and `https://api.unearthed.org.uk/api/health` every hour. A failed run (GitHub emails whoever last changed its schedule) means the site or API didn't answer, or a cron job is late: `late` names it (`cron`: the hourly job, so the Worker's crons have stopped; `listingChecks` or `watchDigest`: a daily job). Look at the Worker's logs for `cron.*` and errors, and redeploy if crons stopped. GitHub turns scheduled workflows off after 60 days without repository activity: Actions → Health → Enable workflow.
+- **Health issues** (label `health`), opened by the hourly job: submissions waiting for review for over `REVIEW_ALERT_DAYS` (7) days, or a daily job that hasn't run for over a day. One issue per problem while it's open; close it once dealt with, and it opens again if the problem is still there.
 - **Worker logs:** Cloudflare dashboard → Workers & Pages → unearthed → Observability (kept up to a week), or live with `npx wrangler tail --config worker/wrangler.jsonc`. Each line has an `event` to filter on, for example:
   - `submission.*` (`id` is the submission's reference), plus `queue.retry`;
   - `review.*` (`delivery` matches the review App's Recent deliveries on GitHub);
@@ -51,7 +53,10 @@ The merge queue waits for every required check: Validate data, Test and build, P
 
   Each line's `message` (the summary shown in the list) starts with what it's about, then the event in brackets, for example `Submission 2026-12-08-ymtf: opened PR #66 (attempt 1) [submission.pr-opened]`, `Issue #70: opened (submission-failed) "Web submission … failed" [github.issue]` or `Listing amazon-b0…: recorded, live → removed (…) [listing-check]`. To find everything about one thing, search the messages for its reference: `Submission 2026-12-08-ymtf`, `PR #66`, `Product …`, `Listing …`.
 
+  Following one submission: filter the messages on `Submission <id>`. Its lines run from `submission.accepted` through the queue, `submission.pr-opened` (with the queue wait), each `review.checked`, to `submission.state` (merged or closed, with how long the review took; normally from the review App's webhook, or the hourly check if a delivery was missed). Logs are kept a week, so for older submissions look at the pull request. Lines about a failed GitHub call have `ghRequest`, GitHub's request ID, which GitHub support can trace.
+
   Logs never hold email addresses, IP addresses or what anyone wrote ([worker/src/log.ts](../worker/src/log.ts)).
+- **Counts over weeks:** `npm run stats:worker` (needs `CLOUDFLARE_ACCOUNT_ID` and an Analytics Read token, like `stats:lookups`) shows submissions per day or week, median queue wait and review time, and every event by outcome, for up to 3 months.
 - **A bad Worker deploy:** revert the pull request (the merge queue redeploys), or `npx wrangler rollback --config worker/wrangler.jsonc` for the previous version straight away.
 
 ## A flood of submissions or spam

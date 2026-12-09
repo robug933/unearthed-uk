@@ -53,7 +53,7 @@ const longest = publicProducts
   <section aria-label="Totals" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
     <StatTile value={stats.products} label="products reported, with photo evidence" href={paths.products()} />
     <StatTile value={stats.listings} label="listings named" />
-    <StatTile value={stats.liveAfterReport} label="listings still on sale after being reported" tone="alert" />
+    <StatTile value={stats.liveListings} label="listings on sale when last checked" tone="alert" />
     <StatTile value={stats.marketplaces} label="marketplaces involved" href={paths.marketplaces()} />
   </section>
 

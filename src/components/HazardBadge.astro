@@ -2,13 +2,20 @@
 import type { HazardView } from '../lib/model';
 import { paths } from '../lib/links';
 import { SEVERITY_LABEL } from '../lib/format';
+import { reportedTitle } from '../lib/model';
 
 interface Props {
   hazard: HazardView;
   link?: boolean;
   size?: 'sm' | 'md';
+  /**
+   * Shown against a product, seller or marketplace: "Reported: …", since findings are what a buyer
+   * reported, not test results. Only the hazard explainer pages, which describe the hazard itself,
+   * turn this off.
+   */
+  reported?: boolean;
 }
-const { hazard, link = true, size = 'sm' } = Astro.props;
+const { hazard, link = true, size = 'sm', reported = true } = Astro.props;
 const sev = hazard.data.severity;
 const styles = {
   critical: 'bg-ink text-paper border-ink',
@@ -36,5 +43,5 @@ const Tag = link ? 'a' : 'span';
     )
   }
   <span class="sr-only">{SEVERITY_LABEL[sev]}:</span>
-  {hazard.data.title}
+  {reported ? reportedTitle(hazard) : hazard.data.title}
 </Tag>

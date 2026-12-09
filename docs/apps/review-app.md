@@ -24,6 +24,13 @@ is signed with the webhook secret, and the Worker drops anything unsigned. It th
 request, its reviews and `.github/CODEOWNERS` from GitHub and posts the check. The hourly cron
 checks every open pull request again, in case a delivery was missed.
 
+When a pull request from a web submission's branch (`submission/<id>`, in this repository) is
+closed, the same webhook settles the submission straight away: its status page shows merged or
+closed, the submitter gets their email, and the time the review took is logged. Only if the pull
+request number matches the submission's (a fork can use the same branch name). The hourly cron
+still checks open submissions, in case this delivery was missed. Nothing more is needed in the
+App's settings: `closed` is a **Pull request** event.
+
 ## Permissions, and why
 
 | Permission | Access | Needed for |

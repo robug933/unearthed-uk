@@ -4,7 +4,7 @@
  * The page stays one per product; this module decides how reports, listings and findings are
  * grouped on it.
  */
-import { severityRank, type FindingView, type HazardView, type ListingView, type MarketplaceView, type ProductView, type ReportView } from './model';
+import { checkTitle, reportedTitle, severityRank, type FindingView, type HazardView, type ListingView, type MarketplaceView, type PhotoRef, type ProductView, type ReportView } from './model';
 
 /** One hazard, and every report that found it. */
 export interface FindingGroup {
@@ -89,4 +89,51 @@ export function listingSummary(p: Pick<ProductView, 'listings'>): string | undef
   const live = p.listings.filter((l) => l.metrics.status === 'live').length;
   const where = markets === 1 ? `on ${p.listings[0]!.marketplace.data.name}` : `on ${markets} marketplaces`;
   return `${p.listings.length} listings ${where}${live ? `, ${live} still on sale` : ''}`;
+}
+
+// --- Photos -------------------------------------------------------------------------------------
+
+const photoKey = (ph: Pick<PhotoRef, 'reportId' | 'file'>) => `${ph.reportId}/${ph.file}`;
+const sentence = (s: string) => s.trim().replace(/[.\s]+$/, '');
+
+/** What each photo backs up: "Reported: …" findings and "Checked: …" checks, by `<report id>/<file>`. */
+function photoFindings(p: Pick<ProductView, 'reports'>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const add = (ph: Pick<PhotoRef, 'reportId' | 'file'>, text: string) => out.set(photoKey(ph), [...(out.get(photoKey(ph)) ?? []), text]);
+  for (const r of p.reports) {
+    for (const f of r.findings) {
+      // The buyer's description says what to look at, unless it only repeats the hazard's name.
+      const look = sentence(f.description).toLowerCase() === f.hazard.data.title.toLowerCase() ? '' : ` What to look at: ${sentence(f.description)}.`;
+      for (const ph of f.photos) add(ph, `${reportedTitle(f.hazard)}.${look}`);
+    }
+    for (const c of r.passed) for (const ph of c.photos) add(ph, `Checked: ${checkTitle(c.hazard)}. ${sentence(c.description)}.`);
+  }
+  return out;
+}
+
+/**
+ * Photos shown as evidence: a report's photos, less the product's main photo when it backs up no
+ * finding or check. That one is already shown at the top of the page, so listing it again would
+ * count it twice.
+ */
+export function evidencePhotos(p: Pick<ProductView, 'reports' | 'heroPhoto'>, photos: PhotoRef[]): PhotoRef[] {
+  if (!p.heroPhoto) return photos;
+  const hero = photoKey(p.heroPhoto);
+  const backing = photoFindings(p);
+  return photos.filter((ph) => photoKey(ph) !== hero || backing.has(hero));
+}
+
+/**
+ * Alt text that says what the photo shows and what to look at: the product, the buyer's caption,
+ * and each finding the photo backs up, as reported. "Vintage wooden table lamp: live wires.
+ * Reported: live parts can be touched. What to look at: end of lamp can be removed…"
+ */
+export function photoAlt(p: Pick<ProductView, 'reports' | 'data'>, ph: Pick<PhotoRef, 'reportId' | 'file' | 'caption'>): string {
+  const findings = photoFindings(p).get(photoKey(ph)) ?? [];
+  return [`${p.data.name}: ${sentence(ph.caption)}.`, ...findings].join(' ');
+}
+
+/** Alt text for every photo of the product, by `<report id>/<file>`. */
+export function photoAlts(p: Pick<ProductView, 'reports' | 'data'>): Map<string, string> {
+  return new Map(p.reports.flatMap((r) => r.photos.map((ph) => [photoKey(ph), photoAlt(p, ph)] as const)));
 }

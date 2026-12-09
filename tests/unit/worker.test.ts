@@ -401,7 +401,7 @@ describe('worker HTTP handler', () => {
         LOOKUP_LIMIT: { limit: async () => ({ success: lookups++ < opts.lookupsPerMinute! }) },
       }),
     };
-    const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false, retryAfter: '120' as string | null };
+    const gh = { mode: opts.github ?? 'ok', prState: 'open' as 'open' | 'closed', merged: false, retryAfter: '120' as string | null, openPulls: [] as unknown[] };
     /** What the site's /photo-hashes.json lists (null: it can't be read), and its /product-index.json. */
     const site = { hashes: null as string[] | null, products: [] as unknown[] };
     /** Files on main, by repository path (the fake GitHub's contents API). */
@@ -432,7 +432,7 @@ describe('worker HTTP handler', () => {
       if (u.pathname.endsWith('/git/ref/heads/main')) return ok({ object: { sha: 'base' } });
       if (u.pathname.endsWith('/git/refs')) return ok({});
       if (u.pathname === '/graphql') return ok(String(body?.query).includes('createCommitOnBranch') ? { data: { createCommitOnBranch: { commit: { oid: 'c1' } } } } : { data: {} });
-      if (u.pathname.endsWith('/pulls') && method === 'GET') return ok([]);
+      if (u.pathname.endsWith('/pulls') && method === 'GET') return ok(gh.openPulls);
       if (u.pathname.endsWith('/pulls')) return ok({ html_url: 'https://github.com/unearthed-uk/unearthed/pull/9', number: 9 });
       if (u.pathname.endsWith('/pulls/9')) return ok({ state: gh.prState, merged_at: gh.merged ? '2026-12-08T00:00:00Z' : null });
       if (u.pathname.endsWith('/labels')) return ok([]);
@@ -1050,6 +1050,18 @@ describe('worker HTTP handler', () => {
       expect(h.r2store.has(`previews/${sha}.jpg`)).toBe(true);
       expect((await h.call('GET', `/photos/${sha}.jpg`, undefined, {})).status).toBe(200);
     });
+  });
+
+  it('doesn’t count the daily listing check as run while it waits for the last one’s pull request', async () => {
+    const { LISTING_CHECKS_CRON } = await import('../../worker/src/index.ts');
+    const h = await harness();
+    const before = { cron: '2026-12-01T05:17:00.000Z', listingChecks: '2026-12-01T05:40:00.000Z', watchDigest: '2026-12-01T17:10:00.000Z' };
+    await h.env.TRACKING.put('health', JSON.stringify(before));
+    h.gh.openPulls = [{ html_url: 'https://github.com/x/y/pull/5', number: 5, head: { ref: 'checks/2026-12-01-1234567' } }];
+    await h.worker.scheduled({ cron: LISTING_CHECKS_CRON }, h.env as never);
+    const after = JSON.parse((await h.env.TRACKING.get('health'))!);
+    expect(after.listingChecks).toBe(before.listingChecks);
+    expect(after.cron).not.toBe(before.cron);
   });
 
   describe('listing check events', () => {

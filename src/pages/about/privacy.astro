@@ -11,7 +11,7 @@ import { paths } from '../../lib/links';
       <strong>Cloudflare</strong> sits in front of the site (and the submission service) to serve it quickly and block attacks. It sees each request, including your IP
       address, and may keep standard logs for security. The pages themselves are hosted on <strong>GitHub Pages</strong>, which only sees Cloudflare’s requests.
       The submission service writes its own log of what it did, such as a submission’s reference, your GitHub account number and whether an email was sent. The log never includes your
-      email address, IP address or what you wrote, and Cloudflare keeps it for up to a week.
+      email address, IP address or what you wrote, and Cloudflare keeps it for up to a week. It also counts what it did (for example, how many submissions were merged each week and how long reviews took) without any reference or account number, and we keep those counts for three months.
     </li>
     <li>
       We count visits with <strong>Cloudflare Web Analytics</strong>, which loads a small script from Cloudflare. It uses no cookies or local storage and doesn’t

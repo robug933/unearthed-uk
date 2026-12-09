@@ -44,7 +44,9 @@
     // 3,000 a month; the cap keeps a bad day from costing much.
     "EMAIL_ENABLED": "1",
     "EMAIL_FROM": "updates@noreply.unearthed.org.uk",
-    "EMAIL_DAILY_LIMIT": "500"
+    "EMAIL_DAILY_LIMIT": "500",
+    // A health issue opens when a web submission's pull request has waited this long for review (src/health.ts).
+    "REVIEW_ALERT_DAYS": "7"
   },
   // Cloudflare Email Service, from the sending subdomain in infra/cloudflare.tf, and only from this address.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["updates@noreply.unearthed.org.uk"] }],
@@ -96,10 +98,13 @@
   ],
   // EVENTS: what people check with "Is it already on Unearthed?": outcome, website, listing;
   // never the link (src/events.ts). LOOKUPS: every request to a marketplace or the Wayback
-  // Machine, with its outcome and time (src/lookups.ts). Created on the first write; kept 3 months.
+  // Machine, with its outcome and time (src/lookups.ts). METRICS: a count of every event the Worker
+  // logs, with its outcome and how long it took; no IDs (src/log.ts). Created on the first write;
+  // kept 3 months.
   "analytics_engine_datasets": [
     { "binding": "EVENTS", "dataset": "unearthed_listing_checks" },
-    { "binding": "LOOKUPS", "dataset": "unearthed_lookups" }
+    { "binding": "LOOKUPS", "dataset": "unearthed_lookups" },
+    { "binding": "METRICS", "dataset": "unearthed_worker_events" }
   ],
   // Hourly: notice merged or closed submission pull requests. Daily at 05:40 UTC: check every
   // recorded listing (LISTING_CHECKS_CRON in src/index.ts must match). Daily at 17:10 UTC: email
