@@ -7,7 +7,7 @@ price_gbp: 24.99
 markings: []
 submitted: 2026-12-09
 submitted_by: "@robug933"
-verification: pending
+verification: reviewed
 photos:
   - file: 01-product-green.jpg
     caption: green
