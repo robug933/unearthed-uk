@@ -27,7 +27,9 @@
     "GITHUB_APP_ID": "",
     "GITHUB_CLIENT_ID": "",
     // Abuse guards (src/capacity.ts): per account per day, a ceiling per hour across everyone, and
-    // the minimum age of a GitHub account that can submit online.
+    // the minimum age of a GitHub account that can submit online. Deploys set these, and AI_ENABLED
+    // and EMAIL_ENABLED, from repository variables (worker_settings in infra/envs/production.tfvars);
+    // the values here are for local runs.
     "DAILY_LIMIT": "5",
     "HOURLY_LIMIT": "200",
     "MIN_ACCOUNT_DAYS": "30",

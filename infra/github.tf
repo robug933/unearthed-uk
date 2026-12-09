@@ -357,6 +357,12 @@ locals {
     SUBMIT_APP_CLIENT_ID  = var.submission_app.client_id
     SUBMIT_APP_SLUG       = var.submission_app.slug
     SIGNIN_CLIENT_ID      = var.signin_app.client_id
+    MIN_ACCOUNT_DAYS      = tostring(var.worker_settings.min_account_days)
+    DAILY_LIMIT           = tostring(var.worker_settings.daily_limit)
+    HOURLY_LIMIT          = tostring(var.worker_settings.hourly_limit)
+    AI_ENABLED            = var.worker_settings.ai_enabled ? "1" : "0"
+    EMAIL_ENABLED         = var.worker_settings.email_enabled ? "1" : "0"
+    CONTACT_EMAIL         = var.contact_email
     PHOTOS_URL            = "https://${local.photos_host}"
   }
 }

@@ -91,6 +91,36 @@ variable "signin_app" {
   })
 }
 
+variable "worker_settings" {
+  description = <<-EOT
+    The API Worker's settings, set as repository variables that the deploy passes to it. The Worker
+    reads them when it deploys, so run Deploy after changing one.
+      min_account_days: how old a GitHub account must be to submit online (0 turns it off)
+      daily_limit:      submissions per account per day
+      hourly_limit:     a ceiling per hour across everyone, against floods
+      ai_enabled:       the optional AI suggestions (worker/src/ai.ts)
+      email_enabled:    every email (worker/src/email.ts)
+  EOT
+  type = object({
+    min_account_days = number
+    daily_limit      = number
+    hourly_limit     = number
+    ai_enabled       = bool
+    email_enabled    = bool
+  })
+  validation {
+    condition = alltrue([
+      for n in [var.worker_settings.min_account_days, var.worker_settings.daily_limit, var.worker_settings.hourly_limit] : n >= 0 && floor(n) == n
+    ])
+    error_message = "Days and limits are whole numbers, 0 or more."
+  }
+}
+
+variable "contact_email" {
+  description = "The public contact address shown on the site (CONTACT_EMAIL, read by the site build)."
+  type        = string
+}
+
 # --- People -------------------------------------------------------------------------------------
 
 variable "teams" {
