@@ -218,6 +218,20 @@ export async function submissionClosed(
   return settle(env, token, rec, pr.merged ? 'merged' : 'closed', { at: pr.at, via: 'webhook', now });
 }
 
+/**
+ * The review App's webhook says a submission's pull request was reopened: track it as open again.
+ * Null if it isn't that submission's closed pull request. The caller also cancels the photo
+ * cleanup (cleanup.ts `cancelCleanup`), which would otherwise notice at its next run.
+ */
+export async function submissionReopened(env: Env, pr: { id: string; number: number }, now = new Date()): Promise<SubmissionRecord | null> {
+  const rec = await getRecord(env.TRACKING, pr.id);
+  if (!rec || rec.state !== 'closed' || rec.pr?.number !== pr.number) return null;
+  const next: SubmissionRecord = { ...rec, state: 'open', checkedAt: now.toISOString(), updatedAt: now.toISOString() };
+  await saveRecord(env.TRACKING, next);
+  log('submission.state', { id: rec.id, pr: pr.number, from: rec.state, to: 'open', via: 'webhook' });
+  return next;
+}
+
 /** Save the pull request's state; when it has just finished, log how long its review took, tell the submitter and tidy up. */
 async function settle(
   env: Env,
@@ -227,6 +241,11 @@ async function settle(
   o: { at?: string | null; via: 'hourly' | 'webhook'; now: Date },
 ): Promise<SubmissionRecord> {
   const { now } = o;
+  // The webhook and the hourly check can both see the same pull request finish: whichever comes
+  // second finds the record no longer open and leaves it be (no second log, email or tidy-up).
+  const current = await getRecord(env.TRACKING, rec.id);
+  if (current && current.state !== 'open') return current;
+  if (current) rec = current;
   const next = { ...rec, state, checkedAt: now.toISOString(), ...(state !== rec.state && { updatedAt: now.toISOString() }) };
   await saveRecord(env.TRACKING, next);
   if (state !== rec.state) {
@@ -236,13 +255,17 @@ async function settle(
     await afterFinished(env.TRACKING, next, now);
     await notifySubmitter(env, next);
   }
-  if (state !== 'open') {
-    // Tidy up the branch the App made (GitHub may already have deleted it on merge).
-    await token()
-      .then((t) => gh(t, 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${rec.id}`))
-      .catch(() => undefined);
-  }
+  // Tidy up the branch the App made (GitHub may already have deleted it on merge). A closed one is
+  // kept until its photos are due for deletion (cleanup.ts), so the pull request can be reopened.
+  if (state === 'merged') await deleteSubmissionBranch(env, token, rec.id);
   return next;
+}
+
+/** Delete the `submission/<id>` branch, if it's still there. Never throws. */
+export async function deleteSubmissionBranch(env: Env, token: () => Promise<string>, id: string): Promise<void> {
+  await token()
+    .then((t) => gh(t, 'DELETE', `/repos/${env.GITHUB_REPO}/git/refs/heads/submission/${id}`))
+    .catch(() => undefined);
 }
 
 const GAUGED: readonly State[] = ['queued', 'waiting', 'open', 'failed'];

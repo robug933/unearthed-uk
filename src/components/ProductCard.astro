@@ -7,7 +7,7 @@ import HazardBadge from './HazardBadge.astro';
 import OnSaleCounter from './OnSaleCounter.astro';
 import DraftTag from './DraftTag.astro';
 import CheckedNotice from './CheckedNotice.astro';
-import { buyerCount, latestCheck, photoAlt } from '../lib/product-page';
+import { buyerCount, latestCheck } from '../lib/product-page';
 
 interface Props {
   product: ProductView;
@@ -31,7 +31,7 @@ const buyers = buyerCount(p);
           src={photo.thumb.src}
           width={photo.thumb.width}
           height={photo.thumb.height}
-          alt={p.heroPhoto ? photoAlt(p, p.heroPhoto) : ''}
+          alt=""
           loading="lazy"
           decoding="async"
           class="h-full w-full object-cover"

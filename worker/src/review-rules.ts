@@ -18,7 +18,8 @@
  */
 import type { Env } from './env.ts';
 import { gh, installationToken, githubFields } from './github.ts';
-import { submissionClosed } from './tracking.ts';
+import { submissionClosed, submissionReopened } from './tracking.ts';
+import { cancelCleanup } from './cleanup.ts';
 import { errorText, log } from './log.ts';
 
 export const CHECK_NAME = 'Review rules';
@@ -427,6 +428,10 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
       const done = await submissionClosed(env, token, { id, number, merged: p.pull_request?.merged === true, at: p.pull_request?.merged_at ?? p.pull_request?.closed_at });
       if (!done) return ignored('submission not open with this pull request');
       return Response.json({ ok: true, state: done.state });
+    }
+    if (event === 'pull_request' && action === 'reopened' && id && typeof p.pull_request?.number === 'number') {
+      // Closed by mistake and reopened: track it again and keep its photos (then check it as usual).
+      if (await submissionReopened(env, { id, number: p.pull_request.number })) await cancelCleanup(env, id);
     }
     if (event === 'pull_request' || event === 'pull_request_review') {
       const relevant = event === 'pull_request' ? PR_ACTIONS.has(action ?? '') || (action === 'edited' && p.changes?.base !== undefined) : REVIEW_ACTIONS.has(action ?? '');

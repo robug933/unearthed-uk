@@ -578,8 +578,9 @@ export default {
       const today = new Date().toISOString().slice(0, 10);
       const run = await runListingChecks(env, await appToken(env)(), { today });
       const count = (o: string) => run.results.filter((r) => r.outcome === o).length;
+      // Counted as run only when it ran: one stuck behind an open pull request shows as late after a day.
       if (run.waitingFor) log('listing-checks.not-run', { app: 'submission', reason: 'last pull request still open', waitingFor: run.waitingFor });
-      else
+      else {
         log('listing-checks.run', {
           app: 'submission',
           recorded: count('recorded'),
@@ -588,7 +589,8 @@ export default {
           pr: run.pr?.number,
           leftOut: run.skipped.length ? run.skipped : undefined,
         });
-      ran.push('listingChecks');
+        ran.push('listingChecks');
+      }
     }
     // When each job last ran (GET /api/health), and an issue for anything a maintainer should deal with.
     try {

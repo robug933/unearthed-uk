@@ -5,14 +5,16 @@ import { formatDate, OUTCOME_LABEL } from '../lib/format';
 interface Props {
   events: TimelineEvent[];
   /**
-   * On sale when last checked: the latest check that found a listing on sale is marked as the
-   * latest. The page is built ahead of time, so the timeline never says "today": only what each
-   * check found, on its date.
+   * On sale when last checked: each listing's newest check is marked as the latest if it found the
+   * listing on sale (a later check that found it removed or unavailable means no mark). The page is
+   * built ahead of time, so the timeline never says "today": only what each check found, on its date.
    */
   onSale: boolean;
 }
 const { events, onSale } = Astro.props;
-const latestLive = onSale ? events.findLastIndex((e) => e.kind === 'check' && e.outcome === 'live') : -1;
+const newestCheck = new Map<unknown, number>();
+events.forEach((e, i) => e.kind === 'check' && newestCheck.set(e.listing ?? e, i));
+const latestLive = new Set(onSale ? [...newestCheck.values()].filter((i) => events[i]!.outcome === 'live') : []);
 
 function dot(e: TimelineEvent): string {
   if (e.kind === 'check') return e.outcome === 'live' ? 'bg-alert' : e.outcome === 'removed' ? 'bg-ok' : 'bg-muted';
@@ -25,13 +27,13 @@ function dot(e: TimelineEvent): string {
   {
     events.map((e, i) => (
       <li class="relative mb-6 ml-6 last:mb-0">
-        <span class:list={['absolute top-1.5 -left-[2.0625rem] h-4 w-4 rounded-full border-4 border-paper', dot(e), i === latestLive && 'animate-pulse']} aria-hidden="true" />
+        <span class:list={['absolute top-1.5 -left-[2.0625rem] h-4 w-4 rounded-full border-4 border-paper', dot(e), latestLive.has(i) && 'animate-pulse']} aria-hidden="true" />
         <time datetime={e.date} class="eyebrow">
           {formatDate(e.date)}
         </time>
-        <p class:list={['font-semibold', i === latestLive && 'text-alert']}>
+        <p class:list={['font-semibold', latestLive.has(i) && 'text-alert']}>
           {e.title}
-          {i === latestLive && <span class="ml-1 rounded-sm bg-alert px-1.5 py-0.5 align-middle text-xs font-bold text-paper">Latest check</span>}
+          {latestLive.has(i) && <span class="ml-1 rounded-sm bg-alert px-1.5 py-0.5 align-middle text-xs font-bold text-paper">Latest check</span>}
           {e.kind === 'action' && e.outcome && (
             <span
               class:list={[

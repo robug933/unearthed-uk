@@ -32,6 +32,8 @@ jobs:
           curl -sSf --max-time 30 --retry 2 --retry-all-errors -A unearthed-health -o /dev/null "$SITE_URL/" \
             || { echo "::error::$SITE_URL didn't answer"; exit 1; }
       - name: The API answers, and its cron jobs ran recently
+        # --retry also retries the 503 /api/health gives on purpose when a job is late. Intended: a
+        # 503 can also be a passing Cloudflare problem, and two extra requests an hour cost nothing.
         run: |
           body=$(curl -sS --max-time 30 --retry 2 -A unearthed-health "$API_URL/api/health") \
             || { echo "::error::$API_URL/api/health didn't answer"; exit 1; }

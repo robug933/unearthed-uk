@@ -14,8 +14,8 @@ browser ──POST /api/submit──▶ Worker ──▶ R2 public: <sha256>.jpg
 Queue consumer ──▶ books a slot in GitHub's hourly budget (re-sent to wait for it, or for a rate limit)
                ──▶ GitHub: branch submission/<id>, commit (previews + sha256), pull request
                ──▶ KV TRACKING: open (#123)      (retries with backoff while GitHub is unavailable)
-Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes the branch
-               ──▶ R2: hides photos of submissions closed unmerged; deletes them a week later (unless still used)
+Cron (hourly)  ──▶ GitHub: merged or closed? ──▶ KV TRACKING; deletes a merged one's branch
+               ──▶ R2: hides photos of submissions closed unmerged; deletes them (and the branch) a week later (unless still used)
                ──▶ R2: moves photos stored before the public bucket into it
 Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback snapshot if it changed ──▶ one pull request
 ```

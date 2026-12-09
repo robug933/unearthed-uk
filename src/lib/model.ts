@@ -197,6 +197,9 @@ export interface ListingView {
   draft: boolean;
 }
 
+/** A listing reported with problems that was on sale when last checked, and not found fixed since. */
+export const problemOnSale = (l: ListingView): boolean => l.hasProblems && l.metrics.status === 'live' && !l.fixedSince;
+
 export type ProductStatus = 'on-sale' | 'removed' | 'unknown';
 
 export interface TimelineEvent {
@@ -244,7 +247,11 @@ export interface SiteStats {
   /** Products with problems (the "checked" ones are counted separately). */
   products: number;
   listings: number;
-  /** Listings with problems that were on sale when last checked (and not since fixed). Matches the product cards. */
+  /**
+   * Listings with problems that were on sale when last checked and not since found fixed
+   * (`problemOnSale`, as the marketplace counts). Narrower than a product's "on sale" status and
+   * "N still on sale", which describe every listing of the product, fixed or not.
+   */
   liveListings: number;
   /** Of those, the ones already reported to the marketplace or Trading Standards. */
   liveAfterReport: number;
@@ -602,7 +609,7 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
     mp.stats = {
       products: mp.products.length,
       listings: mp.listings.length,
-      liveListings: mp.listings.filter((l) => l.metrics.status === 'live').length,
+      liveListings: mp.listings.filter(problemOnSale).length,
       liveAfterReport: mp.listings.filter((l) => l.metrics.daysOnSaleSinceReported !== undefined).length,
       removedListings: mp.listings.filter((l) => l.metrics.status === 'removed').length,
       reports: mp.reports.length,
@@ -670,7 +677,7 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
   const stats: SiteStats = {
     products: publicProducts.length,
     listings: problemListings.length,
-    liveListings: problemListings.filter((l) => l.metrics.status === 'live' && !l.fixedSince).length,
+    liveListings: problemListings.filter(problemOnSale).length,
     liveAfterReport: problemListings.filter((l) => l.metrics.daysOnSaleSinceReported !== undefined).length,
     marketplaces: [...marketplace.values()].filter((m) => m.listings.length > 0).length,
     reports: publicReports.length,

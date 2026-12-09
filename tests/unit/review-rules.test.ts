@@ -15,7 +15,7 @@ import {
   type TeamCheck,
 } from '../../worker/src/review-rules.ts';
 import type { Env, KVLike } from '../../worker/src/env.ts';
-import { getRecord, saveRecord, type SubmissionRecord } from '../../worker/src/tracking.ts';
+import { cleanupKey, getRecord, refreshPullRequest, saveRecord, type SubmissionRecord } from '../../worker/src/tracking.ts';
 import { logSink } from '../../worker/src/log.ts';
 
 const CODEOWNERS = `# comment
@@ -393,6 +393,46 @@ describe('the review App’s webhook', () => {
       } finally {
         logSink.write = write;
       }
+    });
+
+    it('settles it once, when the hourly check works from a stale copy of the record', async () => {
+      const TRACKING = memoryKv();
+      await saveRecord(TRACKING, rec);
+      const e = env({ TRACKING } as Partial<Env>);
+      const lines: Record<string, unknown>[] = [];
+      const write = logSink.write;
+      logSink.write = (_level, line) => void lines.push(line);
+      try {
+        githubDown();
+        expect((await deliver('pull_request', closed(), { e })).status).toBe(200);
+        // The hourly check's copy still says open, and GitHub says merged.
+        vi.stubGlobal('fetch', async () => Response.json({ state: 'closed', merged_at: '2026-12-09T12:30:00Z' }));
+        const after = await refreshPullRequest(e, async () => 'inst', rec, 0);
+        expect(after.state).toBe('merged');
+        expect(lines.filter((l) => l.event === 'submission.state')).toHaveLength(1);
+      } finally {
+        logSink.write = write;
+      }
+    });
+
+    it('keeps a closed one’s branch, and tracks it again if it’s reopened', async () => {
+      const calls: string[] = [];
+      vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+        calls.push(`${init.method ?? 'GET'} ${new URL(input).pathname}`);
+        return new Response('down', { status: 500 });
+      });
+      const TRACKING = memoryKv();
+      await saveRecord(TRACKING, rec);
+      const e = env({ TRACKING } as Partial<Env>);
+      expect((await deliver('pull_request', closed({ merged: false }), { e })).status).toBe(200);
+      expect((await getRecord(TRACKING, rec.id))?.state).toBe('closed');
+      expect(await TRACKING.get(cleanupKey(rec.id))).not.toBeNull();
+      expect(calls.filter((c) => c.startsWith('DELETE'))).toEqual([]);
+
+      // Reopened: open again, the photo cleanup cancelled. (The review check after it fails here: GitHub is down.)
+      await deliver('pull_request', { ...closed({ merged: false }), action: 'reopened' }, { e });
+      expect((await getRecord(TRACKING, rec.id))?.state).toBe('open');
+      expect(await TRACKING.get(cleanupKey(rec.id))).toBeNull();
     });
 
     it('ignores other pull requests: a fork’s branch of the same name, another number, or not a submission', async () => {

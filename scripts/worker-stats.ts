@@ -45,7 +45,9 @@ async function sql<T>(query: string): Promise<T[]> {
 }
 
 const where = `timestamp > NOW() - INTERVAL '${days}' DAY`;
-const period = by === 'week' ? 'toStartOfWeek(timestamp, 1)' : 'toStartOfDay(timestamp)';
+// toStartOfInterval is the bucketing function the Analytics Engine SQL docs list. Its 7-day buckets
+// count from 1 January 1970, so each "week" starts on a Thursday.
+const period = `toStartOfInterval(timestamp, INTERVAL '${by === 'week' ? 7 : 1}' DAY)`;
 
 // --- Web submissions, per period ---
 type Period = { period: string; accepted: number; opened: number; merged: number; closed: number; failed: number };
