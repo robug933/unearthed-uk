@@ -10,14 +10,21 @@ interface Props {
    * built ahead of time, so the timeline never says "today": only what each check found, on its date.
    */
   onSale: boolean;
+  /** Only "no problems found" reports: being on sale isn't a warning, and removal isn't good news. */
+  checked?: boolean;
 }
-const { events, onSale } = Astro.props;
+const { events, onSale, checked = false } = Astro.props;
 const newestCheck = new Map<unknown, number>();
 events.forEach((e, i) => e.kind === 'check' && newestCheck.set(e.listing ?? e, i));
-const latestLive = new Set(onSale ? [...newestCheck.values()].filter((i) => events[i]!.outcome === 'live') : []);
+const latestLive = new Set(
+  onSale && !checked ? [...newestCheck.values()].filter((i) => events[i]!.outcome === 'live' && events[i]!.listing?.hasProblems !== false) : [],
+);
 
 function dot(e: TimelineEvent): string {
-  if (e.kind === 'check') return e.outcome === 'live' ? 'bg-alert' : e.outcome === 'removed' ? 'bg-ok' : 'bg-muted';
+  if (e.kind === 'check') {
+    if (checked || (e.listing && !e.listing.hasProblems)) return 'bg-muted';
+    return e.outcome === 'live' ? 'bg-alert' : e.outcome === 'removed' ? 'bg-ok' : 'bg-muted';
+  }
   if (e.kind === 'action') return e.outcome === 'declined' || e.outcome === 'ignored' ? 'bg-alert' : 'bg-ink';
   return 'bg-ink';
 }
