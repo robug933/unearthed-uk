@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isEmail, sendEmail } from '../../worker/src/email.ts';
-import { log, logSink } from '../../worker/src/log.ts';
+import { duration, log, logSink, setupLogging } from '../../worker/src/log.ts';
 import type { Env } from '../../worker/src/env.ts';
 import {
   addressHash,
@@ -119,8 +119,33 @@ describe('logging', () => {
       expect(lines[4]!.message).toBe('POST /api/submit: unexpected error (GitHub 500): boom for [address] [api.error]');
       log('mine', { message: 'Hand-written', n: 2 });
       expect(lines[5]!.message).toBe('Hand-written');
+      expect(duration(95_000)).toBe('1m 35s');
+      expect(duration(90_000_000)).toBe('1d 1h');
     } finally {
       logSink.write = write;
+    }
+  });
+});
+
+describe('counting events', () => {
+  it('counts each event with its outcome and time, and nothing that identifies anyone', () => {
+    const points: { blobs?: string[]; doubles?: number[]; indexes?: string[] }[] = [];
+    setupLogging({ METRICS: { writeDataPoint: (p) => void points.push(p) } });
+    try {
+      log('submission.pr-opened', { app: 'submission', id: '2026-12-08-ymtf', pr: 66, attempt: 1, ms: 1234.4 });
+      log('api.refused', { method: 'POST', path: '/api/submit', status: 400, code: 'bad-photo' });
+      log('email.not-sent', { kind: 'watch-confirm', about: 'Product x', error: 'to someone@example.com' }, 'warn');
+      log('review.checked', { app: 'review', pr: 1, ok: false, title: 'Needs a review' });
+      expect(points).toEqual([
+        { blobs: ['submission.pr-opened', 'info', 'submission', ''], doubles: [1234], indexes: ['submission.pr-opened'] },
+        { blobs: ['api.refused', 'info', '', 'bad-photo'], doubles: [0], indexes: ['api.refused'] },
+        { blobs: ['email.not-sent', 'warn', '', 'watch-confirm'], doubles: [0], indexes: ['email.not-sent'] },
+        { blobs: ['review.checked', 'info', 'review', 'failed'], doubles: [0], indexes: ['review.checked'] },
+      ]);
+      setupLogging({ METRICS: { writeDataPoint: () => { throw new Error('down'); } } });
+      expect(() => log('test')).not.toThrow();
+    } finally {
+      setupLogging({});
     }
   });
 });

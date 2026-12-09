@@ -14,7 +14,9 @@ import {
   type PullRequestFacts,
   type TeamCheck,
 } from '../../worker/src/review-rules.ts';
-import type { Env } from '../../worker/src/env.ts';
+import type { Env, KVLike } from '../../worker/src/env.ts';
+import { getRecord, saveRecord, type SubmissionRecord } from '../../worker/src/tracking.ts';
+import { logSink } from '../../worker/src/log.ts';
 
 const CODEOWNERS = `# comment
 *                               @unearthed-report/maintainers
@@ -345,5 +347,63 @@ describe('the review App’s webhook', () => {
     const calls = githubDown();
     expect((await deliver('pull_request', { action: 'opened', repository, pull_request: { number: 7 } }, { e: env({ REVIEW_APP_ID: undefined }) })).status).toBe(503);
     expect(calls).toEqual([]);
+  });
+
+  describe('a web submission’s pull request closing', () => {
+    const memoryKv = (): KVLike => {
+      const m = new Map<string, { value: string; metadata?: unknown }>();
+      return {
+        get: async (k) => m.get(k)?.value ?? null,
+        put: async (k, value, o) => void m.set(k, { value, metadata: o?.metadata }),
+        delete: async (k) => void m.delete(k),
+        list: async <M>({ prefix }: { prefix: string }) => ({
+          keys: [...m].filter(([k]) => k.startsWith(prefix)).map(([name, v]) => ({ name, metadata: v.metadata as M })),
+          list_complete: true,
+        }),
+      };
+    };
+    const rec: SubmissionRecord = {
+      id: '2026-12-08-ymtf', state: 'open', title: 'Lamp', listing: 'amazon-uk/B0X', userId: 1, login: 'someone', credited: false,
+      createdAt: '2026-12-08T09:00:00Z', updatedAt: '2026-12-08T10:00:00Z', pr: { number: 66, url: 'https://github.com/unearthed-report/uk/pull/66' },
+      prOpenedAt: '2026-12-08T10:00:00Z',
+    };
+    const closed = (o: { number?: number; merged?: boolean; repo?: string; ref?: string } = {}) => ({
+      action: 'closed',
+      repository,
+      pull_request: {
+        number: o.number ?? 66, merged: o.merged ?? true, merged_at: '2026-12-09T12:30:00Z', closed_at: '2026-12-09T12:30:00Z',
+        head: { ref: o.ref ?? 'submission/2026-12-08-ymtf', repo: { full_name: o.repo ?? 'unearthed-report/uk' } },
+      },
+    });
+
+    it('settles it at once, and logs how long the review took', async () => {
+      githubDown(); // only the branch tidy-up calls GitHub, and that may fail
+      const TRACKING = memoryKv();
+      await saveRecord(TRACKING, rec);
+      const lines: Record<string, unknown>[] = [];
+      const write = logSink.write;
+      logSink.write = (_level, line) => void lines.push(line);
+      try {
+        const res = await deliver('pull_request', closed(), { e: env({ TRACKING } as Partial<Env>) });
+        expect(res.status).toBe(200);
+        expect((await getRecord(TRACKING, rec.id))?.state).toBe('merged');
+        const state = lines.find((l) => l.event === 'submission.state')!;
+        expect(state).toMatchObject({ id: rec.id, pr: 66, to: 'merged', via: 'webhook', ms: 26.5 * 3600_000 });
+        expect(state.message).toBe('Submission 2026-12-08-ymtf: PR #66 merged after 1d 2h (seen by webhook) [submission.state]');
+      } finally {
+        logSink.write = write;
+      }
+    });
+
+    it('ignores other pull requests: a fork’s branch of the same name, another number, or not a submission', async () => {
+      githubDown();
+      const TRACKING = memoryKv();
+      await saveRecord(TRACKING, rec);
+      const e = env({ TRACKING } as Partial<Env>);
+      expect((await deliver('pull_request', closed({ repo: 'someone/fork' }), { e })).status).toBe(202);
+      expect((await deliver('pull_request', closed({ number: 67 }), { e })).status).toBe(202);
+      expect((await deliver('pull_request', closed({ ref: 'feature/x' }), { e })).status).toBe(202);
+      expect((await getRecord(TRACKING, rec.id))?.state).toBe('open');
+    });
   });
 });
