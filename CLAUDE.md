@@ -27,6 +27,7 @@
   - **Open each PR against `main`, not on top of another unmerged branch.** CodeQL only scans PRs aimed at `main`. A retargeted PR stays BLOCKED until a new commit starts a scan.
   - **Commit messages and PR bodies** must not quote details of security problems that aren't fixed yet.
   - **`private/` is excluded from git; never commit it.**
+- **Diagrams:** [docs/architecture.md](docs/architecture.md) shows what's live on `main`. A PR that changes something it draws (a binding, a store, a flow, a workflow's job) updates it in the same PR. Planned changes are drawn in their design doc (e.g. docs/submission-store.md's "Target architecture") and move into architecture.md as they merge. Mermaid, so GitHub renders it.
 - **AI is optional only.** Every AI call must fail quietly: a 429, an error or a timeout just means no suggestion, and nothing waits on it. No AI checks of photos.
 - Infrastructure as code (2026-12-08): Cloudflare and GitHub settings live in [infra/](infra/) (OpenTofu 1.13, state in R2, applied by .github/workflows/infra.yml on merge). Names and limits go in `infra/envs/<env>.tfvars`, not in the .tf files. Don't change those settings by hand or with ad-hoc `gh api` calls; change infra/. The Worker's own bindings stay in worker/wrangler.jsonc.
 - Versions: Astro 7, Tailwind 4, Zod 4, Vitest 5, Playwright 1.65. TypeScript is pinned to 6.0.3 because `@astrojs/check` 0.9 doesn't support TS 7.

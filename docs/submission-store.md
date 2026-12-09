@@ -3,6 +3,117 @@
 Status: proposed (2026-12-09). Nothing here is built yet. CLAUDE.md's "Next" list points here.
 The account is on Workers Paid ($5 a month), which includes Durable Objects.
 
+## Target architecture
+
+Where the plan ends up, after phase 4. How things are today is in
+[architecture.md](architecture.md); as each phase merges, its part of these diagrams moves there.
+
+Green is new, amber changes, grey dashed goes. The PR numbers are the plan's, below.
+
+```mermaid
+flowchart LR
+  reader(["Reader"])
+  webc(["Contributor<br/>on the website"])
+  handc(["Contributor<br/>by pull request"])
+  reviewer(["Reviewer"])
+
+  subgraph CF["Cloudflare"]
+    cache["Edge cache, 30 s<br/>lists, one submission, status<br/>PR 1"]
+    worker["API Worker<br/>reads never call GitHub · PR 1<br/>hourly job as a list of jobs · PR 10"]
+    store[("SubmissionStore<br/>Durable Object, key-value<br/>records + limit counters<br/>PRs 12–14")]
+    kv[("KV<br/>caches, github:pace, watches")]
+    kvsub[("KV submission keys<br/>sub: active: user: open:<br/>counters · PR 15")]
+    queue[["Queue"]]
+    r2priv[("R2 private<br/>jobs, hidden photos")]
+    r2pub[("R2 public<br/>full photo by SHA-256<br/>+ sha256-640.webp, -1600.webp<br/>+ sizes.json · PR 3")]
+  end
+
+  subgraph GH["GitHub"]
+    prs["Pull requests<br/>+ merge queue"]
+    verify["/verify: the one accept step<br/>slims hand-made PRs<br/>PRs 5–7"]
+    rules["Review rules<br/>accepts a verified replacement<br/>PR 8"]
+    validate["Validate data<br/>every photo needs sha256<br/>PR 9"]
+    repo[("main<br/>previews only, 512px · PR 2")]
+    photos["photos.yml<br/>makes the site's sizes<br/>starts a deploy · PR 3"]
+    build["Site build<br/>downloads no photos · PR 4"]
+    pages["GitHub Pages"]
+  end
+
+  reader --> cache --> worker
+  reader -- "images" --> r2pub
+  reader --> pages
+  webc -- "submit" --> worker
+  handc -- "full photos" --> prs
+  reviewer -- "/verify" --> verify
+
+  worker -- "reserve, transition, underCap" --> store
+  worker --> kv
+  worker -.-> kvsub
+  worker --> queue --> worker
+  worker --> r2priv
+  worker -- "full photo at submit" --> r2pub
+  worker -- "opens PRs" --> prs
+
+  verify -- "full photos, sha256" --> r2pub
+  verify -- "one signed commit<br/>or a replacement PR" --> prs
+  prs --> rules
+  prs --> validate
+  prs -- "merge" --> repo
+  repo --> photos -- "missing sizes" --> r2pub
+  repo --> build -- "reads sizes.json only" --> r2pub
+  build --> pages
+
+  classDef new fill:#d4f4dd,stroke:#2e7d32,color:#000
+  classDef changed fill:#fff1c9,stroke:#b8860b,color:#000
+  classDef gone fill:#eee,stroke:#999,stroke-dasharray:5 5,color:#666
+  class cache,store,verify new
+  class worker,r2pub,rules,validate,repo,photos,build,kv changed
+  class kvsub gone
+```
+
+### A web submission, after phase 4
+
+Compare with today's in [architecture.md](architecture.md#a-web-submission). Limits are checked
+and counted in one step before anything is stored, and every state change goes through
+`transition`, so the webhook and the hourly check can't both act.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor C as Contributor
+  participant W as API Worker
+  participant S as SubmissionStore
+  participant R2 as R2
+  participant Q as Queue
+  participant GH as GitHub (Submission App)
+  participant RA as Review App
+
+  C->>W: POST /api/submit
+  W->>S: reserve(limits, record "queued")
+  alt over a limit, or already submitted
+    S-->>W: { ok: false, reason }
+    W-->>C: refused, with the link to GitHub's form
+  else
+    S-->>W: { ok: true }
+    W->>R2: full photos (public), job (private)
+    W->>Q: send job
+    Note over W,S: if R2 or the queue fails: release(id)
+    W-->>C: queued, with a status link
+  end
+  Q->>W: one job at a time, paced
+  W->>GH: branch, signed commit, pull request
+  W->>S: transition(queued → open)
+  RA->>W: webhook: merged or closed
+  W->>GH: did it merge?
+  W->>S: transition(open → merged or closed)
+  alt returned a record
+    W-->>C: optional email, branch deleted
+  else null: the hourly check got there first
+    Note over W: do nothing
+  end
+  Note over W,S: Public reads hit the edge cache, then the store. Never GitHub.
+```
+
 ## Plan: phases and pull requests
 
 Phase 0, then four phases of work. Each pull request is a code pull request to `main` on its own
@@ -389,6 +500,35 @@ For a hand-made pull request, `/verify`:
      its description records the commit of the original that was verified.
 5. Comments with what it changed (N photos replaced by previews) and links to the full
    photos.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor R as Reviewer
+  participant PR as Pull request #N
+  participant A as verify.yml: job 1 (no secrets)
+  participant B as verify.yml: job 2 (R2 + App secrets)
+  participant R2 as R2 public
+  participant RR as Review rules (Worker)
+
+  R->>PR: comment /verify
+  PR->>A: write access checked first
+  A->>A: read report.md and photos, check images,<br/>make previews and hashes
+  A->>B: bytes only, no PR code
+  B->>R2: full photos by SHA-256
+  B->>B: one GitHub-signed commit on current main,<br/>previews only, contributor as Co-authored-by
+  alt branch in this repository
+    B->>PR: force-update the branch, label "verified"
+    Note over PR: later pushes are slimmed again
+  else fork
+    B->>PR: open replacement on verified/N, credit the contributor
+    B->>PR: close #N: "Moved to #M"
+    PR->>RR: replacement checked: the four conditions
+    RR-->>PR: passes without a second approval
+  end
+  PR->>PR: merge queue, "Validate data" requires sha256 (PR 9)
+```
+
 Then the pull request merges through the merge queue as a normal merge commit. The merge method
 doesn't change.
 
