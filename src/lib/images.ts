@@ -30,7 +30,10 @@ for (const [key, meta] of Object.entries(files)) {
 /** Read once per build. */
 let sized: Promise<Set<string>> | undefined;
 const sizesMade = () =>
-  (sized ??= loadSizes(photosUrl()).then((s) => {
+  (sized ??= loadSizes(photosUrl(), undefined, (why) =>
+    // A warning on the workflow run in CI: without the sizes, every photo is built from git.
+    console.warn(`${process.env.GITHUB_ACTIONS ? '::warning::' : ''}Photo sizes not read, so photos are built from the previews in git: ${why}`),
+  ).then((s) => {
     console.log(`Photo sizes: ${s.size} photo(s) served from ${photosUrl()}.`);
     return s;
   }));

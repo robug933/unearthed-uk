@@ -74,6 +74,46 @@ resource "cloudflare_zone_setting" "always_use_https" {
   value      = "on"
 }
 
+# The zone's other settings that matter here, so none of them drifts.
+locals {
+  zone_settings = {
+    min_tls_version          = "1.2" # the default allows TLS 1.0
+    tls_1_3                  = "on"
+    automatic_https_rewrites = "on" # stray http:// links become https://
+    # Off: it rewrites email addresses with an injected script, which a strict
+    # Content-Security-Policy would block, and our only address is public anyway.
+    email_obfuscation = "off"
+    rocket_loader     = "off"    # it rewrites the site's scripts
+    security_level    = "medium" # Cloudflare's default
+    browser_check     = "on"     # Cloudflare's default; our CI requests send a user agent
+  }
+}
+
+resource "cloudflare_zone_setting" "zone" {
+  for_each = local.zone_settings
+
+  zone_id    = local.zone_id
+  setting_id = each.key
+  value      = each.value
+}
+
+# Bot Fight Mode off. It challenged GitHub's runners (Microsoft's network) when the site build
+# read photos.<domain>/sizes.json, so every photo was built from its preview, and it can't be
+# skipped for any traffic on this plan. What it guarded is covered elsewhere: the site is static
+# and cached, and the API has its own limits (worker/src/capacity.ts). The zone's other bot
+# settings (managed robots.txt, AI crawlers) are left as they are.
+resource "cloudflare_bot_management" "zone" {
+  zone_id    = local.zone_id
+  fight_mode = false
+}
+
+# DNSSEC: signed DNS, so the domain's answers can't be forged. The domain is registered with
+# Cloudflare, which adds the DS record at the registry by itself.
+resource "cloudflare_zone_dnssec" "zone" {
+  zone_id = local.zone_id
+  status  = "active"
+}
+
 resource "cloudflare_ruleset" "response_headers" {
   zone_id = local.zone_id
   name    = "default"
