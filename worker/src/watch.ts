@@ -83,6 +83,7 @@ export async function askToWatch(env: Env, rawEmail: string, product: ApiProduct
     {
       to: email,
       kind: 'watch-confirm',
+      about: `Product ${product.slug}`,
       subject: `Confirm email updates about ${product.name}`,
       text:
         `Someone, hopefully you, asked for email updates about “${product.name}” on Unearthed:\n${product.page}\n\n` +
@@ -201,6 +202,7 @@ export async function sendWatchDigest(env: Env, products: ApiProduct[], now = ne
       {
         to: email,
         kind: 'watch-digest',
+        about: items.length === 1 ? `Product ${items[0]!.p.slug}` : `Products ${items.map((i) => i.p.slug).join(', ')}`,
         subject: items.length === 1 ? `Update: ${items[0]!.p.name}` : `Updates on ${items.length} products you follow`,
         text: `${body}\n${footer([`You asked for updates about ${items.length === 1 ? 'this product' : 'these products'}. Stop them all and delete your address: ${stop.page}`])}`,
         unsubscribe: stop.oneClick,

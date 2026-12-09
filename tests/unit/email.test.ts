@@ -99,7 +99,7 @@ describe('logging', () => {
     logSink.write = (level, line) => void lines.push({ level, ...line });
     try {
       log('test', { kept: 1, dropped: undefined });
-      expect(lines[0]).toEqual({ level: 'info', event: 'test', kept: 1 });
+      expect(lines[0]).toEqual({ level: 'info', event: 'test', kept: 1, message: 'test kept=1' });
       const { env: e, mail } = env();
       await askToWatch(e, 'someone@example.com', lamp);
       await confirmWatch(e, tokenFrom(mail[0]!.text));
@@ -111,6 +111,14 @@ describe('logging', () => {
       expect(all).not.toContain('Hi');
       expect(all).not.toContain('example.com');
       expect(lines[2]).toMatchObject({ error: 'to [address]' });
+      expect(lines[1]!.message).toBe('Product example-lamp: watch-confirm email sent [email.sent]');
+      expect(lines[2]!.message).toBe('test email not sent: to [address] [email.not-sent]');
+      log('submission.pr-opened', { app: 'submission', id: '2026-12-08-ymtf', pr: 66, attempt: 1 });
+      expect(lines[3]!.message).toBe('Submission 2026-12-08-ymtf: opened PR #66 (attempt 1) [submission.pr-opened]');
+      log('api.error', { method: 'POST', path: '/api/submit', error: 'boom for a@b.com', github: 500 });
+      expect(lines[4]!.message).toBe('POST /api/submit: unexpected error (GitHub 500): boom for [address] [api.error]');
+      log('mine', { message: 'Hand-written', n: 2 });
+      expect(lines[5]!.message).toBe('Hand-written');
     } finally {
       logSink.write = write;
     }

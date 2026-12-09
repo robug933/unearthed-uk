@@ -30,6 +30,8 @@ export interface OutgoingEmail {
   unsubscribe?: string;
   /** What kind of email, for the logs (never the address). */
   kind?: string;
+  /** What it's about, for the logs: "Submission <id>", "Product <slug>" (never the address). */
+  about?: string;
 }
 
 const SEND_TIMEOUT_MS = 10_000;
@@ -61,7 +63,7 @@ export async function sendEmail(env: Env, mail: OutgoingEmail, now = new Date())
   if (!emailEnabled(env)) return false;
   try {
     if (!(await underDailyCap(env.RATE_LIMIT, Number(env.EMAIL_DAILY_LIMIT || 500), now))) {
-      log('email.cap-reached', { kind: mail.kind }, 'warn');
+      log('email.cap-reached', { kind: mail.kind, about: mail.about }, 'warn');
       return false;
     }
     const message = {
@@ -82,11 +84,11 @@ export async function sendEmail(env: Env, mail: OutgoingEmail, now = new Date())
       const { headers: _dropped, ...plain } = message;
       await withTimeout(env.EMAIL!.send(plain), SEND_TIMEOUT_MS);
     }
-    log('email.sent', { kind: mail.kind });
+    log('email.sent', { kind: mail.kind, about: mail.about });
     return true;
   } catch (e) {
     // The code only: never the address.
-    log('email.not-sent', { kind: mail.kind, error: (e as { code?: string }).code ?? (e as Error).message ?? 'error' }, 'warn');
+    log('email.not-sent', { kind: mail.kind, about: mail.about, error: (e as { code?: string }).code ?? (e as Error).message ?? 'error' }, 'warn');
     return false;
   }
 }
