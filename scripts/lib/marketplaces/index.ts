@@ -15,6 +15,7 @@ import { defined, fetchPage, gbp, type FetchResult, type ListingDetails, type Se
 import { amazonUk } from './amazon.ts';
 import { ebayUk } from './ebay.ts';
 import { fromJsonLd, GENERIC, meta, pageTitle } from './generic.ts';
+import { unearthedTest } from './unearthed-test.ts';
 import { measured, outcomeOfMessage, outcomeOfStatus } from './measure.ts';
 import type { LookupContext, LookupOutcome, MarketplaceAdapter } from './types.ts';
 
@@ -33,6 +34,7 @@ export const ADAPTERS: Record<string, MarketplaceAdapter> = {
   manomano: { titleSuffix: nameAfter('ManoMano') },
   onbuy: { titleSuffix: nameAfter('OnBuy\\.com') },
   temu: { titleSuffix: nameAfter('Temu(?: UK)?') },
+  'unearthed-test': unearthedTest,
 };
 
 export const adapterFor = (marketplace: string): MarketplaceAdapter => ADAPTERS[marketplace] ?? {};

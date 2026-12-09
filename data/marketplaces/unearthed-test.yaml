@@ -1,0 +1,17 @@
+name: Unearthed test shop
+type: marketplace
+country: GB
+homepage: https://unearthed.org.uk/test-products/ok-001/
+domains: [unearthed.org.uk]
+listing_id:
+  label: test listing ID
+  pattern: '^[a-z]+(?:-[a-z]+)*-\d{3}$'
+  case: lower
+  url_patterns:
+    - '^/test-products/(?<id>[a-z0-9-]+)/?(?:[?#]|$)'
+  canonical_url: https://unearthed.org.uk/test-products/{id}/
+test: true
+notes: >-
+  Made-up listings on our own site for trying the online form, the listing lookup and the daily
+  check (src/lib/test-shop.ts lists them). Hidden from the site; the validator refuses any listing
+  or seller on it, so a test submission can't be merged.

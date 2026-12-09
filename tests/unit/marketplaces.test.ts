@@ -61,7 +61,7 @@ describe('listing URL parser', () => {
   });
 
   it('has a parser for every seed marketplace', () => {
-    expect(rules.length).toBe(13);
+    expect(rules.length).toBe(14); // with the test shop
     for (const m of rules) expect(m.data.listing_id.url_patterns.length).toBeGreaterThan(0);
   });
 });

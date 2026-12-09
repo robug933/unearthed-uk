@@ -369,3 +369,16 @@ The steps stay here as a record of what each setting is for. Change those settin
 3. `npm run worker:dev` (serves on http://localhost:8787).
 4. In another terminal: `SUBMIT_API=http://localhost:8787 npm run dev`, and open
    http://localhost:4321/guides/submit/online/
+
+## The test shop
+
+To try the online form, the listing lookup or the daily check without a real marketplace, use the
+made-up listings on our own site: **https://unearthed.org.uk/test-products/ok-001/** and the others
+in [src/lib/test-shop.ts](../src/lib/test-shop.ts). Each page is one case: every detail and a
+seller's business details (`ok-001`; `ok-002` is the same lamp from another seller), no details
+(`bad-001`), a title and price only (`sparse-001`), out of stock, ended, a bot check, and any other
+ID is a 404. To add a case, add it to that file.
+
+The marketplace is `data/marketplaces/unearthed-test.yaml` (`test: true`). It isn't shown on the
+site or in the issue forms, and the validator refuses any listing or seller on it, so a test
+submission's pull request can't be merged: close it when you're done. Its pages aren't indexed.

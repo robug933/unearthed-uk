@@ -23,6 +23,7 @@ There are two layers:
 | [generic.ts](generic.ts) | Readers for any page, and the signs of a blocked or ended page common to many sites |
 | [amazon.ts](amazon.ts) | Amazon UK: buy box, product details table, seller profile page |
 | [ebay.ts](ebay.ts) | eBay UK: the official Browse API when its keys are set; the page otherwise |
+| [unearthed-test.ts](unearthed-test.ts) | The test shop on our own site, `/test-products/<id>/` (src/lib/test-shop.ts), for trying the form and the checks |
 
 ## Adding a marketplace
 

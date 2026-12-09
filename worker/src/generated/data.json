@@ -241,6 +241,25 @@
       }
     },
     {
+      "id": "unearthed-test",
+      "data": {
+        "name": "Unearthed test shop",
+        "domains": [
+          "unearthed.org.uk"
+        ],
+        "short_link_domains": [],
+        "listing_id": {
+          "label": "test listing ID",
+          "pattern": "^[a-z]+(?:-[a-z]+)*-\\d{3}$",
+          "url_patterns": [
+            "^/test-products/(?<id>[a-z0-9-]+)/?(?:[?#]|$)"
+          ],
+          "case": "lower",
+          "canonical_url": "https://unearthed.org.uk/test-products/{id}/"
+        }
+      }
+    },
+    {
       "id": "wish",
       "data": {
         "name": "Wish",

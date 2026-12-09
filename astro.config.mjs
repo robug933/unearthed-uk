@@ -27,7 +27,8 @@ export default defineConfig({
   // Listen on IPv4 localhost: the dev container's port forwarding connects to 127.0.0.1, and
   // Node otherwise may bind only to IPv6 ::1, which shows up as ERR_EMPTY_RESPONSE in the browser.
   server: { host: '127.0.0.1', port: 4321 },
-  integrations: [sitemap(), pruneUnreferencedImages()],
+  // The test shop's pages (src/lib/test-shop.ts) stay out of the sitemap.
+  integrations: [sitemap({ filter: (page) => !page.includes('/test-products/') }), pruneUnreferencedImages()],
   // Report and response bodies are contributors' words: Markdown only, no HTML, and only safe links
   // (src/lib/safe-markdown.ts).
   markdown: { processor: satteri({ mdastPlugins: [safeMarkdownPlugin] }) },
