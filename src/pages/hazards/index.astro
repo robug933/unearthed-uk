@@ -29,7 +29,7 @@ const model = await getModel();
             .map((h) => (
               <li class="card flex flex-col gap-2 p-4">
                 <div>
-                  <HazardBadge hazard={h} size="md" />
+                  <HazardBadge hazard={h} size="md" reported={false} />
                 </div>
                 <p class="text-[0.97rem]">{h.data.summary}</p>
                 <p class="mt-auto text-sm">

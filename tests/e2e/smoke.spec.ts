@@ -17,7 +17,7 @@ test('home shows counters, latest reports and the scoreboard', async ({ page }) 
   const errors = trackErrors(page);
   await page.goto('./');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Still on sale');
-  await expect(page.getByText('listings still on sale after being reported')).toBeVisible();
+  await expect(page.getByText('listings on sale when last checked')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Marketplace scoreboard' }).getByRole('link', { name: 'Amazon UK' })).toBeVisible();
   await page.getByRole('heading', { name: 'Latest reports' }).scrollIntoViewIfNeeded();
   await page.getByRole('link', { name: /Black metal desk lamp/ }).first().click();
@@ -61,9 +61,13 @@ test('a product with several reports and listings groups them', async ({ page })
   const earth = page.locator('#findings + ul > li').filter({ hasText: 'Found in 3 reports' });
   await expect(earth).toHaveCount(1);
   await expect(earth.getByRole('link', { name: /^report / })).toHaveText(['report 2026-10-01-test1', 'report 2026-11-02-test2', 'report 2026-11-20-test4']);
+  // Findings are worded as reported, never as fact; the timeline never claims "today".
+  await expect(page.getByRole('heading', { name: 'What buyers reported' })).toBeVisible();
+  await expect(page.locator('section[aria-labelledby="findings"]').getByText(/Reported: /).first()).toBeVisible();
+  await expect(page.locator('#timeline ~ ol')).not.toContainText('Today');
   // Photos grouped by report; the same file name in two reports keeps its own label.
-  await expect(page.locator('#evidence-2026-11-02-test2 [data-gallery] li').first()).not.toContainText('No earth connection');
-  await expect(page.locator('#evidence-2026-11-20-test4 [data-gallery] li').first()).toContainText('No earth connection');
+  await expect(page.locator('#evidence-2026-11-02-test2 [data-gallery] li').first()).not.toContainText('no earth connection');
+  await expect(page.locator('#evidence-2026-11-20-test4 [data-gallery] li').first()).toContainText('Reported: no earth connection');
   // A report links to its listing, and the listing back to the report.
   await page.locator('#report-2026-11-20-test4').getByRole('link', { name: 'Amazon UK (ASIN B0TEST0003)' }).click();
   await expect(page).toHaveURL(/#listing-amazon-uk-B0TEST0003$/);

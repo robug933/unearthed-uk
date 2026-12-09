@@ -7,7 +7,7 @@ describe('model built from the fixture', async () => {
 
   it('computes site-wide counters', () => {
     expect(m.problems).toEqual([]);
-    expect(m.stats).toEqual({ products: 2, listings: 4, liveAfterReport: 2, marketplaces: 2, reports: 4, sellers: 2, checkedProducts: 1, fixedListings: 0 });
+    expect(m.stats).toEqual({ products: 2, listings: 4, liveListings: 2, liveAfterReport: 2, marketplaces: 2, reports: 4, sellers: 2, checkedProducts: 1, fixedListings: 0 });
   });
 
   it('groups listings from different marketplaces, and several on one marketplace, into one product', () => {

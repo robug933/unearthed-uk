@@ -70,6 +70,16 @@ export interface HazardView {
 
 /** How a hazard reads as a check that passed: "Plug marked BS 1363", not "Plug does not meet BS 1363". */
 export const checkTitle = (h: Pick<HazardView, 'data'>) => h.data.check?.title ?? h.data.title;
+/** "No earth connection" → "no earth connection" (but "UKCA…" stays as it is). */
+const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
+/**
+ * A hazard as said about a product: "Reported: no earth connection". Findings rest on what
+ * buyers reported and photographed, not on tests, so against a product or seller a hazard is
+ * always worded as reported. The plain title is for the hazard explainer pages.
+ */
+export const reportedTitle = (h: Pick<HazardView, 'data'>) => `Reported: ${lowerFirst(h.data.title)}`;
+/** "reported no earth connection", for use inside a sentence. */
+export const reportedPhrase = (h: Pick<HazardView, 'data'>) => `reported ${lowerFirst(h.data.title)}`;
 
 export interface FindingView {
   hazard: HazardView;
@@ -234,6 +244,9 @@ export interface SiteStats {
   /** Products with problems (the "checked" ones are counted separately). */
   products: number;
   listings: number;
+  /** Listings with problems that were on sale when last checked (and not since fixed). Matches the product cards. */
+  liveListings: number;
+  /** Of those, the ones already reported to the marketplace or Trading Standards. */
   liveAfterReport: number;
   marketplaces: number;
   reports: number;
@@ -657,6 +670,7 @@ export function buildModel(input: ParsedData, options: ModelOptions): Model {
   const stats: SiteStats = {
     products: publicProducts.length,
     listings: problemListings.length,
+    liveListings: problemListings.filter((l) => l.metrics.status === 'live' && !l.fixedSince).length,
     liveAfterReport: problemListings.filter((l) => l.metrics.daysOnSaleSinceReported !== undefined).length,
     marketplaces: [...marketplace.values()].filter((m) => m.listings.length > 0).length,
     reports: publicReports.length,
@@ -783,7 +797,7 @@ function buildTimeline(p: ProductView): TimelineEvent[] {
         kind: 'check',
         title:
           c.status === 'live'
-            ? `Still on sale on ${where(l)}`
+            ? `Seen on sale on ${where(l)}`
             : c.status === 'removed'
               ? `Listing removed from ${where(l)}`
               : `Listing unavailable on ${where(l)}`,

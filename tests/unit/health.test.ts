@@ -37,7 +37,7 @@ describe('health', () => {
 
   it('opens an issue for submissions waiting too long for review, and for a daily job that hasn’t run', async () => {
     const posted: { title: string; body: string; labels: string[] }[] = [];
-    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+    vi.stubGlobal('fetch', async (_input: string, init: RequestInit = {}) => {
       if ((init.method ?? 'GET') === 'GET') return new Response('[]');
       posted.push(JSON.parse(String(init.body)));
       return new Response(JSON.stringify({ number: 80, html_url: 'https://github.com/x/y/issues/80' }));

@@ -26,7 +26,7 @@ const { h } = Astro.props;
       <h1 class="display text-4xl font-bold sm:text-5xl">{h.data.title}</h1>
       <p class="mt-4 text-lg leading-relaxed">{h.data.summary}</p>
       <p class="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
-        <HazardBadge hazard={h} link={false} />
+        <HazardBadge hazard={h} link={false} reported={false} />
         {SEVERITY_EXPLAINED[h.data.severity]}
       </p>
     </header>

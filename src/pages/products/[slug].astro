@@ -15,8 +15,8 @@ import ShareLinks from '../../components/ShareLinks.astro';
 import DraftTag from '../../components/DraftTag.astro';
 import CheckedNotice from '../../components/CheckedNotice.astro';
 import EvidenceNote from '../../components/EvidenceNote.astro';
-import { getModel, BUILD_DATE } from '../../lib/site-data';
-import { checkTitle, type ProductView } from '../../lib/model';
+import { getModel } from '../../lib/site-data';
+import { checkTitle, reportedPhrase, reportedTitle, type ProductView } from '../../lib/model';
 import { servePhoto } from '../../lib/images';
 import { absoluteUrl, paths, url } from '../../lib/links';
 import { listingAnchor } from '../../lib/already-reported';
@@ -62,7 +62,7 @@ for (const r of p?.reports ?? []) {
   for (const f of r.findings) {
     for (const ph of f.photos) {
       const key = `${ph.reportId}/${ph.file}`;
-      photoLabels.set(key, [...(photoLabels.get(key) ?? []), f.hazard.data.title]);
+      photoLabels.set(key, [...(photoLabels.get(key) ?? []), reportedTitle(f.hazard)]);
     }
   }
   for (const c of r.passed) {
@@ -75,6 +75,8 @@ for (const r of p?.reports ?? []) {
 /** Only "no problems found" reports: not a product with problems. */
 const checked = p?.kind === 'checked';
 const lastCheck = p ? latestCheck(p) : undefined;
+/** When a listing was last seen on sale (the latest check of a live listing). */
+const lastLiveCheck = p?.listings.filter((l) => l.metrics.status === 'live').map((l) => l.metrics.lastChecked).filter(Boolean).sort().at(-1);
 const passedGroups = p ? groupPassed(p) : [];
 const manyReports = (p?.reports.length ?? 0) > 1;
 const findingGroups = p ? groupFindings(p) : [];
@@ -90,10 +92,10 @@ const shareText = p
   ? checked
     ? `${p.data.name}: checked, no problems found.`
     : p.status === 'on-sale' && p.daysOnSaleSinceReported !== undefined
-    ? `${p.data.name}: ${p.hazards[0]?.data.title.toLowerCase() ?? 'safety defect'}, and still on sale ${p.daysOnSaleSinceReported} days after being reported.`
-    : `${p.data.name}: ${p.hazards[0]?.data.title.toLowerCase() ?? 'safety defect'}.`
+    ? `${p.data.name}: ${p.hazards[0] ? reportedPhrase(p.hazards[0]) : 'a reported safety defect'}. On sale when last checked, ${p.daysOnSaleSinceReported} days after it was first reported.`
+    : `${p.data.name}: ${p.hazards[0] ? reportedPhrase(p.hazards[0]) : 'a reported safety defect'}.`
   : '';
-const description = p ? (checked ? `${p.data.summary} Checked: no problems found.` : `${p.data.summary} ${p.hazards.map((h) => h.data.title).join('; ')}.`) : '';
+const description = p ? (checked ? `${p.data.summary} Checked: no problems found.` : `${p.data.summary} ${p.hazards.map((h) => reportedTitle(h)).join('; ')}.`) : '';
 ---
 
 {
@@ -176,7 +178,9 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
                     lastConfirmedLive={p.listings.map((l) => l.metrics.lastConfirmedLive).filter(Boolean).sort().at(-1)}
                   />
                 ) : p.status === 'on-sale' ? (
-                  <p class="font-bold text-alert">Still on sale. Not yet reported to the marketplace or Trading Standards.</p>
+                  <p class="font-bold text-alert">
+                    On sale when last checked{lastLiveCheck && <>, {formatDate(lastLiveCheck)}</>}. Not yet reported to the marketplace or Trading Standards.
+                  </p>
                 ) : p.status === 'removed' ? (
                   <p class="font-bold text-ok">All known listings have been removed.</p>
                 ) : (
@@ -313,7 +317,7 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
 
           {findingGroups.length > 0 && (
           <section aria-labelledby="findings" class="mt-14">
-            <h2 id="findings" class="display text-2xl font-bold">What’s wrong</h2>
+            <h2 id="findings" class="display text-2xl font-bold">What buyers reported</h2>
             <ul class="mt-4 space-y-4">
               {findingGroups.map((g) => (
                 <li class="card p-4">
@@ -430,7 +434,7 @@ const description = p ? (checked ? `${p.data.summary} Checked: no problems found
               <h2 id="timeline" class="display mb-5 text-2xl font-bold">
                 Timeline
               </h2>
-              <Timeline events={p.timeline} today={BUILD_DATE} stillOnSale={p.status === 'on-sale'} />
+              <Timeline events={p.timeline} onSale={p.status === 'on-sale'} />
             </section>
             <aside class="space-y-6">
               {checked ? (
