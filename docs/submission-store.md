@@ -150,12 +150,13 @@ Done when a build downloads no photos.
 | PR | What | Where |
 |---|---|---|
 | 5 | **Slimming code, shared.** Move the upload, preview and `sha256:` work out of sync-photos.ts into a library both workflows use. No change in behaviour | scripts/lib/ |
-| 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts |
-| 7 | **`/verify` on forks: the replacement pull request.** `verified/<N>` branch, the original closed with a link, the contributor credited. `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`) |
-| 8 | **"Review rules" accepts a replacement** without a second approval, under the four conditions below, with a test for each failing alone | worker/src/review-rules.ts |
+| 6 | **`/verify` slims branches in this repository.** Two jobs (no secrets; then secrets); one GitHub-signed commit on top of `main`; force update of the branch; the `verified` label, and re-slimming on later pushes. Everything is read by commit SHA, never by branch name | .github/workflows/verify.yml, a new workflow on pull request pushes, scripts/verify-pr.ts |
+| 7 | **`/verify` on forks: the replacement pull request.** Only at the commit the reviewer approved, and only if `main` hasn't changed the files it touches (see "Security review of this plan"). `verified/<N>` branch, the original closed with a link, the contributor credited, no auto-merge. `verified` joins the App's branch prefixes, so only maintainers and the App can push to those branches | scripts/verify-pr.ts, infra/github.tf (`app_branch_prefixes`) |
+| 8 | **"Review rules" accepts a replacement** without a second approval, under the five conditions below, with a test for each failing alone | worker/src/review-rules.ts |
 | 9 | **Every photo needs a `sha256`.** A rule in the data validation, which is already the required "Validate data" check, so no infra change. It applies only in the merge queue and on `main`, and only to `data/`. Every photo on `main` has one today (13 of 13) | scripts/lib/validate-data.ts, .github/workflows/ci.yml |
 
-PR 9 goes last: before PRs 6 and 7, hand-made pull requests would have no way through the merge queue. Done
+PRs 6–8 must follow "Security review of this plan" at the end of this document; it is why
+they pin a commit and compare diffs. PR 9 goes last: before PRs 6 and 7, hand-made pull requests would have no way through the merge queue. Done
 when a hand-made pull request with full photos merges with previews only, through `/verify` and
 no second approval.
 
@@ -195,14 +196,25 @@ So each pull request can be done without stopping to ask.
   repository that carry it, with the same two-job split and never running the pull request's
   code. The bot's reply to `/verify` ends with a hidden marker:
   `<!-- unearthed:verified pr=<N> sha=<head commit verified> by=<login> -->`.
+- **PRs 6 and 7, which commit is slimmed:** the head SHA is read once, at the start, and every
+  file is read by that SHA (`contents?ref=<sha>`, which also works for a fork's commits), never
+  by branch name. On a fork, that SHA must be the `commit_id` of the commenter's latest APPROVED
+  review on #N, so the reviewer approves #N, then comments `/verify`; if the head has moved since
+  the approval, the bot refuses and asks them to approve the latest commit. Job 2 reads #N's head
+  again just before it commits and before it closes #N, and stops if it has changed.
 - **PR 7, the replacement:** its description carries the same marker. The commit credits the
   contributor as `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`, the form web
   submissions use (worker/src/jobs.ts). The original is closed with a comment linking the
-  replacement.
+  replacement. Auto-merge is never turned on for it (so not through `proposeChanges` in
+  worker/src/github.ts, which turns it on): someone adds it to the merge queue. Before building
+  it, the bot compares #N's merge base with current `main`; if `main` has changed any file #N
+  touches, it refuses and asks the contributor to update their branch, and the reviewer approves
+  and verifies again. `/verify pending` on a fork is refused: a replacement is for an accepted
+  report.
 - **PR 8, trusting the marker:** the Worker uses it only to know where to look. It then checks
-  #N's comments for the `/verify` comment itself, by `by`, after the commit `sha` was pushed;
-  that `by` is in the owning team now; and that #N was closed by the submission App. Each
-  condition has its own failing test.
+  the five conditions in "A replacement pull request passes" below, using GitHub's own records
+  (reviews and their `commit_id`, who closed #N, the compare API), never the marker's word or
+  commit dates. Each condition has its own failing test.
 - **PR 9, where the rule applies:** in `merge_group` runs and pushes to `main`, and only to
   `data/` (the test fixtures in tests/fixtures/ have no hashes). On a pull request the check stays
   green, so a contributor waiting for review doesn't see a failure; the merge queue is what
@@ -481,7 +493,9 @@ on GitHub for good.
 
 For a hand-made pull request, `/verify`:
 
-1. Reads the pull request's report.md and photos.
+1. Fixes the commit it works on: the head SHA, and on a fork the commit the reviewer approved
+   (see "Security review of this plan"). Reads the pull request's report.md and photos at that
+   SHA.
 2. Uploads each full photo to R2 by SHA-256, makes its preview, and sets `sha256:` in
    report.md (the work scripts/sync-photos.ts does today).
 3. Builds **one new commit on top of current `main`** with the pull request's changes,
@@ -490,10 +504,15 @@ For a hand-made pull request, `/verify`:
    level, as `/verify` does now.
 4. Puts the commit where the branch allows:
    - **A branch in this repository** (maintainers, the App): the branch is moved to the new
-     commit (a force update). The pull request carries on, and approvals stay
-     (`dismiss_stale_reviews_on_push` is off).
+     commit (a force update). The pull request carries on. Approvals of earlier commits don't
+     count ("Review rules" counts only approvals of the head commit), so the slimmed commit is
+     approved as any other; a maintainer's own pull request passes as it does today. Don't
+     loosen that rule for `verified` pull requests: it is what stops a later push inheriting an
+     old approval.
    - **A fork** (most contributors): the bot can't push to it (verify-pr.ts already refuses
-     forks for this reason). It puts the commit on its own branch, opens a replacement pull
+     forks for this reason). If `main` has changed any file the pull request touches since it
+     branched, it stops and asks the contributor to update their branch. Otherwise it puts the
+     commit on its own branch, opens a replacement pull
      request that @-mentions the contributor and links the original, and closes the original
      with "Moved to #N". The replacement looks like a web submission's pull request: opened by
      the App, the contributor credited. It's on a branch named `verified/<original number>`, and
@@ -511,19 +530,21 @@ sequenceDiagram
   participant R2 as R2 public
   participant RR as Review rules (Worker)
 
-  R->>PR: comment /verify
+  R->>PR: approve (fork), then comment /verify
   PR->>A: write access checked first
-  A->>A: read report.md and photos, check images,<br/>make previews and hashes
+  A->>A: fix the SHA: the head, and on a fork<br/>the reviewer's approved commit_id.<br/>Fork: refuse if main changed its files
+  A->>A: read report.md and photos at that SHA,<br/>check images, make previews and hashes
   A->>B: bytes only, no PR code
   B->>R2: full photos by SHA-256
+  B->>B: head still that SHA? else stop
   B->>B: one GitHub-signed commit on current main,<br/>previews only, contributor as Co-authored-by
   alt branch in this repository
     B->>PR: force-update the branch, label "verified"
-    Note over PR: later pushes are slimmed again
+    Note over PR: later pushes are slimmed again,<br/>and need approving again
   else fork
-    B->>PR: open replacement on verified/N, credit the contributor
+    B->>PR: open replacement on verified/N, credit the contributor, no auto-merge
     B->>PR: close #N: "Moved to #M"
-    PR->>RR: replacement checked: the four conditions
+    PR->>RR: replacement checked: the five conditions
     RR-->>PR: passes without a second approval
   end
   PR->>PR: merge queue, "Validate data" requires sha256 (PR 9)
@@ -549,22 +570,37 @@ Also:
   1. it's from the submission App, on a `verified/<N>` branch, and every commit on it is the
      App's (only maintainers and the App can push to the App's branches, once PR 7 adds
      `verified`);
-  2. pull request #N had `/verify` from a member of the team that owns its files
-     (`submission-reviewers` for reports), at the commit the replacement records, and was
-     closed by the bot;
-  3. every file is the same as #N's at that commit, except that each photo is now a preview and
-     report.md differs only in `sha256:` and the verification fields;
+  2. pull request #N, at the commit the replacement records, has APPROVED reviews whose
+     `commit_id` is that commit, from members of the teams that own every file it touches (the
+     same owner groups "Review rules" uses: `submission-reviewers` for reports, listings,
+     products and sellers; `response-reviewers` for responses and corrections.yaml), one of them
+     the `/verify` commenter; and #N was closed by the bot. GitHub records a review's
+     `commit_id` when it's submitted, so neither the contributor nor the marker can change it.
+     Push times and commit dates aren't used: GitHub doesn't record when a fork's commit was
+     pushed, and commit dates are whatever the author set;
+  3. the replacement's changes against its base on `main` are #N's changes against #N's merge
+     base, file for file, except that each photo is now a preview and report.md differs only in
+     `sha256:` and the verification fields. Diffs are compared, not whole files, because the
+     reviewer saw a diff against the merge base;
   4. each `sha256:` equals the SHA-256 of the photo the reviewer saw. The Worker checks this
-     itself: it reads the original photo from GitHub and hashes it, so it doesn't take the
-     bot's word.
+     itself: it reads the original photo from GitHub at the recorded commit and hashes it, so it
+     doesn't take the bot's word;
+  5. no file #N touches changed on `main` between #N's merge base and the replacement's base.
+     Otherwise a whole-file copy would quietly undo those changes (a report hidden with
+     `draft: true`, newer listing checks), and the reviewer's diff wouldn't show it. The bot
+     already refuses this case (PR 7); the Worker checks it again.
+
+  And the verification level isn't `pending`. Replacements are never auto-merged: someone adds
+  each to the merge queue.
 
   If any of these fails, the pull request needs an approval as usual: a mistake costs a click,
   not a bad merge. The one thing it can't prove is that each preview was made from its photo
   (the Worker can't resize images); previews are made by our own workflow, which is trusted.
-  This rule lets data merge with no person approving the pull request itself, so it needs tests
+  This rule lets data merge with no person approving the replacement itself, so it needs tests
   for each condition failing on its own.
 - **Pushes after `/verify`.** If someone pushes again to a branch in this repository, the bot
-  slims again. A fork's pull request is closed by then.
+  slims again, and the new commit needs approving like any other. A fork's pull request is
+  closed by then; a push to it after `/verify` but before it's closed stops job 2.
 - **The workflow handles strangers' images with secrets nearby.** verify.yml runs on comments
   from anyone and checks write access before any job that uses secrets. The slimming is split in
   two jobs: one with no secrets reads and checks the images and makes previews and hashes; one
@@ -625,3 +661,62 @@ What's left if volume reaches the hundreds a day:
   load and GitHub's limits at 1,000 a day.
 - **The repository's size.** Previews stay in git on purpose (a public record). At 1,000 a day,
   plan to split old years' previews into an archive repository.
+
+## Security review of this plan
+
+Reviewed on 2026-12-09, before any of it was built. Two gaps were found in phase 3's first
+draft, both in the path that lets a fork's pull request merge as a replacement without a
+second approval (PRs 6–8). Neither affects anything live: today `/verify` refuses forks. The
+plan above already includes the fixes; this section records why, so they aren't lost when the
+pull requests are written.
+
+### 1. The commit the reviewer approved must be the commit that's slimmed
+
+- **The gap:** a `/verify` comment doesn't say which commit it's for, and the first draft read
+  the pull request by branch name when the workflow ran. A fork's owner could push different
+  data after the reviewer looked: just before the comment, or in the tens of seconds before the
+  workflow reads it. The replacement would then carry content no reviewer saw, and pass with no
+  approval. The draft's check, that `/verify` came after the commit was pushed, can't be made:
+  GitHub doesn't record when a fork's commit was pushed, commit dates are set by the author,
+  and a branch reset to an older commit passes it anyway.
+- **The fix:** on a fork, the reviewer approves #N, then comments `/verify`. The workflow works
+  only on that approval's `commit_id`, reads every file by that SHA, and stops if #N's head
+  moves before it commits or closes #N. "Review rules" condition 2 checks the approvals'
+  `commit_id`, not times. Replacements are never auto-merged.
+- **Where:** "Details decided" (PRs 6, 7 and 8), `/verify` steps 1 and 4, conditions 2 and 4.
+
+### 2. A replacement mustn't undo what `main` changed since the fork branched
+
+- **The gap:** the replacement is a new commit on current `main`, and the first draft's
+  condition 3 compared whole files with #N's. A fork taken from an old `main`, with a small edit
+  to a file `main` has since changed, would write the old file back: republishing a report
+  hidden with `draft: true`, or dropping newer listing checks. The reviewer sees only the
+  contributor's lines (the diff against the merge base); there's no merge conflict, and "Validate
+  data" accepts the older file. This can also happen by accident, with any slow pull request.
+- **The fix:** the bot refuses if `main` has changed a file #N touches since #N's merge base,
+  and asks the contributor to update their branch. "Review rules" compares diffs, not whole
+  files (condition 3), and checks for such changes again (condition 5).
+- **Where:** "Details decided" (PR 7), `/verify` step 4, conditions 3 and 5.
+
+### Smaller points, also in the plan above
+
+- Approvals of an earlier commit don't count after slimming ("Review rules" counts only the head
+  commit's), so the draft's "approvals stay" was wrong; don't loosen that for `verified` pull
+  requests.
+- Condition 2 needs the owning team of every file #N touches, including `response-reviewers`
+  for responses and corrections.yaml.
+- `/verify pending` doesn't make a replacement: `pending` isn't accepted.
+
+### Checked and fine
+
+- **Edge-caching `/api/submissions/<id>` and `GET /api/status` (PR 1):** both give everyone
+  the same answer (`toPublic` in worker/src/tracking.ts), read no session and set no cookie.
+  Per-person data stays on `/api/me/*`, which isn't cached.
+- **Re-slimming on `pull_request_target`:** only maintainers and the App can push to this
+  repository's people and App branches (`who_pushes` in infra/github.tf), and a re-slimmed
+  commit needs approving again.
+- **Job 1 handing bytes to job 2:** job 1 runs only `main`'s code; the App has no Workflows
+  permission; the *Pull request scope* check keeps code out of data pull requests. Job 2 should
+  still check every path is under `data/` and is in #N's file list.
+- **The Durable Object, the sizes in R2, `sizes.json` and PR 9:** no new public way in. The
+  object is reached only through the Worker; the sizes are of photos already public.
