@@ -7,10 +7,12 @@ import type { APIRoute } from 'astro';
 import { json } from '../lib/api-context';
 import { listingAnchor, type ListingIndex } from '../lib/already-reported';
 import { paths } from '../lib/links';
-import { getModel } from '../lib/site-data';
+import { getModel, getTestShop } from '../lib/site-data';
 
 export const GET: APIRoute = async () => {
   const model = await getModel();
+  // The test shop's merged listings too, so a test can follow a link to its (unlisted) page.
+  const testShop = await getTestShop();
   const index: ListingIndex = {
     // The test shop too, so its links can be tried.
     marketplaces: [...model.marketplaces, ...model.testMarketplaces].map((m) => ({
@@ -18,8 +20,7 @@ export const GET: APIRoute = async () => {
       data: { name: m.data.name, domains: m.data.domains, short_link_domains: m.data.short_link_domains, listing_id: m.data.listing_id },
     })),
     listings: Object.fromEntries(
-      model.listings
-        .filter((l) => l.public && l.product)
+      [...model.listings.filter((l) => l.public && l.product), ...testShop.listings]
         .map((l) => [
           `${l.marketplaceId}/${l.nativeId}`,
           {

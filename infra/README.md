@@ -5,7 +5,7 @@ them here, in a pull request, rather than in the dashboards.
 
 | File | What it manages |
 |---|---|
-| [cloudflare.tf](cloudflare.tf) | the site's DNS records (GitHub Pages, www, domain verification), SSL mode and Always Use HTTPS; its security headers, cache rule and www redirect; `photos.unearthed.org.uk` on the public R2 bucket; the AI Gateway (caching, rate limit, authentication) |
+| [cloudflare.tf](cloudflare.tf) | the site's DNS records (GitHub Pages, www, domain verification), SSL mode, Always Use HTTPS and the other zone settings (minimum TLS, email obfuscation and others), Bot Fight Mode (off) and DNSSEC; its security headers, cache rule and www redirect; `photos.unearthed.org.uk` on the public R2 bucket; the AI Gateway (caching, rate limit, authentication) |
 | [github.tf](github.tf) | repository settings and Pages; the `main`, `App branches`, `branch names`, `who pushes` and `Dependabot branches` rulesets (merge queue, required checks including the review App's "Review rules", which branches the App alone may create, allowed branch names, who may push to which branches, Dependabot's branches kept to Dependabot); the `submission-worker` and `infra` environments; repository variables; the `submission` label; teams (maintainers and the two reviewer teams; `.github/CODEOWNERS` says who reviews what); which GitHub Actions may run (GitHub's own plus a short list, all pinned), the workflows' default token, secret scanning, approval before outside contributors’ workflows run, and CodeQL’s query suite (these two set by the workflow, as the provider can’t) |
 | [variables.tf](variables.tf) | every name, ID and limit the above use |
 | [envs/production.tfvars](envs/production.tfvars) | their values for production; one file per environment |
@@ -82,7 +82,7 @@ It walks you through these steps, and is safe to run again:
 
    | Credential | Where | Permissions |
    |---|---|---|
-   | `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens, "Unearthed infra" | Account: AI Gateway Edit, Workers R2 Storage Edit, Email Sending Edit. Zone `unearthed.org.uk`: Zone Read, Zone Settings Edit, DNS Edit, Transform Rules Edit, Cache Rules Edit, Single Redirect Edit |
+   | `CLOUDFLARE_API_TOKEN` | Cloudflare → API Tokens, "Unearthed infra" | Account: AI Gateway Edit, Workers R2 Storage Edit, Email Sending Edit. Zone `unearthed.org.uk`: Zone Read, Zone Settings Edit, DNS Edit (DNSSEC too), Bot Management Edit, Transform Rules Edit, Cache Rules Edit, Single Redirect Edit |
    | `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | Cloudflare → R2 → Manage API tokens, "Unearthed infra state" | Object Read & Write, the state bucket only |
    | `INFRA_APP_CLIENT_ID` (variable), `INFRA_APP_PRIVATE_KEY` | a GitHub App "Unearthed infra", installed on this repository only | Repository: Administration, Pages, Variables, Issues: read and write. Organization: Members: read and write (teams) |
 

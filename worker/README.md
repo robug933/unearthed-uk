@@ -380,5 +380,10 @@ seller's business details (`ok-001`; `ok-002` is the same lamp from another sell
 ID is a 404. To add a case, add it to that file.
 
 The marketplace is `data/marketplaces/unearthed-test.yaml` (`test: true`). It isn't shown on the
-site or in the issue forms, and the validator refuses any listing or seller on it, so a test
-submission's pull request can't be merged: close it when you're done. Its pages aren't indexed.
+site or in the issue forms, and its pages aren't indexed.
+
+A test submission can go all the way: `/verify`, merge, deploy, the daily checks. Once merged, its
+product and seller get pages of their own, marked as test data and not indexed, and nothing else on
+the site lists or counts them ([src/lib/test-shop-data.ts](../src/lib/test-shop-data.ts)). A test
+listing must have its own product, never a real one (the validator checks). To clear test data
+away, delete its files in a pull request.

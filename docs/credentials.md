@@ -66,7 +66,7 @@ Used by the *Infrastructure* workflow's `plan` job: every plan, and the weekly c
 
 | Name | Kind | What it is |
 |---|---|---|
-| `CLOUDFLARE_API_TOKEN` | secret | Cloudflare token "Unearthed infra (read)": the **Read** version of each permission the infra token has ([infra/README.md](../infra/README.md#bootstrap-once)). Account: AI Gateway Read, Workers R2 Storage Read, Email Sending Read, Email Routing Addresses Read. Zone `unearthed.org.uk`: Zone Read, Zone Settings Read, DNS Read, Transform Rules Read, Cache Rules Read, Single Redirect Read, Email Routing Rules Read |
+| `CLOUDFLARE_API_TOKEN` | secret | Cloudflare token "Unearthed infra (read)": the **Read** version of each permission the infra token has ([infra/README.md](../infra/README.md#bootstrap-once)). Account: AI Gateway Read, Workers R2 Storage Read, Email Sending Read, Email Routing Addresses Read. Zone `unearthed.org.uk`: Zone Read, Zone Settings Read, DNS Read, Bot Management Read, Transform Rules Read, Cache Rules Read, Single Redirect Read, Email Routing Rules Read |
 | `STATE_ACCESS_KEY_ID`, `STATE_SECRET_ACCESS_KEY` | secret | R2 token "Unearthed infra state (read)": **Object Read only**, the state bucket only. Plans don't lock the state, so they don't need to write |
 | `INFRA_APP_CLIENT_ID` | variable | the same as in `infra` |
 | `INFRA_APP_PRIVATE_KEY` | secret | the same key as in `infra`. The workflow asks GitHub for a token that reads, except Administration: GitHub only shows a ruleset's bypass list to a token that can edit it. So the key here is not read-only in itself; the Cloudflare and state credentials are |

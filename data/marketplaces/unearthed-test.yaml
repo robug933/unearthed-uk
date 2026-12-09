@@ -13,5 +13,5 @@ listing_id:
 test: true
 notes: >-
   Made-up listings on our own site for trying the online form, the listing lookup and the daily
-  check (src/lib/test-shop.ts lists them). Hidden from the site; the validator refuses any listing
-  or seller on it, so a test submission can't be merged.
+  check (src/lib/test-shop.ts lists them). Hidden from the site. Test submissions can be merged:
+  their product and seller pages are marked as test data, and nothing else lists or counts them.

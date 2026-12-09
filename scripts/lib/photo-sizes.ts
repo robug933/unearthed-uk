@@ -59,14 +59,25 @@ export async function makeSize(full: Uint8Array, width: number): Promise<Buffer>
 /**
  * The hashes whose sizes are made, read from `<photosUrl>/sizes.json` (for the site build). Empty if
  * it can't be read (no network, tests, PHOTOS_URL not the bucket's domain): the build then uses the
- * previews in git, as it would without the sizes.
+ * previews in git, as it would without the sizes. `problem` is told why.
  */
-export async function loadSizes(photosUrl: string, timeoutMs = 10_000): Promise<Set<string>> {
+export async function loadSizes(photosUrl: string, timeoutMs = 10_000, problem: (why: string) => void = () => {}): Promise<Set<string>> {
+  const url = `${photosUrl}/${SIZES_FILE}`;
   try {
     // Our own user agent: Cloudflare can turn away a default one.
-    const res = await fetch(`${photosUrl}/${SIZES_FILE}`, { headers: { 'User-Agent': 'unearthed-build' }, signal: AbortSignal.timeout(timeoutMs) });
-    return res.ok ? parseSizes(await res.text()) : new Set();
-  } catch {
+    const res = await fetch(url, { headers: { 'User-Agent': 'unearthed-build' }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) {
+      // cf-mitigated: "challenge" when Cloudflare's bot protection stopped the request.
+      const mitigated = res.headers.get('cf-mitigated');
+      problem(`${url} returned HTTP ${res.status}${mitigated ? ` (cf-mitigated: ${mitigated})` : ''}`);
+      return new Set();
+    }
+    const text = await res.text();
+    const sizes = parseSizes(text);
+    if (!sizes.size) problem(`${url} lists no photos (${text.length} bytes, ${res.headers.get('content-type') ?? 'no content type'})`);
+    return sizes;
+  } catch (e) {
+    problem(`couldn't fetch ${url}: ${(e as Error)?.message ?? e}`);
     return new Set();
   }
 }
