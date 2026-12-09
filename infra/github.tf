@@ -39,8 +39,14 @@ resource "github_repository" "site" {
     secret_scanning_push_protection {
       status = "enabled"
     }
-    secret_scanning_non_provider_patterns {
-      status = var.secret_scanning_non_provider_patterns ? "enabled" : "disabled"
+    # Only when it's on: the provider doesn't read this block back while it's off, so a "disabled"
+    # block showed as a change on every plan. To turn it off again after it's been on, set it off
+    # in the repository's settings as well.
+    dynamic "secret_scanning_non_provider_patterns" {
+      for_each = var.secret_scanning_non_provider_patterns ? ["enabled"] : []
+      content {
+        status = "enabled"
+      }
     }
   }
 
