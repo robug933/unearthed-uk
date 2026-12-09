@@ -2,7 +2,7 @@
  * The online submission form (/guides/submit/online/). Talks to the submission Worker:
  * sign-in comes back as `#session=…`, kept in sessionStorage and sent as a Bearer token.
  * Photos are re-encoded through a canvas here, which shrinks them and drops EXIF/GPS. Each is sent
- * twice: the full image (kept in Cloudflare R2) and a 640px preview (kept in git).
+ * twice: the full image (kept in Cloudflare R2) and a 512px preview (kept in git).
  * Submissions are queued: after sending, the form is replaced by a "thank you" panel that follows
  * the submission until its pull request opens.
  */
@@ -20,8 +20,8 @@ const MAX_PHOTOS = 12;
 const MAX_EDGE = 2000;
 const MAX_BYTES = 950_000;
 /** Matches PREVIEW in scripts/lib/photo-store.ts. */
-const PREVIEW_EDGE = 640;
-const PREVIEW_QUALITY = 0.72;
+const PREVIEW_EDGE = 512;
+const PREVIEW_QUALITY = 0.68;
 
 interface Options {
   kinds: { value: string; label: string }[];
@@ -86,7 +86,7 @@ function draw(bitmap: ImageBitmap, scale: number): HTMLCanvasElement {
   return canvas;
 }
 
-/** Upright, at most 2000px, JPEG under ~1 MB, no metadata; plus a 640px preview. */
+/** Upright, at most 2000px, JPEG under ~1 MB, no metadata; plus a 512px preview. */
 async function compress(file: File): Promise<{ full: Blob; preview: Blob }> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const longest = Math.max(bitmap.width, bitmap.height);

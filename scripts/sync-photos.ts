@@ -2,7 +2,7 @@
  * npm run photos:sync — move full-size photos out of git into Cloudflare R2.
  *
  * For every report photo without a `sha256` that is bigger than a preview: upload the full image to
- * the public photo bucket as <sha256>.jpg, check it's served at PHOTOS_URL, then replace the file in git with a 640px
+ * the public photo bucket as <sha256>.jpg, check it's served at PHOTOS_URL, then replace the file in git with a 512px
  * preview and record the hash in report.md. Photos added by `npm run new:report` or a hand-made pull
  * request go through this after merge (.github/workflows/photos.yml); web submissions are already
  * stored this way.

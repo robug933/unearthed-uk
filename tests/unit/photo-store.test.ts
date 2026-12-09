@@ -37,4 +37,7 @@ describe('makePreview', () => {
     const meta = await sharp(await makePreview(big)).metadata();
     expect(Math.max(meta.width!, meta.height!)).toBe(PREVIEW.maxEdge);
   });
+  it('still counts the older 640px previews as previews (anything up to 1.25 × the edge)', () => {
+    expect(PREVIEW.maxEdge * 1.25).toBeGreaterThanOrEqual(640);
+  });
 });
