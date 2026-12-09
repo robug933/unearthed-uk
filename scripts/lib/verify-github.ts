@@ -2,7 +2,7 @@
  * The GitHub calls `/verify`'s slimming makes (scripts/verify-slim.ts, scripts/verify-commit.ts).
  * Only `fetch`, so the commit job runs it with plain `node` and nothing from npm.
  */
-import { staleWith, type PrFile } from './verify-plan.ts';
+import { staleWith, type PrFile, type Review } from './verify-plan.ts';
 
 export async function gh<T>(token: string, method: string, url: string, body?: unknown, accept = 'application/vnd.github+json'): Promise<T> {
   const res = await fetch(url.startsWith('https://') ? url : `https://api.github.com${url}`, {
@@ -24,6 +24,8 @@ export async function gh<T>(token: string, method: string, url: string, body?: u
 export interface Pull {
   number: number;
   state: string;
+  title: string;
+  html_url: string;
   user: { login: string; id: number; type: string };
   head: { ref: string; sha: string; repo: { full_name: string } | null };
 }
@@ -39,6 +41,20 @@ export async function prFiles(token: string, repo: string, pr: number): Promise<
     if (batch.length < 100) return out;
   }
 }
+
+/** A pull request's reviews, oldest first, every page. */
+export async function reviews(token: string, repo: string, pr: number): Promise<Review[]> {
+  const out: Review[] = [];
+  for (let page = 1; ; page++) {
+    const batch = await gh<Review[]>(token, 'GET', `/repos/${repo}/pulls/${pr}/reviews?per_page=100&page=${page}`);
+    out.push(...batch);
+    if (batch.length < 100) return out;
+  }
+}
+
+/** Open pull requests from a branch of this repository. */
+export const openPullsFrom = (token: string, repo: string, branch: string) =>
+  gh<{ number: number; html_url: string }[]>(token, 'GET', `/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${repo.split('/')[0]}:${branch}`)}`);
 
 /** The commit `main` points at now. */
 export const mainSha = async (token: string, repo: string) => (await gh<{ object: { sha: string } }>(token, 'GET', `/repos/${repo}/git/ref/heads/main`)).object.sha;

@@ -50,7 +50,8 @@ if (pull.state !== 'open') {
   process.exit(0);
 }
 if (pull.head.repo?.full_name !== repo) {
-  await reply('`/verify` only works on branches in this repository (like the ones the website creates). For a fork, edit `verification:` in the report.md and push, or ask the contributor to.');
+  // Forks are replaced by slim.yml; this is only reached if that didn't plan or refuse.
+  await reply('This pull request is from a fork, so `/verify` makes a replacement pull request instead, and that didn\'t happen. See the workflow run for why.');
   process.exit(0);
 }
 

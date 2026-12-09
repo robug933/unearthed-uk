@@ -8,7 +8,9 @@
 # branch becomes one commit on top of main with previews in their place and the level set, and it's
 # labelled `verified`. A later push isn't slimmed on its own: comment `/verify` again. (Not on
 # pull_request_target: GitHub blocks it by default on public repositories, and it isn't needed.)
-# Otherwise it only sets the level, as below.
+# On a fork, approve the latest commit first: slim.yml then opens a replacement pull request from
+# that commit (slimmed, level set) on verified/<N>, and closes the fork's. `/verify pending` is
+# refused on a fork. Otherwise it only sets the level, as below.
 #
 # Security: this runs with secrets on comments from anyone, so it never checks out or runs code
 # from the pull request. It runs scripts/verify-pr.ts from the default branch, which edits only the
@@ -69,7 +71,8 @@ jobs:
     # none). Keep it that way: a repository secret added later would reach every job here.
     secrets: inherit
 
-  # Only the level: nothing to slim (a web submission, a fork, `pending`, no full photos).
+  # Only the level: nothing to slim on a branch in this repository (a web submission, `pending`, no
+  # full photos), or a bad command or closed pull request, which verify-pr.ts answers.
   verify:
     needs: [allowed, slim]
     if: needs.allowed.outputs.allowed == 'true' && needs.slim.outputs.slim != 'true' && needs.slim.outputs.refuse == ''

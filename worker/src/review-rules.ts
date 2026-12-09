@@ -19,7 +19,7 @@
 import type { Env } from './env.ts';
 import { gh, installationToken, githubFields } from './github.ts';
 import { submissionClosed, submissionReopened } from './tracking.ts';
-import { cancelCleanup } from './cleanup.ts';
+import { cancelCleanup, scheduleVerifiedCleanup, verifiedCleanupId } from './cleanup.ts';
 import { errorText, log } from './log.ts';
 
 export const CHECK_NAME = 'Review rules';
@@ -373,6 +373,7 @@ interface WebhookPayload {
     merged?: boolean;
     merged_at?: string | null;
     closed_at?: string | null;
+    labels?: { name?: string }[];
     head?: { ref?: string; repo?: { full_name?: string } | null };
   };
   changes?: { base?: unknown };
@@ -423,7 +424,16 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
   try {
     if (event === 'pull_request' && action === 'closed') {
       const number = p.pull_request?.number;
-      if (!id || typeof number !== 'number') return ignored('not a web submission');
+      if (typeof number !== 'number') return ignored('no pull request');
+      if (!id) {
+        // `/verify` uploaded its full photos before merge: if it closed unmerged, they go a week later (cleanup.ts).
+        const ownBranch = head?.repo?.full_name?.toLowerCase() === env.GITHUB_REPO.toLowerCase();
+        const verified = p.pull_request?.labels?.some((l) => l.name === 'verified') || (ownBranch && head?.ref?.startsWith('verified/'));
+        if (!verified || p.pull_request?.merged) return ignored('not a web submission or an unmerged verified pull request');
+        const hashes = await scheduleVerifiedCleanup(env, await reviewToken(env), number);
+        log('photos.cleanup-scheduled', { ...base, action, pr: number, photos: hashes.length });
+        return Response.json({ ok: true, photos: hashes.length });
+      }
       const token = () => installationToken(env.GITHUB_APP_ID, env.GITHUB_APP_PRIVATE_KEY, env.GITHUB_REPO);
       const done = await submissionClosed(env, token, { id, number, merged: p.pull_request?.merged === true, at: p.pull_request?.merged_at ?? p.pull_request?.closed_at });
       if (!done) return ignored('submission not open with this pull request');
@@ -432,6 +442,10 @@ export async function webhookRequest(req: Request, env: Env): Promise<Response> 
     if (event === 'pull_request' && action === 'reopened' && id && typeof p.pull_request?.number === 'number') {
       // Closed by mistake and reopened: track it again and keep its photos (then check it as usual).
       if (await submissionReopened(env, { id, number: p.pull_request.number })) await cancelCleanup(env, id);
+    }
+    if (event === 'pull_request' && action === 'reopened' && !id && typeof p.pull_request?.number === 'number') {
+      // A verified pull request reopened: keep its photos (nothing to do if none were scheduled).
+      await cancelCleanup(env, verifiedCleanupId(p.pull_request.number));
     }
     if (event === 'pull_request' || event === 'pull_request_review') {
       const relevant = event === 'pull_request' ? PR_ACTIONS.has(action ?? '') || (action === 'edited' && p.changes?.base !== undefined) : REVIEW_ACTIONS.has(action ?? '');

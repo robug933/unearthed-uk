@@ -31,9 +31,10 @@ export interface Planned {
  * Work out the new commit's files: every file the pull request adds or changes, as it is at the
  * commit read, except that each full photo a report lists without a `sha256` becomes its preview,
  * report.md records the hashes and, if given, the verification level. Null if no photo needs
- * slimming (then `/verify` only sets the level, as before).
+ * slimming (then `/verify` only sets the level, as before), unless `always` (a fork's pull
+ * request, which is replaced whether or not it has photos to slim, since the App can't push to it).
  */
-export async function planSlim(files: PrFile[], read: (path: string) => Promise<Uint8Array>, cmd?: VerifyCommand): Promise<Planned | null> {
+export async function planSlim(files: PrFile[], read: (path: string) => Promise<Uint8Array>, cmd?: VerifyCommand, opts: { always?: boolean } = {}): Promise<Planned | null> {
   const live = files.filter((f) => f.status !== 'removed');
   const inPr = new Set(live.map((f) => f.filename));
   const contents = new Map<string, Uint8Array>();
@@ -55,7 +56,7 @@ export async function planSlim(files: PrFile[], read: (path: string) => Promise<
     }
     contents.set(reportPath, new TextEncoder().encode(text));
   }
-  if (!photos.size) return null;
+  if (!photos.size && !opts.always) return null;
 
   if (cmd) {
     for (const p of [...inPr].filter((x) => REPORT.test(x))) contents.set(p, new TextEncoder().encode(setVerification(new TextDecoder().decode(contents.get(p)!), cmd)));

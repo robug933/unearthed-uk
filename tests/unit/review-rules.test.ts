@@ -446,4 +446,63 @@ describe('the review App’s webhook', () => {
       expect((await getRecord(TRACKING, rec.id))?.state).toBe('open');
     });
   });
+
+  describe('a /verify’d pull request closing', () => {
+    const S = 'd'.repeat(64);
+    const memoryKv = (): KVLike => {
+      const m = new Map<string, { value: string; metadata?: unknown }>();
+      return {
+        get: async (k) => m.get(k)?.value ?? null,
+        put: async (k, value, o) => void m.set(k, { value, metadata: o?.metadata }),
+        delete: async (k) => void m.delete(k),
+      };
+    };
+    const githubWithReport = () =>
+      vi.stubGlobal('fetch', async (input: string) => {
+        const u = new URL(input);
+        if (u.pathname.endsWith('/installation')) return Response.json({ id: 7 });
+        if (u.pathname.endsWith('/access_tokens')) return Response.json({ token: 'inst', expires_at: new Date(Date.now() + 3600_000).toISOString() });
+        if (u.pathname.endsWith('/pulls/70/files')) return Response.json([{ filename: 'data/reports/2026/2026-12-09-abcd/report.md', status: 'added' }]);
+        if (u.pathname.endsWith('/pulls/70')) return Response.json({ head: { sha: 'h70' } });
+        if (u.pathname.includes('/contents/')) return Response.json({ content: Buffer.from(`---\nphotos:\n  - file: a.jpg\n    sha256: ${S}\n---\n`).toString('base64') });
+        return new Response('down', { status: 500 });
+      });
+    const closed = (o: { merged?: boolean; labels?: string[]; ref?: string; repo?: string } = {}) => ({
+      action: 'closed',
+      repository,
+      pull_request: {
+        number: 70, merged: o.merged ?? false, merged_at: null, closed_at: '2026-12-09T12:30:00Z',
+        labels: (o.labels ?? []).map((name) => ({ name })),
+        head: { ref: o.ref ?? 'feature/x', repo: { full_name: o.repo ?? 'unearthed-report/uk' } },
+      },
+    });
+
+    it('schedules its photos when it’s labelled verified, or a fork’s replacement, and cancels that if it’s reopened', async () => {
+      for (const payload of [closed({ labels: ['verified'] }), closed({ ref: 'verified/41' }), closed({ labels: ['verified'], repo: 'someone/fork' })]) {
+        githubWithReport();
+        const TRACKING = memoryKv();
+        // Nothing hidden yet, so reopening finds no photo to put back.
+        const PHOTOS = { get: async () => null, delete: async () => undefined };
+        const e = env({ TRACKING, PHOTOS } as unknown as Partial<Env>);
+        const res = await deliver('pull_request', payload, { e });
+        expect(res.status).toBe(200);
+        expect(await TRACKING.get('photos:pr-70')).toBe(JSON.stringify([S]));
+        expect(await TRACKING.get(cleanupKey('pr-70'))).not.toBeNull();
+        await deliver('pull_request', { ...payload, action: 'reopened' }, { e });
+        expect(await TRACKING.get(cleanupKey('pr-70'))).toBeNull();
+      }
+    });
+
+    it('leaves merged ones and other pull requests alone', async () => {
+      const calls = githubDown();
+      const TRACKING = memoryKv();
+      const e = env({ TRACKING } as Partial<Env>);
+      expect((await deliver('pull_request', closed({ labels: ['verified'], merged: true }), { e })).status).toBe(202);
+      expect((await deliver('pull_request', closed(), { e })).status).toBe(202);
+      // Someone's fork with a branch called verified/: only this repository's verified/ branches count.
+      expect((await deliver('pull_request', closed({ ref: 'verified/41', repo: 'someone/fork' }), { e })).status).toBe(202);
+      expect(calls).toEqual([]);
+      expect(await TRACKING.get(cleanupKey('pr-70'))).toBeNull();
+    });
+  });
 });

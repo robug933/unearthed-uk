@@ -31,6 +31,12 @@ request number matches the submission's (a fork can use the same branch name). T
 still checks open submissions, in case this delivery was missed. Nothing more is needed in the
 App's settings: `closed` is a **Pull request** event.
 
+When a pull request that `/verify` uploaded photos for (labelled `verified`, or on a `verified/`
+branch in this repository) closes without merging, the webhook reads the photo hashes from its
+report.md files and schedules them for deletion a week later, as for a rejected web submission
+(worker/src/cleanup.ts, under the id `pr-<number>`). Reopening it cancels that. Photos a published
+report, a submission in progress or an open `verified` pull request uses are kept.
+
 ## Permissions, and why
 
 | Permission | Access | Needed for |
