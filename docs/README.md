@@ -12,6 +12,7 @@ the site itself, under [src/pages/](../src/pages/).
 | [apps/](apps/README.md) | the two GitHub Apps: what each does, its permissions and its keys |
 | [reviewing.md](reviewing.md) | for the reviewer teams: whose approval counts, and how to review a submission or a response |
 | [runbook.md](runbook.md) | when things go wrong: kill switches, a private photo, nothing merging, leaks |
+| [submission-store.md](submission-store.md) | design (proposed) and work list: web submissions and limits in a Durable Object, photos out of the site build, and what breaks at higher volume |
 | [credentials.md](credentials.md) | every secret, token and variable: where it lives and how to rotate it |
 | [scripts/lib/marketplaces/README.md](../scripts/lib/marketplaces/README.md) | adding a marketplace |
 | [brand/README.md](../brand/README.md) | the name, logo and colours |
