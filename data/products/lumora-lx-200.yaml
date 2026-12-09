@@ -1,0 +1,13 @@
+name: Table lamp
+category: lamp
+summary: Table lamp, sold on Unearthed test shop under the Lumora brand.
+identifiers:
+  model_codes:
+    - LX-200
+  brands:
+    - Lumora
+  eans:
+    - "5012345678900"
+hero_photo:
+  report: 2026-12-09-cglw
+  file: 01-product-green.jpg
