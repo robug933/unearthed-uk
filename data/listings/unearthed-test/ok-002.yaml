@@ -1,0 +1,10 @@
+product: lumora-lx-200
+url: https://unearthed.org.uk/test-products/ok-002/
+title_as_listed: LX-200 Wooden Table Lamp E27 Bedside Light
+seller: unearthed-test/test-seller-2
+sold_by: third-party
+fulfilled_by: seller
+checks:
+  - date: 2026-12-09
+    status: live
+    price_gbp: 15.49
