@@ -38,7 +38,10 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   report records the hash (see `scripts/lib/photo-store.ts`). Site builds download full-size
   photos once and keep them, and the images made from them, in the Actions cache. Photos added outside the website (`new:report`, hand-made
   pull requests) are moved the same way after merge by
-  [photos.yml](../.github/workflows/photos.yml) (`npm run photos:sync`).
+  [photos.yml](../.github/workflows/photos.yml) (`npm run photos:sync`). The same workflow then
+  makes the site's sizes of every published photo in the public bucket (`<sha256>-640.webp`,
+  `<sha256>-1600.webp`, listed in `sizes.json`; `npm run photos:sizes`). The site doesn't use them
+  yet (docs/submission-store.md, phase 2).
 - **Unpublished photos:** full photos are public by link from the moment someone submits (so
   maintainers can check them). When a submission's pull request is closed without merging, its
   photos leave the public bucket at the next hourly run (kept privately as `closed/<sha256>.jpg`,
@@ -48,7 +51,7 @@ Cron (daily)   ──▶ each listing (page, or eBay's API) ──▶ Wayback sn
   deploy) or another submission in progress does. If that list can't be read, nothing is deleted;
   if the pull request has been reopened or merged meanwhile, the photos stay. For a takedown
   request, **Actions → Remove a photo** ([remove-photo.yml](../.github/workflows/remove-photo.yml))
-  deletes one photo by SHA-256 at once, clears Cloudflare's cache of it and lists any report that
+  deletes one photo by SHA-256 at once (with the site's sizes of it), clears Cloudflare's cache of it and lists any report that
   still uses it. Photos are cached for a day (not a year), so a deleted photo stops being served
   everywhere within a day.
 - **Security headers:** every Worker response sends HSTS, `nosniff`, `Referrer-Policy: no-referrer`,

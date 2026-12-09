@@ -1,4 +1,4 @@
-# Delete one full-size photo (and its preview) from R2 straight away, for a takedown request or a
+# Delete one full-size photo (its preview, and the site's sizes of it) from R2 straight away, for a takedown request or a
 # photo that shows something private. Actions → Remove a photo → Run workflow, with the photo's
 # SHA-256 (the 64 characters in its <sha256>.jpg link, or `sha256:` in the report).
 #
@@ -75,6 +75,8 @@ jobs:
           npx wrangler r2 object delete "unearthed-photos/photos/$SHA.jpg" --remote || true
           npx wrangler r2 object delete "unearthed-photos/closed/$SHA.jpg" --remote || true
           npx wrangler r2 object delete "unearthed-photos/previews/$SHA.jpg" --remote || echo "No preview in R2 (fine for photos added through git)."
+          # The site's sizes of it, and its entry in sizes.json (scripts/photo-sizes.ts).
+          npm run photos:sizes -- --remove "$SHA"
       - name: Is it still in the data?
         env:
           SHA: ${{ inputs.sha256 }}
@@ -104,7 +106,8 @@ jobs:
           auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           zone=$(curl -sf -H "$auth" "https://api.cloudflare.com/client/v4/zones?name=$ZONE_NAME" | jq -r '.result[0].id // empty')
           if [ -z "$zone" ]; then echo "::warning::Couldn't find the $ZONE_NAME zone; cached copies expire within a day."; exit 0; fi
-          # The photos domain, the Worker's photo route, and the Worker's own cached copy (worker/src/jobs.ts photoCacheKey).
+          # The photos domain, the Worker's photo route, the Worker's own cached copy (worker/src/jobs.ts
+          # photoCacheKey), and the site's sizes (scripts/lib/photo-sizes.ts).
           curl -sf -X POST -H "$auth" -H 'Content-Type: application/json' "https://api.cloudflare.com/client/v4/zones/$zone/purge_cache" \
-            --data "$(jq -cn --arg a "$API_PHOTOS/$SHA.jpg" --arg b "${PHOTOS_URL:+$PHOTOS_URL/$SHA.jpg}" '{files: [$a, "\($a)?cache=v2", $b] | map(select(. != ""))}')" | jq -e '.success' >/dev/null \
+            --data "$(jq -cn --arg a "$API_PHOTOS/$SHA.jpg" --arg p "$PHOTOS_URL" --arg s "$SHA" '{files: ([$a, "\($a)?cache=v2"] + (if $p == "" then [] else ["\($p)/\($s).jpg", "\($p)/\($s)-640.webp", "\($p)/\($s)-1600.webp"] end))}')" | jq -e '.success' >/dev/null \
             && echo "Cache cleared." || echo "::warning::Couldn't clear the cache; cached copies expire within a day."

@@ -20,6 +20,7 @@
     "images:normalise": "tsx scripts/normalise-images.ts",
     "photos:fetch": "tsx scripts/fetch-photos.ts",
     "photos:sync": "tsx scripts/sync-photos.ts",
+    "photos:sizes": "tsx scripts/photo-sizes.ts",
     "check:listings": "tsx scripts/check-listings.ts",
     "stats:listing-checks": "tsx scripts/listing-check-stats.ts",
     "stats:lookups": "tsx scripts/lookup-stats.ts",

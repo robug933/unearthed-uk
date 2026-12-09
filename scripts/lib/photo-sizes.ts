@@ -1,0 +1,57 @@
+/**
+ * The site's sizes of each evidence photo, made once and kept in the public photo bucket next to
+ * the full photo, so the site build needn't download or resize anything (docs/submission-store.md,
+ * phase 2):
+ *
+ *   <sha256>.jpg           the full photo (the evidence; never changed)
+ *   <sha256>-640.webp      for cards
+ *   <sha256>-1600.webp     for the product page's zoomable gallery
+ *   sizes.json             the hashes whose sizes are all made
+ *
+ * Made by scripts/photo-sizes.ts in the *Move photos to R2* workflow; *Remove a photo* deletes them.
+ * The sizes and quality match what src/lib/images.ts builds with `getImage` today.
+ */
+import sharp from 'sharp';
+import { SHA256_RE } from './photo-store.ts';
+
+/** Widths the site uses (src/lib/images.ts SIZES). Changing them makes every photo's sizes again. */
+export const SITE_SIZES = { thumb: 640, large: 1600 } as const;
+export const SIZE_QUALITY = 78;
+export const SIZES_FILE = 'sizes.json';
+
+/** Like the full photo (worker/src/jobs.ts PHOTO_CACHE): a day, since photos can be taken down. */
+export const SIZE_CACHE = 'public, max-age=86400';
+/** Always checked with the bucket, or a build could read a day-old list. */
+export const SIZES_FILE_CACHE = 'no-cache';
+
+export const widths = (): number[] => [...new Set(Object.values(SITE_SIZES))].sort((a, b) => a - b);
+export const sizeKey = (sha256: string, width: number) => `${sha256}-${width}.webp`;
+
+export interface SizesList {
+  /** The widths these hashes have; a list for other widths counts as empty. */
+  sizes: number[];
+  hashes: string[];
+}
+
+/** The hashes in a sizes.json whose sizes are all made. Anything unreadable, or for other widths, is empty. */
+export function parseSizes(text: string | null | undefined): Set<string> {
+  if (!text) return new Set();
+  try {
+    const list = JSON.parse(text) as Partial<SizesList>;
+    const want = widths();
+    if (!Array.isArray(list.sizes) || list.sizes.length !== want.length || !want.every((w) => list.sizes!.includes(w))) return new Set();
+    return new Set((Array.isArray(list.hashes) ? list.hashes : []).filter((h): h is string => typeof h === 'string' && SHA256_RE.test(h)));
+  } catch {
+    return new Set();
+  }
+}
+
+export function serialiseSizes(hashes: Iterable<string>): string {
+  const list: SizesList = { sizes: widths(), hashes: [...new Set(hashes)].filter((h) => SHA256_RE.test(h)).sort() };
+  return `${JSON.stringify(list, null, 1)}\n`;
+}
+
+/** One site size: WebP, at most `width` wide, never enlarged, as `getImage` made them. */
+export async function makeSize(full: Uint8Array, width: number): Promise<Buffer> {
+  return sharp(full).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: SIZE_QUALITY }).toBuffer();
+}

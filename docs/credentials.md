@@ -24,7 +24,7 @@ Used by the deploy workflow's `worker` job, and by verify (the App key only). Th
 
 ## `photo-storage` environment
 
-Used by the photos workflow (moving full-size photos to R2, then proposing the previews) and remove-photo's `remove` job (R2 only).
+Used by the photos workflow (moving full-size photos to R2, proposing the previews, then making the site's sizes) and remove-photo's `remove` job (R2 only).
 
 | Secret | What it is | Rotate |
 |---|---|---|

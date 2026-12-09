@@ -127,6 +127,7 @@ flowchart LR
   end
   w3 --> main[("main: previews")]
   h3 --> main
+  main --> sizes["photos.yml: site's sizes in R2 public<br/>-640.webp, -1600.webp, sizes.json<br/>(not used by the site yet)"]
   main --> build["Site build: downloads every<br/>full photo, makes sizes with getImage"]
   build --> pages["GitHub Pages<br/>at most 1 GB"]
 ```
