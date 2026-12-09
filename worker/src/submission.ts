@@ -69,6 +69,8 @@ export const submissionSchema = z.strictObject({
   /** Checks that found nothing wrong. With no findings, this is a "checked: no problems found" report. */
   passed: z.array(check('check')).max(20).default([]),
   photos: z.array(z.strictObject({ caption: line(500), kind: z.enum(PHOTO_KINDS) })).max(LIMITS.photos).default([]),
+  /** Index into `photos`: the new product's main photo. Ignored unless this submission creates the product. */
+  heroPhoto: z.number().int().nonnegative().optional(),
   actions: z
     .array(
       z.strictObject({
@@ -146,7 +148,7 @@ export interface Plan {
   /** True for a "checked: no problems found" report. */
   noProblems: boolean;
   /** The product the report goes under, and whether this submission creates it. */
-  product: { slug: string; isNew: boolean };
+  product: { slug: string; isNew: boolean; /** Index into the photos: the new product's main photo. */ heroPhoto?: number };
 }
 
 /** Checks that need nothing but the form and the bundled data, so they can run before queueing. */
@@ -156,6 +158,9 @@ export function checkSubmission(input: Submission, data: WorkerData): void {
   for (const f of all) {
     if (!hazardIds.has(f.hazard)) throw new SubmissionError('invalid', `unknown problem "${f.hazard}"`);
     for (const i of f.photos) if (i >= input.photos.length) throw new SubmissionError('invalid', `a check refers to photo ${i + 1}, which wasn't sent`);
+  }
+  if (input.heroPhoto !== undefined && input.heroPhoto >= input.photos.length) {
+    throw new SubmissionError('invalid', `the main photo is photo ${input.heroPhoto + 1}, which wasn't sent`);
   }
   const checkable = new Set(data.hazards.filter((h) => h.check).map((h) => h.id));
   for (const c of input.passed) if (!checkable.has(c.hazard)) throw new SubmissionError('invalid', `"${c.hazard}" can't be a passed check`);
@@ -242,7 +247,11 @@ export async function planSubmission(
       const first = productSlug({ brands: p.brands, modelCodes: p.modelCodes, title: l.title }, () => false, ctx.suffix);
       const taken = (await ctx.repo.read(`${ctx.dataPath}/products/${first}.yaml`)) !== null;
       const slug = taken ? `${first}-${ctx.suffix}` : first;
-      answers.product = { slug, create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands, eans: p.eans } };
+      const heroPhoto = input.heroPhoto !== undefined ? photoNames[input.heroPhoto] : undefined;
+      answers.product = {
+        slug,
+        create: { name: p.name, category: p.category, summary: p.summary, modelCodes: p.modelCodes, brands: p.brands, eans: p.eans, ...(heroPhoto && { heroPhoto }) },
+      };
       title = p.name;
     }
   }
@@ -256,7 +265,11 @@ export async function planSubmission(
     title,
     lookup,
     noProblems: input.findings.length === 0,
-    product: { slug: answers.product.slug, isNew: !!answers.product.create },
+    product: {
+      slug: answers.product.slug,
+      isNew: !!answers.product.create,
+      ...(answers.product.create?.heroPhoto && { heroPhoto: input.heroPhoto }),
+    },
   };
 }
 
@@ -271,7 +284,7 @@ export function pullRequestBody(plan: Plan, user: Session, siteUrl: string, phot
     : '';
   const gallery = photoUrls.length
     ? `\n### Photos\nFull size (the files in this pull request are small previews; the full images are stored by their SHA-256):\n\n${photoUrls
-        .map((u, i) => `${i + 1}. [${mdText(plan.photoCaptions[i] ?? `Photo ${i + 1}`)}](${u})`)
+        .map((u, i) => `${i + 1}. [${mdText(plan.photoCaptions[i] ?? `Photo ${i + 1}`)}](${u})${i === plan.product.heroPhoto ? ' (chosen as the product’s main photo)' : ''}`)
         .join('\n')}\n`
     : '';
   const checked = plan.noProblems

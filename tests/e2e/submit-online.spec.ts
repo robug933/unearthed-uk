@@ -7,6 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const API = 'https://submit.test';
 const PHOTO = 'tests/fixtures/valid/reports/2026/2026-11-02-test2/photos/01-plug-face.jpg';
+const PHOTO_2 = 'tests/fixtures/valid/reports/2026/2026-10-01-test1/photos/01-as-delivered.jpg';
 
 const SUBMISSION = {
   id: '2026-12-07-ab12',
@@ -310,7 +311,52 @@ test('suggests a product already on Unearthed and adds the new listing to it', a
   const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
   expect(json.existingProduct).toBe('example-metal-desk-lamp');
   expect(json.product).toBeUndefined();
+  expect(json.heroPhoto).toBeUndefined();
   expect(json.listing).toMatchObject({ title: 'Lumexample X100 Adjustable Black Metal Desk Lamp', soldBy: 'marketplace' });
+});
+
+test('a new product: the submitter chooses its main photo', async ({ page }) => {
+  let sent = '';
+  await stubApi(page, (b) => (sent = b.toString('latin1')));
+  await page.goto('guides/submit/online/#session=good-token');
+  await page.getByLabel('Listing link').fill('https://www.amazon.co.uk/dp/B0WEBLAMP1');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByText('new to Unearthed. We filled in')).toBeVisible();
+
+  await page.getByRole('radio', { name: /I found a problem/ }).check();
+  await page.getByRole('checkbox', { name: /No earth connection/i }).check();
+  await page.getByLabel('What you saw or measured: No earth connection', { exact: true }).fill('The earth pin is plastic.');
+
+  const hint = page.getByText('Choose its main photo');
+  const main = page.getByRole('radio', { name: 'Use as the product’s main photo' });
+  await page.getByLabel('Add photos').setInputFiles(PHOTO);
+  // With one photo there's nothing to choose.
+  await expect(hint).toBeHidden();
+  await expect(main).toBeHidden();
+  await page.getByLabel('Add photos').setInputFiles(PHOTO_2);
+  await expect(hint).toBeVisible();
+  await expect(main).toHaveCount(2);
+  await page.getByLabel('What does it show?').nth(0).fill('The plug face.');
+  await page.getByLabel('What does it show?').nth(1).fill('The whole lamp.');
+  // Until the submitter picks one, it follows the site's own choice: the first photo of the product.
+  await expect(main.nth(0)).toBeChecked();
+  await page.getByLabel('Kind').nth(0).selectOption('plug');
+  await expect(main.nth(1)).toBeChecked();
+  // Once picked, it stays.
+  await main.nth(0).check();
+  await page.getByLabel('Kind').nth(1).selectOption('packaging');
+  await expect(main.nth(0)).toBeChecked();
+
+  await page.getByLabel('What you bought, what you found, and what happened next').fill('I bought it and opened the plug.');
+  await page.getByRole('checkbox', { name: /I understand this becomes a public pull request/ }).check();
+  await page.getByRole('button', { name: 'Submit evidence' }).click();
+  await expect(page.getByRole('heading', { name: 'Thank you' })).toBeVisible();
+  const json = JSON.parse(sent.match(/name="data"\r\n\r\n(.*?)\r\n--/s)![1]!);
+  expect(json.heroPhoto).toBe(0);
+  expect(json.photos).toEqual([
+    { caption: 'The plug face.', kind: 'plug' },
+    { caption: 'The whole lamp.', kind: 'packaging' },
+  ]);
 });
 
 test('suggests nothing for a product it doesn’t know, and asks for its details', async ({ page }) => {

@@ -9,7 +9,7 @@ import { workerDataJson, workerData } from '../../scripts/lib/worker-data.ts';
 import { validateData } from '../../scripts/lib/validate-data.ts';
 import { appJwt, pemToPkcs8, rateLimitWait, setWriteGap } from '../../worker/src/github.ts';
 import { stripJpegMetadata } from '../../worker/src/jpeg.ts';
-import { planSubmission, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
+import { planSubmission, pullRequestBody, submissionSchema, SubmissionError, type RepoReader } from '../../worker/src/submission.ts';
 import { sign, verify, verifySession } from '../../worker/src/tokens.ts';
 import { mdText } from '../../worker/src/markdown.ts';
 import { removeUnpublishedPhotos } from '../../worker/src/cleanup.ts';
@@ -211,6 +211,49 @@ describe('web submission', () => {
     expect(plan.files.map((f) => f.path)).toEqual(['data/reports/2026/2026-12-07-web2/report.md']);
     expect(plan.lookup.existing?.product).toBe((parseYaml(fs.readFileSync(path.join(FIXTURE, 'listings/amazon-uk', listingFile), 'utf8')) as { product: string }).product);
     expect(plan.files[0]!.content).toContain('submitted_by: anonymous');
+  });
+
+  it('records the submitter’s choice of main photo for a new product, and ignores it otherwise', async () => {
+    const twoPhotos = {
+      ...base,
+      photos: [{ caption: 'The plug, opened.', kind: 'plug' }, { caption: 'The whole lamp.', kind: 'product' }],
+      heroPhoto: 1,
+    };
+    const plan = await planSubmission(submissionSchema.parse(twoPhotos), user, { data, repo: fixtureRepo(FIXTURE), dataPath: 'data', today: '2026-12-07', suffix: 'web5' });
+    const product = parseYaml(plan.files.find((f) => f.path.startsWith('data/products/'))!.content) as { hero_photo?: unknown };
+    expect(product.hero_photo).toEqual({ report: '2026-12-07-web5', file: '02-product-the-whole-lamp.jpg' });
+    expect(plan.product.heroPhoto).toBe(1);
+    expect(pullRequestBody(plan, user, 'https://unearthed.example')).not.toContain('main photo');
+    expect(pullRequestBody(plan, user, 'https://unearthed.example', ['https://x/1.jpg', 'https://x/2.jpg'])).toContain('[The whole lamp.](https://x/2.jpg) (chosen as the product’s main photo)');
+
+    const dir = fixtureWithOverlay();
+    try {
+      for (const f of plan.files) {
+        const target = path.join(dir, f.path.replace(/^data\//, ''));
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, f.content);
+      }
+      const r = await validateData(dir);
+      expect(r.issues.filter((i) => i.level === 'error' && i.message.includes('hero_photo'))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+
+    // An existing product keeps its own main photo.
+    const listingFile = fs.readdirSync(path.join(FIXTURE, 'listings/amazon-uk'))[0]!;
+    const { listing: _l, product: _p, ...rest } = twoPhotos;
+    const onExisting = await planSubmission(submissionSchema.parse({ ...rest, listingUrl: `https://www.amazon.co.uk/dp/${listingFile.replace(/\.yaml$/, '')}` }), user, {
+      data,
+      repo: fixtureRepo(FIXTURE),
+      dataPath: 'data',
+      today: '2026-12-07',
+      suffix: 'web6',
+    });
+    expect(onExisting.files.some((f) => f.path.startsWith('data/products/'))).toBe(false);
+    expect(onExisting.product.heroPhoto).toBeUndefined();
+
+    const ctx = { data, repo: fixtureRepo(FIXTURE), dataPath: 'data', today: '2026-12-07', suffix: 'web7' };
+    await expect(planSubmission(submissionSchema.parse({ ...twoPhotos, heroPhoto: 2 }), user, ctx)).rejects.toThrow(/main photo is photo 3/);
   });
 
   it('asks for listing details when the listing is new', async () => {

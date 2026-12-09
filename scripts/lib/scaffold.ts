@@ -25,7 +25,11 @@ export interface ScaffoldInput {
   };
   /** Existing seller ID (`<marketplace>/<id>`) or a new one to create. */
   seller?: { id: string; create?: { name: string; marketplaceSellerId?: string; businessName?: string; businessAddress?: string; notes?: string } };
-  product: { slug: string; create?: { name: string; category: Category; summary: string; modelCodes: string[]; brands: string[]; eans?: string[] } };
+  product: {
+    slug: string;
+    /** `heroPhoto`: the file name of one of this report's photos, shown on cards and at the top of the product's page. */
+    create?: { name: string; category: Category; summary: string; modelCodes: string[]; brands: string[]; eans?: string[]; heroPhoto?: string };
+  };
   report: {
     purchased?: string;
     priceGbp?: number;
@@ -104,6 +108,7 @@ export function scaffold(input: ScaffoldInput): { files: ScaffoldFile[]; reportI
         category: p.category,
         summary: p.summary,
         identifiers: { model_codes: p.modelCodes, brands: p.brands, eans: p.eans ?? [] },
+        ...(p.heroPhoto && { hero_photo: { report: reportId, file: p.heroPhoto } }),
       }),
     });
   }

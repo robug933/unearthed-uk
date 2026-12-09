@@ -219,6 +219,7 @@ export function startSubmitForm() {
     showYourSubmission(data.yourSubmission);
     if (data.existing) {
       newListing.hidden = true;
+      showProductFields();
       status(lookupStatus, `${data.marketplaceName} ${data.listingId} is already on Unearthed as “${data.existing.productName ?? data.existing.product}”. Your report will be added to it.`, 'ok');
       if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.existing.product)) {
         const href = `${productBase}${data.existing.product}/#${listingAnchor(data.marketplace, data.listingId)}`;
@@ -285,7 +286,10 @@ export function startSubmitForm() {
       .then((b) => b.products ?? [])
       .catch(() => []));
   const chosenProduct = () => form.querySelector<HTMLInputElement>('input[name="existingProduct"]:checked')?.value ?? '';
-  const showProductFields = () => (productFields.hidden = newListing.hidden || !!chosenProduct());
+  const showProductFields = () => {
+    productFields.hidden = newListing.hidden || !!chosenProduct();
+    refreshHero();
+  };
   form.addEventListener('change', (e) => {
     if ((e.target as HTMLInputElement).name === 'existingProduct') showProductFields();
   });
@@ -435,6 +439,24 @@ export function startSubmitForm() {
   const photoInput = document.getElementById('f-photos') as HTMLInputElement;
   const photos: Photo[] = [];
   let nextId = 0;
+  // A new product's main photo, shown on its page and in lists. Until the submitter picks one, it's
+  // the one the site would pick anyway: the first photo of the product itself, or else the first.
+  const heroHint = slot(form, 'hero-hint');
+  let heroPicked = false;
+  const isNewProduct = () => !productFields.hidden;
+  const heroInput = (p: Photo) => $<HTMLInputElement>(p.el, 'input[name="heroPhoto"]')!;
+  function refreshHero() {
+    const show = isNewProduct() && photos.length > 1;
+    heroHint.hidden = !show;
+    for (const p of photos) ($(p.el, '[data-slot="hero-choice"]') as HTMLElement).hidden = !show;
+    if (heroPicked && photos.some((p) => heroInput(p).checked)) return;
+    heroPicked = false;
+    const kindOf = (p: Photo) => $<HTMLSelectElement>(p.el, 'select[name="ph-kind"]')!.value;
+    const best = photos.find((p) => kindOf(p) === 'product') ?? photos[0];
+    if (best) heroInput(best).checked = true;
+  }
+  /** Index of the main photo, when this submission creates the product. */
+  const heroIndex = () => (isNewProduct() ? photos.findIndex((p) => heroInput(p).checked) : -1);
 
   function refreshPhotoHazards() {
     const chosen = chosenHazards();
@@ -468,18 +490,23 @@ export function startSubmitForm() {
           .map((k) => `<option value="${k.value}">${k.label}</option>`)
           .join('')}</select></div>
         <div class="field"><span class="label" data-slot="photo-hazards-label">Which problems does it show?</span><div data-slot="photo-hazards"></div></div>
+        <div class="field" data-slot="hero-choice" hidden><label class="choice"><input type="radio" name="heroPhoto" value="${id}" /> Use as the product’s main photo</label></div>
         <button type="button" class="mt-2 underline" data-action="remove-photo">Remove photo</button>
       </div>`;
     $(el, '[data-slot="photo-name"]')!.textContent = `${name} · ${Math.round(blob.size / 1000)} KB, location data removed`;
     const cap = $<HTMLInputElement>(el, 'input')!;
     cap.addEventListener('input', () => ($<HTMLImageElement>(el, 'img')!.alt = cap.value));
+    $(el, 'select[name="ph-kind"]')!.addEventListener('change', refreshHero);
+    $(el, 'input[name="heroPhoto"]')!.addEventListener('change', () => (heroPicked = true));
     $(el, '[data-action="remove-photo"]')!.addEventListener('click', () => {
       URL.revokeObjectURL(url);
       el.remove();
       photos.splice(photos.findIndex((p) => p.id === id), 1);
+      refreshHero();
     });
     photoList.append(el);
     photos.push({ id, blob, preview, url, el });
+    refreshHero();
     showOutcome();
   }
 
@@ -654,6 +681,7 @@ export function startSubmitForm() {
           caption: $<HTMLInputElement>(p.el, 'input[name="ph-caption"]')!.value.trim(),
           kind: $<HTMLSelectElement>(p.el, 'select[name="ph-kind"]')!.value,
         })),
+        ...(!found.existing && !existingProduct && heroIndex() >= 0 && { heroPhoto: heroIndex() }),
         // Nobody is told about a product that passed: that route has no "Who you told".
         actions: none ? [] : [...actionList.querySelectorAll<HTMLElement>('[data-action-row]')].map((row) => {
           const get = (n: string) => ($<HTMLInputElement>(row, `[name="${n}"]`)?.value ?? '').trim();
@@ -676,7 +704,10 @@ export function startSubmitForm() {
       const r = await call('/api/submit', { method: 'POST', body });
       if (!r.ok) {
         const err = r.body.error as { code?: string; message?: string; fallbackUrl?: string } | undefined;
-        if (err?.code === 'needs-listing-details') newListing.hidden = false;
+        if (err?.code === 'needs-listing-details') {
+          newListing.hidden = false;
+          showProductFields();
+        }
         if (err?.code === 'already-submitted') showYourSubmission((err as { submission?: PublicSubmission }).submission);
         if (err?.fallbackUrl) showFallback(err.fallbackUrl);
         return status(submitStatus, err?.message ?? `Something went wrong (${r.status}).`, 'error');
