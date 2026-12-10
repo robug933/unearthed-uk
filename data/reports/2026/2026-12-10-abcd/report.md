@@ -9,7 +9,7 @@ submitted: 2026-12-09
 submitted_by: "@robug933"
 verification: pending
 photos:
-  - file: 01-product-green.jpg
+  - file: 01-product-green.png
     caption: green
     kind: product
 findings:
