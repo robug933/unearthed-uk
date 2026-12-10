@@ -16,6 +16,6 @@ findings:
   - hazard: live-parts-accessible
     description: live live live
     photos:
-      - 01-product-green.jpg
+      - 01-product-green.png
 actions: []
 ---
