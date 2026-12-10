@@ -9,13 +9,13 @@ submitted: 2026-12-09
 submitted_by: "@robug933"
 verification: pending
 photos:
-  - file: green.png
+  - file: green.jpg
     caption: green
     kind: product
 findings:
   - hazard: live-parts-accessible
     description: live live live
     photos:
-      - green.png
+      - green.jpg
 actions: []
 ---
